@@ -811,5 +811,7 @@
   "settings.cfg.addressLabel": "Địa chỉ kết nối",
   "settings.agents.promptLabel": "Hướng dẫn cho AI",
   "settings.agents.skillsLabel": "Kỹ năng",
-  "detail.ep.label": "Tập"
+  "detail.ep.label": "Tập",
+  "episode.script.saving": "Đang lưu…",
+  "episode.script.saveFailed": "Chưa lưu được kịch bản. Bản nháp vẫn còn, hãy thử lưu lại."
 }

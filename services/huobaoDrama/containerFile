@@ -5,7 +5,7 @@ COPY upstream/backend/src ./backend/src
 COPY prepareLocale.cjs stylePresetLocale.ts vietnamese.json vietnameseErrors.ts useUnifiedLanguage.ts ./
 COPY vietnameseContent ./vietnameseContent
 RUN node prepareLocale.cjs /build
-COPY prepareMacFlow.cjs macFlowRoutes.ts macFlowModels.vue macFlowImagePicker.vue ./
+COPY prepareMacFlow.cjs macFlowRoutes.ts macFlowModels.vue macFlowImagePicker.vue useEpisodeScript.ts ./
 RUN node prepareMacFlow.cjs /build
 WORKDIR /build/frontend
 RUN node -e "const fs=require('node:fs'); const p=require('./package-lock.json'); for(const entry of Object.values(p.packages)) delete entry.resolved; fs.writeFileSync('package-lock.json', JSON.stringify(p));" \

@@ -22,6 +22,7 @@ const additionalKeys = new Set([
   "settings.general.langNameVi", "errors.imageModelRequired", "errors.videoModelRequired", "errors.macFlowModels", "errors.macFlowImages",
   "common.seconds", "settings.cfg.tempLabel", "settings.cfg.reached", "settings.cfg.testDetails", "settings.cfg.testNotReached",
   "settings.cfg.keyLabel", "settings.cfg.addressLabel",
+  "episode.script.saving", "episode.script.saveFailed",
   "settings.agents.promptLabel", "settings.agents.skillsLabel", "detail.ep.label",
   "settings.cfg.testKey", "settings.agents.skillNames.rewrite", "settings.agents.skillNames.extract", "settings.agents.skillNames.storyboard",
   "settings.agents.skillNames.character", "settings.agents.skillNames.scene", "settings.agents.skillNames.prop", "settings.agents.skillNames.video",
@@ -45,6 +46,9 @@ function requireTranslation(dictionary, keys = []) {
   }
 }
 requireTranslation(english);
+english.episode.script.saving = "Saving…";
+english.episode.script.saveFailed = "Could not save the script. Your draft is still available. Try saving again.";
+writeFileSync(join(localeRoot, "en.json"), JSON.stringify(english, null, 2) + "\n");
 
 const templateFiles = {
   "prompts/script_rewriter.vi.md": "scriptRewriter",
