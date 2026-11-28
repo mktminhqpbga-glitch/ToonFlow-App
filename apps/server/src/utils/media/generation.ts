@@ -118,11 +118,15 @@ export async function listMediaModels(): Promise<MediaModel[]> {
       && item.provider === mac2ApiProviders[providerId].upstream);
     if (discovery.capabilities && !capability) return undefined;
     const modes = capability?.modes?.map(mode => mode.startsWith("imageReference:") ? [mode] : mode);
-    return { ...model, configured: capability?.ready ?? true, mode: modes ?? model.mode, referenceLimits: {
-      maxReferences: capability?.maxReferences ?? (model.providerId === "mac2ApiMuse" ? 4 : 1),
-      maxReferenceBytes: capability?.maxReferenceBytes ?? maxLegacyReferenceBytes,
-      allowedMimeTypes: capability?.allowedMimeTypes ?? imageMimeTypes,
-    } };
+    // ACT: mac2API Muse Video dùng âm thanh mặc định, không có công tắc tắt âm thanh.
+    // Nhà cung cấp cài riêng có thể khai báo "optional", nên chuẩn hóa ở catalog của host.
+    return { ...model, configured: capability?.ready ?? true, mode: modes ?? model.mode,
+      ...(providerId === "mac2ApiMuse" && model.modelId === "muse/video" ? { audio: true } : {}),
+      referenceLimits: {
+        maxReferences: capability?.maxReferences ?? (model.providerId === "mac2ApiMuse" ? 4 : 1),
+        maxReferenceBytes: capability?.maxReferenceBytes ?? maxLegacyReferenceBytes,
+        allowedMimeTypes: capability?.allowedMimeTypes ?? imageMimeTypes,
+      } };
   }));
   return [...models.filter(model => model !== undefined), ...chromeModels()] as MediaModel[];
 }
