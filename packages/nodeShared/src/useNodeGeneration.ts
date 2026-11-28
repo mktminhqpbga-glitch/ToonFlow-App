@@ -251,7 +251,14 @@ export function useNodeGeneration(outputs: Readonly<Ref<NodeOutputs>>, cancel: (
     const task = savedData.value.mediaTask;
     if (!path || !options || !task || generating.value || !needsRecovery() || attemptedTaskId === task.taskId) return;
     attemptedTaskId = task.taskId;
-    void resume().catch(error => { if (!lifetime.signal.aborted) showNodeError(error, "Khôi phục tác vụ thất bại"); });
+    void resume().catch(error => {
+      if (lifetime.signal.aborted || savedData.value.mediaTask?.taskId !== task.taskId) return;
+      // Nếu backend đã xác nhận tác vụ cũ thất bại hẳn và không thể khôi phục,
+      // trạng thái đã được lưu vào Canvas. Không hiện lại thông báo "khôi phục thất bại"
+      // mỗi lần mở bảng vẽ; các tác vụ còn chưa rõ kết quả vẫn phải báo lỗi.
+      if (task.state === "failed" && task.resumable === false) return;
+      showNodeError(error, "Khôi phục tác vụ thất bại");
+    });
   }, { immediate: true, flush: "post" });
   watch(outputs, () => {
     // 保留用户替换或编辑的输出；未决任务仍须复查完成或明确放弃，不能借此重新提交。
