@@ -129,6 +129,7 @@ describe("MacFlow mac2API client contract with HTTP loopback fixture", () => {
     expect(providers.map(provider => provider.id)).toEqual(expect.arrayContaining(["mac2ApiMuse", "mac2ApiChatGpt", "mac2ApiGemini", "muse2Api"]));
     const catalog = (await listMediaModels()).filter(model => model.providerId.startsWith("mac2Api"));
     expect(catalog.map(model => [model.modelId, model.type]).sort()).toEqual(models.map(model => [model.id, model.type]).sort());
+    expect(catalog.find(model => model.providerId === "mac2ApiMuse" && model.modelId === "muse/video")?.audio).toBe(true);
     expect(settingsStatus()).toEqual({ baseUrl: baseUrl + "/v1", keySaved: true });
   });
 
@@ -221,12 +222,16 @@ describe("MacFlow mac2API client contract with HTTP loopback fixture", () => {
     kind = "video";
     const ref = { type: "base64" as const, data: png.toString("base64"), mimeType: "image/png" };
     const bytes = await generateMac2Api("mac2ApiMuse", "video", crypto.randomUUID(), {
-      model: "muse/video", prompt: "{{ref 2}} rồi {{ref 1}}", ratio: "9:16", resolution: "1080p", firstFrame: ref,
+      model: "muse/video", prompt: "{{ref 2}} rồi {{ref 1}}", ratio: "9:16", resolution: "1080p", generateAudio: true, firstFrame: ref,
       images: [ref], referenceOrder: [{ type: "firstFrame" }, { type: "image", index: 0 }],
     }, ignore);
     expect(bytes[0]?.mediaType).toBe("video");
     expect(payloads[0]).toMatchObject({ aspect_ratio: "9:16", resolution: "1080p", prompt: "ảnh tham chiếu 1 rồi ảnh tham chiếu 1" });
     expect(payloads[0]?.images).toHaveLength(1);
+    await expect(generateMac2Api("mac2ApiMuse", "video", crypto.randomUUID(), {
+      model: "muse/video", prompt: "Mèo nằm ngủ", generateAudio: false,
+    }, ignore)).rejects.toThrow("âm thanh mặc định");
+    expect(submissions).toBe(1);
     await expect(generateMac2Api("mac2ApiMuse", "video", crypto.randomUUID(), {
       model: "muse/video", prompt: "snapshot", images: [{ ...ref, mimeType: "image/jpeg" }],
     }, ignore)).rejects.toThrow("không đúng loại");
