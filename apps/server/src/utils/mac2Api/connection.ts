@@ -11,6 +11,7 @@ type Discovery = {
   healthOk?: boolean;
   readyOk?: boolean;
   httpStatus?: number;
+  failure?: "unreachable" | "invalid_response";
 };
 
 const apiKeySchema = z.string().trim().regex(/^m2c_[A-Za-z0-9_.~-]{12,512}$/, "Hãy dùng khóa client m2c_ của mac2API.");
@@ -108,8 +109,8 @@ async function discover(connection: Connection): Promise<Discovery> {
   try {
     const response = await apiRequest(connection, "/v1/capabilities");
     if (response.ok) {
-      const parsed = capabilitySchema.safeParse(await readSmallJson(response));
-      if (!parsed.success) return { state: "unverified", modelIds: [] };
+      const parsed = capabilitySchema.safeParse(await readSmallJson(response).catch(() => undefined));
+      if (!parsed.success) return { state: "unverified", modelIds: [], failure: "invalid_response" };
       return { state: "verified", capabilities: parsed.data, modelIds: parsed.data.models.map(model => model.id) };
     }
     await response.body?.cancel();
@@ -118,9 +119,11 @@ async function discover(connection: Connection): Promise<Discovery> {
       apiRequest(connection, "/v1/models"), probeHealth(connection, "/healthz"), probeHealth(connection, "/readyz"),
     ]);
     if (!catalog.ok) { await catalog.body?.cancel(); return { state: "unverified", modelIds: [], healthOk, readyOk, httpStatus: catalog.status }; }
-    const models = z.object({ data: z.array(z.object({ id: z.string().max(200) })).max(200) }).safeParse(await readSmallJson(catalog));
-    return { state: models.success ? "legacy" : "unverified", modelIds: models.data?.data.map(model => model.id) ?? [], healthOk, readyOk };
-  } catch { return { state: "unverified", modelIds: [] }; }
+    const models = z.object({ data: z.array(z.object({ id: z.string().max(200) })).max(200) })
+      .safeParse(await readSmallJson(catalog).catch(() => undefined));
+    if (!models.success) return { state: "unverified", modelIds: [], healthOk, readyOk, failure: "invalid_response" };
+    return { state: "legacy", modelIds: models.data.data.map(model => model.id), healthOk, readyOk };
+  } catch { return { state: "unverified", modelIds: [], failure: "unreachable" }; }
 }
 
 export function discoverMac2Api(connection: Connection, fresh = false) {
