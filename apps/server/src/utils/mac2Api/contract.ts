@@ -25,7 +25,7 @@ export const capabilitySchema = z.object({
     ready: z.boolean(), modes: z.array(z.string().max(80)).max(20).optional(),
     maxReferences: z.number().int().min(0).max(64).optional(),
     allowedMimeTypes: z.array(z.string().max(80)).max(30).optional(),
-    maxReferenceBytes: z.number().int().positive().max(100 * 1024 * 1024).optional(),
+    maxReferenceBytes: z.number().int().nonnegative().max(100 * 1024 * 1024).optional(),
   })).max(200),
   limits: z.object({ perClientPending: z.number().int().positive(), perKindPending: z.number().int().positive() }),
   features: z.object({ idempotency: z.boolean(), lookupByRequestKey: z.boolean(), cancel: z.boolean() }),
