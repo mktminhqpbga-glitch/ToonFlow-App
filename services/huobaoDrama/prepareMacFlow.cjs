@@ -38,6 +38,44 @@ replace('backend/src/routes/episodes.ts', [
   return success(c)`],
 ])
 
+replace('frontend/nuxt.config.ts', [
+  ["  app: {\n    head:", "  app: {\n    baseURL: '/huobao/',\n    head:"],
+])
+replace('frontend/app/composables/useApi.ts', [
+  ["const BASE = '/api/v1'", "const BASE = '/huobao/api/v1'"],
+])
+replace('frontend/app/composables/useTour.ts', [
+  [/fetch\('\/api\/v1\//g, "fetch('/huobao/api/v1/"],
+])
+replace('backend/src/index.ts', [
+  ["serve({ fetch: app.fetch, port })", "serve({ fetch: app.fetch, port, hostname: process.env.HUOBAO_HOST || '127.0.0.1' })"],
+])
+
+replace('backend/src/agents/tools/storyboard-tools.ts', [
+  ["the first batch must set replace_existing: true (clears all old storyboards for the episode, then writes), every following batch omits replace_existing (appends).", "the first batch must set replace_existing: true to stage a replacement without touching saved storyboards. Subsequent batches append to this draft; the FINAL batch must set final_batch: true to save the entire replacement."],
+  ["    replace_existing: z.boolean().optional(),\n    storyboards: z.array(storyboardFields),", "    replace_existing: z.boolean().optional(),\n    final_batch: z.boolean().optional(),\n    storyboards: z.array(storyboardFields),"],
+  ["execute: async ({ storyboards, replace_existing }, context) => {", "execute: async ({ storyboards: batch, replace_existing, final_batch }, context) => {"],
+  ["    const ts = now()\n    logTaskProgress('StoryboardTool', 'save-begin',", `    const requestContext = context?.requestContext
+    if (replace_existing === true && !requestContext) throw new Error('Không nhận được phiên tạo phân cảnh.')
+    if (replace_existing === true) requestContext!.set('macFlowStoryboardDraft' as never, new Map<number, z.infer<typeof storyboardFields>>() as never)
+    const staged = requestContext?.get('macFlowStoryboardDraft' as never) as Map<number, z.infer<typeof storyboardFields>> | undefined
+    if (staged) {
+      for (const item of batch) staged.set(item.shot_number, item)
+      if (!final_batch) return { message: 'Đã chuẩn bị phân cảnh. Tiếp tục cho đến nhóm cuối.', count: batch.length }
+      if (!staged.size) throw new Error('Chưa có phân cảnh hoàn chỉnh để lưu.')
+      requestContext?.set('macFlowStoryboardDraft' as never, undefined as never)
+    }
+    const storyboards = staged ? [...staged.values()].sort((a, b) => a.shot_number - b.shot_number) : batch
+    const ts = now()
+    logTaskProgress('StoryboardTool', 'save-begin',`],
+  ["    if (replace_existing === true) {\n      const existingStoryboardRows", "    if (replace_existing === true || staged) {\n      const existingStoryboardRows"],
+  ["    // Check all voice references before replace_existing can remove the previous storyboards.\n    for (const sb of storyboards) {\n      await validateVideoPromptVoices(sb.video_prompt, dramaId, sb.character_ids)\n    }", "    // Verify every new storyboard before modifying any saved storyboards.\n    for (const sb of storyboards) {\n      await validateVideoPromptVoices(sb.video_prompt, dramaId, sb.character_ids)\n      await validateStoryboardBindings(episodeId, dramaId, sb.scene_id, sb.character_ids, sb.prop_ids)\n    }"],
+  ["    for (const sb of storyboards) {\n      await validateStoryboardBindings(episodeId, dramaId, sb.scene_id, sb.character_ids, sb.prop_ids)\n      const existingId", "    for (const sb of storyboards) {\n      const existingId"],
+])
+replace('backend/src/agents/index.ts', [
+  ["第一批调用必须带 replace_existing: true（先清空该集旧分镜再写入，保证整集重新生成时不留旧镜头），后续每批省略 replace_existing（追加保存）。", "第一批调用带 replace_existing: true 只在当前会话缓存新分镜，不删除旧分镜；中间批次省略 replace_existing，最后一批必须带 final_batch: true 才一次保存整集。若中途停止则旧分镜不受影响。"],
+])
+
 replace('backend/src/index.ts', [
   ["import serverUpdate from './routes/serverUpdate.js'", "import serverUpdate from './routes/serverUpdate.js'\nimport macFlow from './routes/macFlow.js'"],
   ["api.route('/server-update', serverUpdate)", "api.route('/server-update', serverUpdate)\napi.route('/macFlow', macFlow)"],

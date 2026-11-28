@@ -1,5 +1,17 @@
 # Chạy Huobao Drama với MacFlow
 
+MacFlow phục vụ Huobao qua cùng địa chỉ `http://127.0.0.1:3000/huobao/`. Đường dẫn giao diện, API và tư liệu đều đi qua MacFlow. Cổng riêng của Huobao chỉ dùng nội bộ; khi dùng Docker không cần công bố cổng 5679.
+
+Trên Mac Intel, cài bộ Huobao một lần từ thư mục MacFlow (giữ toàn bộ dữ liệu trong `TOONFLOW_DATA_DIR/huobaoDrama`):
+
+```sh
+git submodule update --init services/huobaoDrama/upstream
+TOONFLOW_DATA_DIR=/đường/dẫn/dữ/liệu/macflow bun scripts/prepareHuobao.ts
+TOONFLOW_DATA_DIR=/đường/dẫn/dữ/liệu/macflow bun run start:managed
+```
+
+MacFlow tự mở Huobao khi bộ cài đã sẵn sàng. Nếu đã có một MacFlow chạy ở cổng 3000, cần dừng đúng tiến trình quản lý cũ trước khi bật bản mới. Lệnh dựng Huobao chỉ sao chép mã nguồn, không ghi đè dữ liệu phim hoặc cấu hình mô hình và không gửi tác vụ AI.
+
 **Tổng quan → Phim ngắn** mở Huobao Drama ngay trong tab hiện tại. Chọn **← MacFlow** ở đầu trang Huobao để quay lại. Khi Huobao chưa chạy, MacFlow hiện nút **Thử lại** và đường dẫn đến bảng phân cảnh đã lưu. Các bảng cũ cũng mở trực tiếp ở `/#/shortDrama/storyboard`. [Hướng dẫn bảng phân cảnh MacFlow](shortDrama.md)
 
 Repo gốc được ghim dưới dạng Git submodule tại `services/huobaoDrama/upstream` tới commit `24d4c17612e71cf10c8eeb1a8b6439afa73e2c07`. Tiếng Việt là mặc định cho giao diện và nội dung AI của bản tích hợp. Nếu đã lưu lựa chọn khác, chọn **Tiếng Việt** ở đầu trang Huobao. Các mẫu AI tiếng Việt đi kèm dùng được cả với bản đã cài. Huobao đọc mẫu người dùng đã lưu bằng tiếng Việt trước khi dùng mẫu đi kèm. Huobao Drama theo giấy phép CC BY-NC-SA 4.0. Tuân thủ điều kiện phi thương mại, ghi công và chia sẻ tương tự khi phân phối phần Huobao đã chỉnh. [Repo Huobao Drama](https://github.com/chatfire-AI/huobao-drama/tree/24d4c17612e71cf10c8eeb1a8b6439afa73e2c07) · [Giấy phép](https://github.com/chatfire-AI/huobao-drama/blob/24d4c17612e71cf10c8eeb1a8b6439afa73e2c07/LICENSE)
@@ -12,7 +24,7 @@ Từ repo MacFlow, lấy mã của Huobao ở đúng commit.
 git submodule update --init --recursive services/huobaoDrama/upstream
 ```
 
-Để mở cầu nối AI, thêm các biến sau vào tệp `.env` cục bộ của MacFlow. Dùng một chuỗi riêng tạo bằng `openssl rand -hex 32` cho `MACFLOW_HUOBAO_TOKEN`. Giữ nguyên các dòng cấu hình đã có khi cập nhật tệp.
+Để mở cầu nối AI qua Docker, thêm các biến sau vào tệp `.env` cục bộ của MacFlow. Dùng một chuỗi riêng tạo bằng `openssl rand -hex 32` cho `MACFLOW_HUOBAO_TOKEN`. Giữ nguyên các dòng cấu hình đã có khi cập nhật tệp. Trên Mac dùng `start:managed`, khóa được tạo và giữ trong thư mục dữ liệu riêng nếu chưa cấu hình.
 
 ```dotenv
 MACFLOW_HUOBAO_TOKEN=
@@ -25,7 +37,7 @@ MACFLOW_HUOBAO_PROJECT=myProject
 docker compose -f compose.yaml -f composeHuobao.yaml up -d --build
 ```
 
-Chạy lại lệnh trên sau khi cập nhật Git để cả MacFlow và Huobao có phần chọn mô hình và kho ảnh mới. MacFlow mở tại `http://127.0.0.1:3000`, Huobao mở tại `http://127.0.0.1:5679`. Docker dùng hai volume riêng cho dữ liệu của Huobao và MacFlow. Nếu mở bằng địa chỉ khác, đặt `MACFLOW_HUOBAO_PUBLIC_URL` cho Huobao và `MACFLOW_PUBLIC_URL` cho MacFlow. Dùng Huobao trong mạng riêng dành cho người được phép dùng các dự án, mô hình và kho ảnh MacFlow.
+Chạy lại lệnh trên sau khi cập nhật Git để cả MacFlow và Huobao có phần chọn mô hình và kho ảnh mới. MacFlow mở tại `http://127.0.0.1:3000`, Huobao mở tại `http://127.0.0.1:3000/huobao/`. Docker dùng hai volume riêng cho dữ liệu của Huobao và MacFlow. Nếu mở bằng địa chỉ khác, đặt `MACFLOW_PUBLIC_URL` theo gốc của MacFlow. Dùng Huobao trong mạng riêng dành cho người được phép dùng các dự án, mô hình và kho ảnh MacFlow.
 
 ## Dùng lại mô hình MacFlow
 

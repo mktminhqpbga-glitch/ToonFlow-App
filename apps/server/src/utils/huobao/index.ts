@@ -46,8 +46,8 @@ function serviceUrl(value: string) {
 }
 
 function endpoint() {
-  const origin = serviceUrl(process.env.TOONFLOW_HUOBAO_ORIGIN || "http://127.0.0.1:5679");
-  const publicUrl = serviceUrl(process.env.TOONFLOW_HUOBAO_PUBLIC_URL || "http://127.0.0.1:5679");
+  const origin = serviceUrl(process.env.TOONFLOW_HUOBAO_ORIGIN || "http://127.0.0.1:5691");
+  const publicUrl = serviceUrl(process.env.TOONFLOW_HUOBAO_PUBLIC_URL || "http://127.0.0.1:3000");
   return { origin, publicUrl };
 }
 
@@ -111,7 +111,7 @@ router.get("/status", async (req, res) => {
     apiSettings(req).then(() => true, () => false),
     huobaoRequest("/health", "GET", undefined, 4000).then(value => z.object({ status: z.literal("ok") }).safeParse(value).success, () => false),
   ]).then(([modelSetup, online]) => ({ modelSetup, online }));
-  res.json(success({ publicUrl, online, modelSetup, models: services.flatMap(service => {
+  res.json(success({ publicUrl: `${publicUrl}/huobao/`, online, modelSetup, models: services.flatMap(service => {
     const model = selection(service);
     return model ? [{ service, ...model }] : [];
   }) }));

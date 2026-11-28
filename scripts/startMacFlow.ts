@@ -1,4 +1,5 @@
-import { existsSync, lstat, mkdir, readFile, readdir, writeAtomic } from "@toonflow/file";
+import { cp, existsSync, lstat, mkdir, readFile, readdir, writeAtomic, writeFile } from "@toonflow/file";
+import { randomBytes } from "node:crypto";
 import { delimiter, dirname, resolve } from "node:path";
 import { setTimeout } from "node:timers/promises";
 import { macFlowBranch, macFlowRepository, updateChannel, type UpdateFromLauncher, type UpdateFromServer, type UpdateSnapshot } from "./macFlowUpdateProtocol";
@@ -38,17 +39,79 @@ const updateUnavailable = !["darwin", "linux"].includes(process.platform) ? "ch�
 
 let run: Bun.Subprocess | undefined;
 let staging: Bun.Subprocess | undefined;
+let huobao: Bun.Subprocess | undefined;
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, () => {
     lifetime.abort();
     run?.kill(signal);
     staging?.kill(signal);
+    huobao?.kill(signal);
   });
 }
 
+async function startHuobao() {
+  const directory = resolve(data, "huobaoDrama");
+  const bundle = resolve(directory, "bundle");
+  const entry = resolve(bundle, "backend/src/index.ts");
+  const frontend = resolve(bundle, "frontend/.output/public/index.html");
+  const executable = resolve(bundle, "backend/node_modules/.bin/tsx");
+  if (![entry, frontend, executable].every(existsSync)) {
+    console.log("[Huobao] Chưa cài bản chạy cục bộ; hãy chạy bun scripts/prepareHuobao.ts một lần.");
+    return;
+  }
+  const internalPort = Number(process.env.TOONFLOW_HUOBAO_INTERNAL_PORT || 5691);
+  if (!Number.isInteger(internalPort) || internalPort < 1 || internalPort > 65535) throw new Error("Cổng nội bộ Huobao không hợp lệ.");
+  const publicOrigin = `http://127.0.0.1:${process.env.TOONFLOW_SERVER_PORT || 3000}`;
+  const origin = `http://127.0.0.1:${internalPort}`;
+  const tokenPath = resolve(directory, "bridgeToken");
+  await mkdir(directory, { recursive: true, mode: 0o700 });
+  let token = process.env.TOONFLOW_HUOBAO_TOKEN || await readFile(tokenPath, "utf8").catch(() => "");
+  if (!token) {
+    token = randomBytes(32).toString("hex");
+    await writeFile(tokenPath, token, { flag: "wx", mode: 0o600 }).catch(async (cause: NodeJS.ErrnoException) => {
+      if (cause.code !== "EEXIST") throw cause;
+      token = await readFile(tokenPath, "utf8");
+    });
+  }
+  const workspace = resolve(directory, "data/workspace");
+  if (!existsSync(workspace)) {
+    await mkdir(resolve(directory, "data"), { recursive: true, mode: 0o700 });
+    await cp(resolve(bundle, "backend/workspace"), workspace, { recursive: true });
+  }
+  const project = process.env.TOONFLOW_HUOBAO_PROJECT || "huobaoDrama";
+  if (project === "huobaoDrama") await mkdir(resolve(data, "workspaces", project), { recursive: true });
+  const environment = {
+    ...process.env, PORT: String(internalPort), HUOBAO_HOST: "127.0.0.1",
+    HUOBAO_DATA_DIR: resolve(directory, "data"), SQLITE_PATH: resolve(directory, "data/huobao.sqlite3"),
+    WORKSPACE_PATH: workspace, FRONTEND_DIST: resolve(bundle, "frontend/.output/public"),
+    PUBLIC_BASE_URL: publicOrigin, HUOBAO_PUBLIC_ORIGIN: publicOrigin, TOONFLOW_PUBLIC_URL: publicOrigin,
+    TOONFLOW_HUOBAO_ORIGIN: origin, TOONFLOW_HUOBAO_PUBLIC_URL: publicOrigin,
+    TOONFLOW_HUOBAO_MACFLOW_ORIGIN: publicOrigin, TOONFLOW_HUOBAO_TOKEN: token,
+    TOONFLOW_HUOBAO_PROJECT: project, MYSQL_AUTO_IMPORT: "false",
+  };
+  Object.assign(process.env, {
+    TOONFLOW_HUOBAO_ORIGIN: origin, TOONFLOW_HUOBAO_PUBLIC_URL: publicOrigin,
+    TOONFLOW_HUOBAO_MACFLOW_ORIGIN: publicOrigin, TOONFLOW_HUOBAO_TOKEN: token,
+    TOONFLOW_HUOBAO_PROJECT: project,
+  });
+  try {
+    const response = await fetch(`${origin}/api/v1/health`, { signal: AbortSignal.timeout(1000) });
+    if (response.ok) return;
+  } catch { /* Start the local service. */ }
+  huobao = Bun.spawn(["node", executable, "src/index.ts"], {
+    cwd: resolve(bundle, "backend"), env: environment, stdin: "ignore", stdout: "inherit", stderr: "inherit",
+  });
+  console.log("[Huobao] Đang mở Huobao qua MacFlow tại " + publicOrigin + "/huobao/");
+}
+
+await startHuobao();
+
 if (updateUnavailable) {
   console.log(`MacFlow chạy bình thường. Chế độ tự cập nhật chưa bật vì ${updateUnavailable}.`);
-  run = Bun.spawn([process.execPath, builtServer(root)], { cwd: sourceServer, stdin: "inherit", stdout: "inherit", stderr: "inherit" });
+  run = Bun.spawn([process.execPath, builtServer(root)], {
+    cwd: sourceServer, stdin: "inherit", stdout: "inherit", stderr: "inherit",
+    env: { ...process.env, TOONFLOW_DATA_DIR: data, MACFLOW_INSTALL_ROOT: root },
+  });
   process.exit(await run.exited);
 }
 if (!built(root)) {

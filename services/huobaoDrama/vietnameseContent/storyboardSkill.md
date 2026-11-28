@@ -10,7 +10,7 @@ Mỗi phân cảnh là một tác vụ tạo video dài 8–15 giây, có 2–4 
 1. Dùng `read_storyboard_context` để đọc kịch bản, tư liệu và tóm tắt phân cảnh có sẵn.
 2. Xác định nhịp truyện và đặt ranh giới ở điểm chuyển địa điểm, phát hiện, bước ngoặt hoặc cao trào. Giữ chuỗi nguyên nhân, sự kiện và phản ứng liền nhau.
 3. Ước lượng tổng theo 500 ký tự mỗi phút và trung bình 12 giây mỗi phân cảnh, sai số khoảng 20%.
-4. Chia cảnh quay nhỏ ở điểm đổi hành động, chủ thể hoặc góc nhìn. Gọi `save_storyboards` theo lô đã quy định. Dùng `update_storyboard` khi chỉ sửa một phân cảnh.
+4. Chia cảnh quay nhỏ ở điểm đổi hành động, chủ thể hoặc góc nhìn. Gọi `save_storyboards` theo lô đã quy định, bắt đầu bằng `replace_existing: true` và kết thúc bằng `final_batch: true`. Nếu AI dừng trước nhóm cuối, giữ nguyên phân cảnh đã lưu. Dùng `update_storyboard` khi chỉ sửa một phân cảnh.
 
 | Loại phân cảnh | Thời lượng | Công dụng |
 |---|---|---|

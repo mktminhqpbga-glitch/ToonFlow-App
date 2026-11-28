@@ -122,6 +122,13 @@ export async function createApp({
     await buildRoute();
     app.use(logger("dev"));
   }
+  // Proxy Huobao trước các bộ đọc JSON/body để chuyển được cả video và tệp tải lên.
+  const { default: huobaoProxy } = await import("@/utils/huobao/proxy");
+  app.use("/huobao", (req, res, next) => {
+    if (req.originalUrl === "/huobao") return res.redirect(307, "/huobao/");
+    next();
+  });
+  app.use(["/huobao/", "/static/", "/huobao/api/v1/"], huobaoProxy);
   app.use(cors());
   app.use(languageRequest);
   const { initializeMultiTenantRuntime, multiTenantAccess } = await import("@/utils/multiTenant/runtime");
