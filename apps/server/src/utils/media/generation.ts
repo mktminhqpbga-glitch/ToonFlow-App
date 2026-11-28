@@ -6,7 +6,7 @@ import { mediaProviders, type Provider, type ProviderTaskData } from "@toonflow/
 import type { GeneratedMedia, MediaGenerationRequest, MediaModel, MediaReference } from "@toonflow/tools-scaffold/runtime";
 import conf from "@/utils/conf";
 import { getAccountProvider } from "@/utils/ai/provider";
-import { createMediaTools, getMediaProvider, listMediaProviders, loadMediaProviderSource } from "@/utils/media/provider";
+import { createMediaTools, getMediaProvider, isLegacyGeminiPreflightFailure, listMediaProviders, loadMediaProviderSource } from "@/utils/media/provider";
 import { lockWorkspaceFiles, resolveWorkspacePath, writeWorkspaceFile } from "@/utils/workspace/files";
 import { beginGeneration, getProviderPrice } from "@/utils/media/billing";
 import { detectMimeType, readPriceReference } from "@/utils/media/priceReference";
@@ -91,7 +91,11 @@ export async function listMediaModels(): Promise<MediaModel[]> {
       const imageSizes = imageOptions(Array.isArray(model.imageSizes) ? model.imageSizes : builtIn?.imageSizes, /^[^\u0000-\u001f\u007f]+$/);
       const localImageSizing = model.type === "image" && hasMuseImageOutputSizes(provider.id, model.id);
       return [{
-        providerId: provider.id, providerLabel: provider.label, modelId: model.id, label: model.label, type: model.type,
+        providerId: provider.id,
+        providerLabel: provider.id === "geminiWebToApi" ? "Gemini Web To API riêng · cổng 4981 (cũ)" : provider.label,
+        modelId: model.id,
+        label: provider.id === "geminiWebToApi" ? `${model.label} · cổng 4981` : model.label,
+        type: model.type,
         configured,
         supportsPrice: "supportsPrice" in provider && provider.supportsPrice === true,
         rules: model.rules,
@@ -327,7 +331,9 @@ export async function generateMedia(
     return await executeMedia(cwd, mediaType, request, signal, task, () => { submitted = true; });
   } catch (cause) {
     // ACT: 仅宿主确认尚未调用供应商的异常证明未提交；供应商错误码不能伪造此证据。
-    if (submitted) throw cause;
+    if (submitted && !(request.providerId === "geminiWebToApi" && !task?.resume
+      && !checkpoint?.providerData && checkpoint?.assetCount === undefined
+      && isLegacyGeminiPreflightFailure(cause))) throw cause;
     const failure = cause instanceof Error ? cause : new Error(String(cause));
     notSubmittedFailures.add(failure);
     throw failure;

@@ -96,6 +96,10 @@
               @click="generating ? generationState.cancel().catch(error => showNodeError(error, 'Không dừng được quá trình tạo')) : startGeneration().catch((error) => showNodeError(error, 'Tạo ảnh thất bại'))" />
           </div>
         </div>
+        <p v-if="selectedModel?.providerId === 'geminiWebToApi'" class="legacyGeminiNote" role="status">
+          Mô hình này dùng Gemini Web To API riêng (cổng 4981).
+          Để dùng mac2API cổng 18610, hãy chọn “Gemini Web Ảnh” trong danh sách mô hình.
+        </p>
       </el-card>
     </template>
   </nodeSkeleton>
@@ -571,6 +575,12 @@ nodeTools.register({
 
 .promptCard {
   .inpaintInfo { margin-bottom: 8px; }
+  .legacyGeminiNote {
+    margin: 8px 0 0;
+    color: var(--el-color-warning);
+    font-size: 12px;
+    line-height: 1.5;
+  }
   .promptFooter {
     display: flex;
     align-items: center;

@@ -263,6 +263,17 @@ function assertOwner(task: MediaTask, owner?: AuthIdentity | null) {
   }
 }
 function identity(value: string) { return process.platform === "win32" ? value.toLowerCase() : value; }
+function legacyGeminiPreflightWasNotSubmitted(record: TaskRecord) {
+  const checkpoint = record.checkpoint;
+  // Bản Gemini Web To API cũ gọi GET /models trước khi lưu biên nhận hoặc POST tạo ảnh.
+  // Chỉ sửa trạng thái tồn đọng với đúng lỗi đã biết và tuyệt đối không có biên nhận.
+  return record.state === "interrupted"
+    && record.request?.providerId === "geminiWebToApi"
+    && record.request.modelId === "gemini-auto"
+    && record.result?.message === "Không kiểm tra được các mô hình của Gemini Web To API. Chưa gửi yêu cầu tạo."
+    && !record.chargeId && !checkpoint.providerData && checkpoint.assetCount === undefined
+    && !checkpoint.assets?.length && !checkpoint.files?.length;
+}
 function taskDirectory(cwd: string) {
   return join(dirname(conf.path), "mediaTasks", `workspace${createHash("sha256").update(identity(cwd)).digest("hex")}`);
 }
@@ -746,6 +757,10 @@ export async function status(cwd: string, taskIds: string[], resume = false, own
       const task = await load(cwd, taskId, key, owner);
       if (!task) return { taskId, state: "interrupted" as const, resumable: false, result: error<GeneratedMedia[]>("生成任务不存在", null, 404) };
       if (task.persistenceError) await persist(task);
+      if (!task.active && legacyGeminiPreflightWasNotSubmitted(task.record)) {
+        task.record.state = "failed";
+        await persist(task);
+      }
       await reconcileCharge(task);
       if (task.record.studioQueue && !task.active) {
         const mediaType = studioMediaTypeSchema.parse(task.record.mediaType);

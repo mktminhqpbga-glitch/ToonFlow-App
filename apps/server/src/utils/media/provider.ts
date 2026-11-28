@@ -20,6 +20,11 @@ type ObjectExpression = Extract<Expression, { type: "ObjectExpression" }>;
 
 const providerTranspiler = new Bun.Transpiler({ loader: "ts", target: "bun", define: { require: "undefined" } });
 const accountSourcePrefix = "// Toonflow account provider\n";
+const legacyGeminiPreflightFailures = new WeakSet<object>();
+
+export function isLegacyGeminiPreflightFailure(cause: unknown) {
+  return !!cause && typeof cause === "object" && legacyGeminiPreflightFailures.has(cause);
+}
 
 const providerIdSchema = z.string().max(96).regex(/^[a-z][a-zA-Z0-9]*$/)
   .refine(value => !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(value), "供应商 ID 不能是系统保留文件名");
@@ -618,7 +623,10 @@ export async function loadMediaProviderSource(source: string, config: Record<str
       let pendingRequests = 0;
       let overlappingRequests = false;
       let requestCount = 0;
+      let submissionAttempted = false;
       const tool = { ...provider.tool, fetch: Object.assign(async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+        const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
+        if (!["GET", "HEAD", "OPTIONS"].includes(method)) submissionAttempted = true;
         if (++pendingRequests > 1) overlappingRequests = true;
         const requestId = ++requestCount;
         failure = undefined;
@@ -656,10 +664,16 @@ export async function loadMediaProviderSource(source: string, config: Record<str
       catch (error) {
         const info = error as { name?: unknown; message?: unknown; code?: unknown; status?: unknown } | null;
         if (signal?.aborted || info?.name === "AbortError") throw error;
+        // Chỉ host đánh dấu lỗi chưa gửi: Gemini cũ chưa gọi bất kỳ HTTP POST nào.
+        const preflight = id === "geminiWebToApi" && name === "generateImage" && !submissionAttempted;
+        const fail = (cause: unknown): never => {
+          if (preflight && cause && typeof cause === "object") legacyGeminiPreflightFailures.add(cause);
+          throw cause;
+        };
         // ACT: 兼容旧 Toonflow 供应商的普通错误；仅明确任务终态补标，查询异常仍保留复查。
         const taskFailed = id === "toonflow" && !overlappingRequests && failure?.taskFailed === true && info?.code === undefined;
         let message = mediaErrorMessage(error, provider.config) || (taskFailed ? "媒体生成失败" : "");
-        if (!message) throw error;
+        if (!message) return fail(error);
         // ACT: 只补充串行请求中匹配的错误；并发时无法精确关联响应，由适配器使用 errorMessage 提取。
         const matchesFailure = failure?.status !== undefined
           ? new RegExp(`\\b(?:HTTP|status(?: code)?)\\s*[:：]?\\s*${failure.status}[)）.。\\s]*$`, "i").test(message)
@@ -667,12 +681,12 @@ export async function loadMediaProviderSource(source: string, config: Record<str
         if (!overlappingRequests && failure?.message && matchesFailure) {
           message = [...new Set([...message.split("\n"), ...failure.message.split("\n")])].join("\n").slice(0, 4000);
         }
-        if (message === (typeof error === "string" ? error : info?.message) && !taskFailed) throw error;
-        throw Object.assign(new Error(message), typeof error === "object" ? error : undefined, {
+        if (message === (typeof error === "string" ? error : info?.message) && !taskFailed) return fail(error);
+        return fail(Object.assign(new Error(message), typeof error === "object" ? error : undefined, {
           message, cause: error,
           ...(taskFailed ? { code: "MEDIA_TASK_FAILED" } : typeof info?.code === "string" ? { code: info.code } : {}),
           ...(typeof info?.status === "number" ? { status: info.status } : {}),
-        });
+        }));
       }
     } });
   }
