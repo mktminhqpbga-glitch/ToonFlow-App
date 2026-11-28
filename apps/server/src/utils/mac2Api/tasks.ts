@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { detectMimeType } from "@/utils/media/priceReference";
+import { mediaErrorMessage } from "@/utils/media/provider";
 import type { ProviderTaskData } from "@toonflow/providers";
 import type { VideoReference } from "@toonflow/tools-scaffold/runtime";
 import { apiRequest, connectionKey, discoverMac2Api, getConnection, readBytes, readSmallJson } from "./connection";
@@ -14,16 +15,19 @@ type Slot = { image: number; video: number; retryAt: number };
 const slots = new Map<string, Slot>();
 const activeRequests = new Set<string>();
 const definiteRejection = new Set([400, 401, 403, 404, 405, 409, 413, 415, 422, 429]);
-const failedStates = ["failed", "cancelled", "canceled", "expired", "rejected"];
+const failedStates = new Map([
+  ["failed", "Tác vụ thất bại trên mac2API."],
+  ["cancelled", "Tác vụ đã được hủy trên mac2API."],
+  ["canceled", "Tác vụ đã được hủy trên mac2API."],
+  ["expired", "Tác vụ đã hết hạn trên mac2API."],
+  ["rejected", "mac2API đã từ chối tác vụ."],
+]);
 const pendingStates = ["queued", "pending", "running", "processing", "cancel_requested"];
 const completedStates = ["completed", "succeeded", "success"];
 const maxResultBytes = 100 * 1024 * 1024;
 
 export class Mac2ApiRejected extends Error {
   constructor(message: string, readonly status = 400) { super(message); }
-}
-function terminal(status: string): never {
-  throw Object.assign(new Error(`mac2API báo tác vụ ${status}. Kiểm tra tác vụ cũ trước khi tạo yêu cầu khác.`), { code: "MEDIA_TASK_FAILED" });
 }
 function object(data: unknown): Record<string, unknown> {
   return data && typeof data === "object" && !Array.isArray(data) ? data as Record<string, unknown> : {};
@@ -166,7 +170,17 @@ async function poll(connection: Connection, checkpoint: Mac2ApiCheckpoint, signa
     const id = task.task_id ?? task.id ?? root.task_id ?? root.id;
     if (id !== undefined && id !== checkpoint.upstreamTaskId) throw new Error("mac2API trả sai mã tác vụ.");
     if (completedStates.includes(status)) return resultMedia(connection, checkpoint.kind, root, task, signal);
-    if (failedStates.includes(status)) terminal(status);
+    const failure = failedStates.get(status);
+    const uncertain = status === "interrupted" || task.needs_reconcile === true;
+    if (failure || uncertain) {
+      const summary = uncertain ? "Chưa xác định được kết quả trên mac2API. Hãy kiểm tra tác vụ gốc trước khi thử lại." : failure;
+      const detail = mediaErrorMessage(task.error ?? root.error, { apiKey: connection.apiKey }).slice(0, 600);
+      const code = task.error_code ?? root.error_code;
+      const reference = `Mã tác vụ mac2API ${checkpoint.upstreamTaskId}` +
+        (typeof code === "string" && /^[A-Z][A-Z0-9_]{0,79}$/.test(code) ? ` (${code})` : "");
+      const error = new Error([summary, detail, reference].filter(Boolean).join("\n"));
+      throw uncertain ? error : Object.assign(error, { code: "MEDIA_TASK_FAILED" });
+    }
     if (!pendingStates.includes(status)) throw new Error("mac2API trả trạng thái tác vụ chưa được hỗ trợ.");
     await sleep(1800, undefined, { signal });
   }
