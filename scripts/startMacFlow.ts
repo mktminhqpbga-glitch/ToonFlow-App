@@ -175,7 +175,12 @@ async function check() {
       publish({ phase: "idle", latest: undefined });
       return;
     }
-    throw new Error("Lịch sử bản cài và nhánh GitHub đã tách nhau. Hãy cập nhật theo hướng dẫn.");
+    publish({
+      phase: "idle",
+      latest: undefined,
+      message: "Nhánh MacFlow trên máy đã có thay đổi riêng. Cần đối chiếu mã nguồn trước khi cập nhật để giữ nguyên các chức năng hiện có.",
+    });
+    return;
   }
   if (prepared !== latest) prepared = undefined;
   publish({ latest, phase: latest === snapshot.current ? "idle" : "available" });
