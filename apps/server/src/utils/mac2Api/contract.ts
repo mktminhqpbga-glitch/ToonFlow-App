@@ -16,7 +16,7 @@ export const capabilitySchema = z.object({
   contractVersion: z.literal(1),
   serverVersion: z.string().max(80),
   providers: z.array(z.object({
-    id: z.enum(["muse", "chatgpt", "gemini-web"]),
+    id: z.string().min(1).max(80),
     configured: z.boolean(), connected: z.boolean(), ready: z.boolean(), busy: z.boolean(),
     reason: z.string().max(80).optional(),
   })).max(30),

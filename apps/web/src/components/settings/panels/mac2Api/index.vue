@@ -12,12 +12,12 @@
           :placeholder="connection?.keySaved ? 'Khóa đã lưu' : 'Dán khóa kết nối'" :disabled="saving || loading" aria-label="Khóa kết nối" />
       </el-form-item>
       <el-button type="primary" nativeType="submit" :loading="saving" :disabled="loading || !baseUrl.trim()">Lưu kết nối</el-button>
-      <el-button :loading="loading" :disabled="saving || !connection?.keySaved" @click="refresh(true)">Kiểm tra kết nối</el-button>
+      <el-button :loading="loading" :disabled="saving || !connection?.keySaved || pendingChanges" @click="refresh(true)">Kiểm tra kết nối</el-button>
     </el-form>
 
     <el-alert v-if="message" :title="message" type="error" :closable="false" showIcon />
 
-    <details v-if="discovery" class="connectionDetails">
+    <details v-if="discovery && !pendingChanges" class="connectionDetails">
       <summary>Cài đặt nâng cao và thông tin kết nối</summary>
       <h3>{{ discovery.capabilities ? `mac2API ${discovery.capabilities.serverVersion}` : "Khả năng chưa xác minh" }}</h3>
       <p v-if="discovery.httpStatus">Máy chủ trả HTTP {{ discovery.httpStatus }}.</p>
@@ -27,9 +27,8 @@
       </p>
       <ul v-if="discovery.capabilities">
         <li v-for="provider in discovery.capabilities.providers" :key="provider.id">
-          <strong>{{ providerNames[provider.id] }}</strong>
+          <strong>{{ providerNames.get(provider.id) ?? provider.id }}</strong>
           · {{ provider.configured ? "Đã cấu hình" : "Chưa cấu hình" }}
-          · {{ provider.connected ? "Đã kết nối" : "Chưa kết nối" }}
           · {{ provider.ready ? "Sẵn sàng" : "Chưa sẵn sàng" }}
           <template v-if="provider.busy"> · Đang bận</template>
         </li>
@@ -64,21 +63,26 @@ type ConnectionStatus = {
     state: "verified" | "legacy" | "unverified";
     modelIds: string[];
     httpStatus?: number;
+    failure?: "unreachable" | "invalid_response";
     healthOk?: boolean;
     readyOk?: boolean;
     capabilities?: {
       serverVersion: string;
-      providers: { id: "muse" | "chatgpt" | "gemini-web"; configured: boolean; connected: boolean; ready: boolean; busy: boolean }[];
+      providers: { id: string; configured: boolean; ready: boolean; busy: boolean }[];
       models: { id: string; ready: boolean; modes?: string[]; maxReferences?: number; maxReferenceBytes?: number; allowedMimeTypes?: string[] }[];
       limits: { perClientPending: number; perKindPending: number };
     };
   };
 };
-const providerNames = { muse: "Muse", chatgpt: "ChatGPT Web", "gemini-web": "Gemini Web" };
+const providerNames = new Map([
+  ["muse", "Muse"], ["chatgpt", "ChatGPT Web"], ["gemini-web", "Gemini Web"],
+  ["openai", "OpenAI API"], ["gemini", "Gemini API"],
+]);
 const connection = ref<ConnectionStatus>();
 const discovery = computed(() => connection.value?.discovery);
 const baseUrl = ref("");
 const apiKey = ref("");
+const pendingChanges = computed(() => Boolean(apiKey.value.trim()) || baseUrl.value.trim() !== (connection.value?.baseUrl ?? ""));
 const loading = ref(false);
 const saving = ref(false);
 const message = ref("");
@@ -87,6 +91,7 @@ const connectionTitle = computed(() => {
   if (saving.value) return "Đang lưu kết nối…";
   if (loading.value) return "Đang kiểm tra kết nối…";
   if (!connection.value?.keySaved) return "Chưa lưu kết nối";
+  if (pendingChanges.value) return "Thay đổi chưa được lưu";
   if (discovery.value?.state === "verified" && discovery.value.capabilities?.models.some(model => model.ready)) return "Đã kết nối và có mô hình sẵn sàng";
   if (discovery.value?.state === "verified" || discovery.value?.state === "legacy") return "Đã kết nối, cần kiểm tra mô hình";
   return "Chưa xác nhận được kết nối";
@@ -95,7 +100,10 @@ const connectionType = computed(() => connectionTitle.value === "Đã kết nố
 const connectionHint = computed(() => {
   if (loading.value || saving.value) return "Kết quả sẽ xuất hiện ngay tại đây.";
   if (!connection.value?.keySaved) return "Dán địa chỉ và khóa do nơi cung cấp đưa cho bạn, rồi bấm Lưu kết nối.";
-  if (discovery.value?.httpStatus === 401 || discovery.value?.httpStatus === 403) return "Khóa kết nối chưa được chấp nhận. Hãy nhập khóa mới và lưu lại.";
+  if (pendingChanges.value) return "Bấm Lưu kết nối để kiểm tra địa chỉ và khóa vừa nhập.";
+  if (discovery.value?.httpStatus === 401 || discovery.value?.httpStatus === 403) return "Máy chủ từ chối khóa. Kiểm tra khóa người dùng mac2API và quyền sử dụng mô hình, rồi lưu lại.";
+  if (discovery.value?.failure === "invalid_response") return "Địa chỉ có phản hồi nhưng MacFlow chưa đọc được danh sách mô hình. Kiểm tra đây là địa chỉ mac2API và cập nhật hai ứng dụng nếu có bản mới.";
+  if (discovery.value?.failure === "unreachable") return "MacFlow không nhận được phản hồi từ địa chỉ đã lưu. Địa chỉ 127.0.0.1 trỏ tới máy hoặc container đang chạy MacFlow. Hãy kiểm tra mac2API có chạy ở đó không.";
   if (connectionType.value === "success") return "Bạn có thể quay lại xưởng để tạo ảnh hoặc video.";
   if (discovery.value?.state === "verified" || discovery.value?.state === "legacy") return "Nếu xưởng chưa tạo được nội dung, hãy kiểm tra mô hình hoặc mở Chrome trên máy đã kết nối.";
   return "Hãy kiểm tra địa chỉ, mạng và máy đang chạy dịch vụ rồi bấm Kiểm tra kết nối.";
