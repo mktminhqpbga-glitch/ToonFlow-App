@@ -19,6 +19,7 @@
         </select>
       </label>
     </div>
+    <p v-if="catalog && !catalog.text.length && catalog.textUnavailableReason" class="modelHint" role="status">{{ catalog.textUnavailableReason }}</p>
     <div class="modelActions">
       <button type="button" class="btn btn-primary" :disabled="busy || !catalog || !Object.values(choices).some(Boolean) || services.some(service => missing(service.type))" @click="save">
         {{ saving ? 'Đang lưu…' : 'Lưu mô hình' }}
@@ -36,7 +37,7 @@ import { mapError } from '~/composables/useToast'
 type Service = 'text' | 'image' | 'video'
 type Selection = { providerId: string; modelId: string }
 type Model = Selection & { label: string; providerLabel: string }
-type Catalog = Record<Service, Model[]> & { selected: Record<Service, Selection | null> }
+type Catalog = Record<Service, Model[]> & { selected: Record<Service, Selection | null>; textUnavailableReason?: string }
 const services = [
   { type: 'text', label: 'Viết kịch bản' },
   { type: 'image', label: 'Tạo ảnh' },
@@ -100,4 +101,5 @@ onMounted(load)
 .modelFields label { min-width: 0; display: grid; gap: 5px; }
 .modelFields select { padding: 8px; color: var(--text-0); background: var(--bg-base); border: 1px solid var(--border); border-radius: 6px; width: 100%; }
 .modelActions .modelError { color: var(--error); }
+.modelHint { margin: 0; color: var(--text-2); }
 </style>

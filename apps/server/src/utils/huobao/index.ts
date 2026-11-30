@@ -6,6 +6,7 @@ import u from "@/utils";
 import { success } from "@/lib/responseFormat";
 import { requireDirectModelAccess } from "@/utils/multiTenant/gateway";
 import { generateText } from "./text";
+import { isMac2ApiChatOnly } from "@/utils/mac2Api/text";
 import { downloadMedia, generateImage, getTransferMedia, imageForm, mediaTypes, pollMedia, readHuobaoMedia, startVideo } from "./media";
 
 const specifications = {
@@ -89,7 +90,7 @@ async function huobaoRequest(path: string, method = "GET", body?: FormData | Rec
 async function assertAvailable(service: Service, model: NonNullable<ReturnType<typeof selection>>) {
   if (service === "text") {
     const configured = await u.ai.getConfiguredModel(model.providerId, model.modelId);
-    if (configured.publicProviderId === "muse2Api") fail("Mô hình văn bản cho Huobao phải hỗ trợ gọi công cụ Agent.", 400);
+    if (isMac2ApiChatOnly(configured.publicProviderId)) fail("Mô hình văn bản cho Huobao phải hỗ trợ gọi công cụ Agent.", 400);
   } else if (!(await u.mediaGeneration.listMediaModels()).some(item => item.type === service &&
     item.providerId === model.providerId && item.modelId === model.modelId && item.configured !== false)) {
     fail("Mô hình ảnh hoặc video chưa sẵn sàng. Hãy kiểm tra cấu hình trong MacFlow.", 400);
@@ -123,7 +124,8 @@ async function listModels(_req: Request, res: Response) {
     providerId: string; modelId: string; label: string; providerLabel: string;
   }) => ({ providerId, modelId, label, providerLabel });
   res.json(success({
-    text: text.filter(item => eligible(item) && item.providerId !== "muse2Api").map(catalogEntry),
+    text: text.filter(item => eligible(item) && !("supportsAgent" in item && item.supportsAgent === false) && !isMac2ApiChatOnly(item.providerId)).map(catalogEntry),
+    textUnavailableReason: text.some(item => isMac2ApiChatOnly(item.providerId)) ? "mac2API hiện chỉ công bố khả năng chat văn bản; Huobao cần model hỗ trợ gọi công cụ Agent." : "Chưa có mô hình văn bản tương thích. Hãy cấu hình nhà cung cấp có Function Calling trong MacFlow.",
     image: media.filter(item => eligible(item) && item.type === "image" && item.configured !== false).map(catalogEntry),
     video: media.filter(item => eligible(item) && item.type === "video" && item.configured !== false).map(catalogEntry),
     selected: Object.fromEntries(services.map(service => [service, selection(service)])),

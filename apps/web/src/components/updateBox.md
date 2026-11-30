@@ -1,3 +1,9 @@
+## MacFlow v2.0.2
+
+- Tự nhận model văn bản mac2API đã sẵn sàng.
+- Gửi đúng model, chỉ chat văn bản, không tự gửi lại.
+- Phân biệt mô hình chat với Agent/Huobao.
+
 ## MacFlow v2.0.1
 
 - Kiểm tra và cập nhật MacFlow bằng một nút trong Cài đặt → Giới thiệu.

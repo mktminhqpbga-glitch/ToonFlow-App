@@ -171,6 +171,7 @@ export async function refreshToonflowProvider() {
 
 type ResolvedAiModel = { supportsAgent?: boolean; providerId: string; providerLabel: string; modelId: string; routeId?: string; label: string; contextWindow: number; reasoningLevels: ThinkingLevel[] };
 const availableModels = ref<ResolvedAiModel[]>([]);
+export const mac2ApiTextChoices = computed(() => availableModels.value.filter(model => model.providerId === "mac2ApiText"));
 export const modelChoices = computed(() => availableModels.value.filter(model => model.supportsAgent !== false).map(model => ({ ...model, value: getNodeModelKey(model) })));
 
 function applyModelReasoning(models: ResolvedAiModel[]) {

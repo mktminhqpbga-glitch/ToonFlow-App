@@ -28,6 +28,11 @@
         </div>
       </el-card>
     </div>
+    <el-alert type="info" :closable="false" title="mac2API · Văn bản" showIcon>
+      <p>Muse, ChatGPT và Gemini Web được đồng bộ tự động từ Cài đặt → Kết nối mac2API. Chọn chúng trong node Văn bản; Agent/Huobao cần mô hình hỗ trợ gọi công cụ.</p>
+      <p v-if="mac2ApiTextChoices.length">Đã nhận: {{ mac2ApiTextChoices.map(model => model.label).join(" · ") }}</p>
+      <p v-else>Chưa nhận model văn bản sẵn sàng. Hãy kiểm tra kết nối mac2API.</p>
+    </el-alert>
     <div class="providerActions">
       <el-button class="addButton" :icon="IconPlus" :loading="syncingMuse" :disabled="!!deletingId" @click="addMuseModels">Lấy AI văn bản từ Muse2API</el-button>
       <el-button class="addButton" :icon="IconPlus" :disabled="syncingMuse" @click="openProvider">Thêm nhà cung cấp</el-button>
@@ -43,7 +48,7 @@
 import { computed, defineAsyncComponent, ref, shallowRef, type Component } from "vue";
 import axios from "axios";
 import { ElMessage } from "element-plus";
-import { customProviders, saveSettings, settings, type CustomProvider, type CustomProviderModel } from "@/stores/settings";
+import { customProviders, saveSettings, settings, mac2ApiTextChoices, type CustomProvider, type CustomProviderModel } from "@/stores/settings";
 import { IconPlus, IconSettings, IconEdit, IconTrash } from "@tabler/icons-vue";
 import { languageProviders } from "@toonflow/providers";
 import toonflowProviderCard from "../../toonflowProviderCard.vue";

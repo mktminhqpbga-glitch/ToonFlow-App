@@ -104,7 +104,7 @@ const connectionHint = computed(() => {
   if (discovery.value?.httpStatus === 401 || discovery.value?.httpStatus === 403) return "Máy chủ từ chối khóa. Kiểm tra khóa người dùng mac2API và quyền sử dụng mô hình, rồi lưu lại.";
   if (discovery.value?.failure === "invalid_response") return "Địa chỉ có phản hồi nhưng MacFlow chưa đọc được danh sách mô hình. Kiểm tra đây là địa chỉ mac2API và cập nhật hai ứng dụng nếu có bản mới.";
   if (discovery.value?.failure === "unreachable") return "MacFlow không nhận được phản hồi từ địa chỉ đã lưu. Địa chỉ 127.0.0.1 trỏ tới máy hoặc container đang chạy MacFlow. Hãy kiểm tra mac2API có chạy ở đó không.";
-  if (connectionType.value === "success") return "Bạn có thể quay lại xưởng để tạo ảnh hoặc video.";
+  if (connectionType.value === "success") return "Bạn có thể chọn mô hình văn bản, ảnh hoặc video đã sẵn sàng. Các mô hình chỉ chat văn bản không dùng được trong Agent/Huobao.";
   if (discovery.value?.state === "verified" || discovery.value?.state === "legacy") return "Nếu xưởng chưa tạo được nội dung, hãy kiểm tra mô hình hoặc mở Chrome trên máy đã kết nối.";
   return "Hãy kiểm tra địa chỉ, mạng và máy đang chạy dịch vụ rồi bấm Kiểm tra kết nối.";
 });
@@ -117,6 +117,7 @@ async function refresh(fresh = false) {
     const status = await http<ConnectionStatus>({ method: "GET", url: "/api/mac2Api/status", params: fresh ? { refresh: "1" } : undefined, headers });
     connection.value = status;
     if (!fresh) baseUrl.value = status.baseUrl;
+    if (fresh) invalidateNodeModels("language");
   } catch { message.value = "Chưa kiểm tra được kết nối. Hãy thử lại."; }
   finally { loading.value = false; }
 }
@@ -133,6 +134,7 @@ async function save() {
     apiKey.value = "";
     await refresh(true);
     invalidateNodeModels("media");
+    invalidateNodeModels("language");
   } catch { message.value = "Chưa lưu được kết nối. Hãy kiểm tra lại địa chỉ và khóa bạn vừa nhập."; }
   finally { saving.value = false; }
 }

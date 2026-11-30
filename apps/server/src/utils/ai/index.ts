@@ -15,6 +15,7 @@ import { getConfiguredProviders, getModelLimits, getModelReasoning, getProviderB
 import { modelGateway, requireDirectModelAccess } from "@/utils/multiTenant/gateway";
 import { createBillingUsageTracker } from "@/utils/ai/billingUsage";
 import { assertProviderAvailable } from "@/lib/retiredProviders";
+import { getMac2ApiTextProvider, mac2ApiTextProviderId, isMac2ApiChatOnly, assertMac2ApiTextContext, mac2ApiTextPayload } from "@/utils/mac2Api/text";
 
 export { fetchProviderModels } from "@/utils/ai/models";
 export { accountProviderSchema, getAccountProvider, getAccountToken, getConfiguredProviders, getModelLimits, getModelReasoning, providerSchema, reasoningEffortsSchema } from "@/utils/ai/provider";
@@ -24,7 +25,11 @@ export async function getConfiguredModel(providerId: string, modelId: string) {
   const execution = modelGateway.enabled() ? await modelGateway.resolve("text", providerId, modelId) : undefined;
   if (execution) assertProviderAvailable(execution.route.providerId);
   const resolved = execution?.upstream;
-  const parsed = providerSchema.safeParse(resolved?.provider ?? getConfiguredProviders().find(item => item?.id === providerId));
+  const shared = !execution && providerId === mac2ApiTextProviderId ? await getMac2ApiTextProvider() : undefined;
+  if (!execution && providerId === mac2ApiTextProviderId && !shared?.models.some(model => model.id === modelId)) {
+    throw Object.assign(new Error("Model mac2API chưa sẵn sàng hoặc chưa được cấp quyền. Kiểm tra Cài đặt → Kết nối mac2API; chưa gửi yêu cầu AI."), { status: 503 });
+  }
+  const parsed = providerSchema.safeParse(resolved?.provider ?? shared ?? getConfiguredProviders().find(item => item?.id === providerId));
   if (!parsed.success) {
     const official = providerId.toLowerCase() === "toonflow";
     throw Object.assign(new Error(official ? "请先登录 Toonflow 账号并刷新供应商" : "请先在设置中配置模型供应商"), { status: official ? 401 : 400 });
@@ -46,7 +51,8 @@ export type ConfiguredModel = Awaited<ReturnType<typeof getConfiguredModel>>;
 
 export async function listAiModels() {
   if (modelGateway.enabled()) return modelGateway.catalog(["text"]);
-  const installedModels = getConfiguredProviders().flatMap(item => {
+  const shared = await getMac2ApiTextProvider();
+  const installedModels = [...getConfiguredProviders().filter(item => item?.id !== mac2ApiTextProviderId), ...(shared ? [shared] : [])].flatMap(item => {
     const parsed = providerSchema.extend({ id: z.string().min(1), label: z.string() }).safeParse(item);
     if (!parsed.success) return [];
     const provider = parsed.data;
@@ -54,7 +60,7 @@ export async function listAiModels() {
       const limits = getModelLimits(provider.id, model);
       return {
         providerId: provider.id, providerLabel: provider.label, protocol: provider.protocol, modelId: model.id, label: model.label,
-        ...(provider.id === "muse2Api" ? { supportsAgent: false } : {}),
+        ...(isMac2ApiChatOnly(provider.id) ? { supportsAgent: false } : {}),
         contextWindow: limits.contextWindow, maxOutputTokens: limits.maxTokens,
         reasoningLevels: getModelReasoning(provider.id, model, provider.protocol).reasoningLevels,
       };
@@ -156,12 +162,15 @@ export function streamAi(
   references: Awaited<ReturnType<typeof readAiReferences>> = [],
 ) {
   const { provider, model: configuredModel, baseUrl } = configured;
-  const isMuse2Api = (configured.route?.providerId ?? configured.publicProviderId) === "muse2Api";
+  const actualProviderId = configured.route?.providerId ?? configured.publicProviderId;
+  const isMuse2Api = actualProviderId === "muse2Api";
+  const isMac2ApiText = actualProviderId === mac2ApiTextProviderId;
+  if (isMac2ApiText) assertMac2ApiTextContext(context);
   const isGeminiApi = (configured.route?.providerId ?? configured.publicProviderId) === "gemini";
   const isGeminiWebToApi = (configured.route?.providerId ?? configured.publicProviderId) === "geminiWebToApi";
   const model: Model<typeof provider.protocol> = {
     id: configuredModel.id, name: configuredModel.label, provider: "toonflow", api: provider.protocol, baseUrl,
-    reasoning: false, input: ["text", "image"],
+    reasoning: false, input: isMac2ApiText ? ["text"] : ["text", "image"],
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     contextWindow: configuredModel.contextWindow,
     maxTokens: configuredModel.maxOutputTokens,
@@ -184,7 +193,7 @@ export function streamAi(
     signal,
     ...(configured.route ? { maxTokens: configuredModel.maxOutputTokens } : {}),
     // 此入口没有 AgentSession，仅重试尚未交付响应的请求，已输出的流不能直接拼接重放。
-    maxRetries: configured.route || isMuse2Api || isGeminiApi || isGeminiWebToApi ? 0 : 3,
+    maxRetries: configured.route || isMuse2Api || isMac2ApiText || isGeminiApi || isGeminiWebToApi ? 0 : 3,
     fetch: Object.assign((input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
       if (!configured.execution) requireDirectModelAccess();
       return files.fetch(input, init);
@@ -206,6 +215,11 @@ export function streamAi(
       }
       if (isMuse2Api && (getRequestFiles(body).length || context.tools?.length)) {
         throw new Error("Muse2API vip0014 hiện chỉ hỗ trợ chat văn bản, không hỗ trợ ảnh đính kèm hoặc gọi công cụ. Tạo ảnh/video qua model media Muse2API.");
+      }
+      if (isMac2ApiText) {
+        const request = mac2ApiTextPayload(body, configuredModel.id);
+        if (Buffer.byteLength(JSON.stringify(request), "utf8") > 8 * 1024 * 1024) throw new Error("Nội dung văn bản mac2API vượt giới hạn 8 MiB.");
+        return request;
       }
       await files.prepare(body);
       const imageBytes = getRequestFiles(body).filter(file => file.mimeType.toLowerCase().startsWith("image/")).reduce((sum, file) => sum + file.inlineBytes, 0);

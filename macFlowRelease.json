@@ -1,4 +1,4 @@
 {
-  "version": "2.0.1",
-  "notes": "Cập nhật MacFlow bằng một nút; kênh phát hành ổn định; sửa dựng lại và nhận diện Huobao 4.0.12."
+  "version": "2.0.2",
+  "notes": "Tự nhận Muse, ChatGPT và Gemini Web Text từ mac2API; gửi đúng model, không tự gửi lại; phân biệt chat văn bản và Agent/Huobao; giải thích khi chưa có model gọi công cụ."
 }
