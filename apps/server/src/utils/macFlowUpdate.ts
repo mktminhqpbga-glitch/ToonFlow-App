@@ -2,6 +2,7 @@ import { Router, type Request, type RequestHandler } from "express";
 import { updateChannel, type UpdateAction, type UpdateFromServer, type UpdateFromLauncher, type UpdateSnapshot } from "../../../../scripts/macFlowUpdateProtocol";
 import { success, error } from "@/lib/responseFormat";
 import { isEnabled } from "@/utils/multiTenant/mode";
+import { hasActiveMac2ApiTextRequests } from "@/utils/mac2Api/text";
 import { hasPendingMediaWork } from "@/utils/media/tasks";
 import { hasActiveAgentRuns } from "@/agent/runtime/sessions";
 import { hasActiveSingleAgentRuns } from "@/utils/singleAgent";
@@ -28,7 +29,7 @@ if (managed) {
       return;
     }
     if (message.type !== "drain") return;
-    const ready = !isEnabled() && requests === 0 && !hasPendingMediaWork() && !hasActiveAgentRuns()
+    const ready = !isEnabled() && requests === 0 && !hasActiveMac2ApiTextRequests() && !hasPendingMediaWork() && !hasActiveAgentRuns()
       && !hasActiveSingleAgentRuns() && localVideoAffStatus().phase !== "starting"
       && !["downloading", "installing"].includes(getProgress().phase)
       && (!message.automatic || Date.now() - lastActivity >= 90_000);

@@ -1,4 +1,4 @@
 {
-  "version": "2.0.3",
-  "notes": "Bảo vệ văn bản cũ khi AI lỗi; kiểm tra model trước khi gửi; giới hạn thời gian; biên nhận văn bản cục bộ chống gửi trùng cùng mã; thông báo HTTP tiếng Việt."
+  "version": "2.0.4",
+  "notes": "Biên nhận văn bản mac2API gắn với workspace/node; giữ tác vụ khi mất kết nối; phục hồi kết quả đã lưu không gửi lại; lịch sử 20 yêu cầu gần nhất; bảo vệ phiên bản nội dung và chờ tác vụ trước khi cập nhật."
 }

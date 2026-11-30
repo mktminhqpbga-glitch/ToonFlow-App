@@ -1,5 +1,7 @@
 import { dirname, join } from "node:path";
-import { mkdir, writeAtomic } from "@toonflow/file";
+import { mkdir, readFile, readdir, unlink, writeAtomic } from "@toonflow/file";
+import { createHash } from "node:crypto";
+import { z } from "zod";
 import conf from "@/utils/conf";
 import type { Context } from "@earendil-works/pi-ai";
 import { getConnection, discoverMac2Api } from "./connection";
@@ -58,29 +60,131 @@ export function mac2ApiTextPayload(body: Record<string, unknown>, model: string)
   return { model, messages, stream: body.stream === true };
 }
 
-// A local request receipt prevents replay of the same ID across restarts.
-// It stores no prompt, credentials or generated content. Unknown is not failed.
+// Recoverable local receipts; only completed text is stored (no prompt or API key).
 const activeTextModels = new Set<string>();
-export async function beginMac2ApiTextRequest(requestId: string, model: string, directory = join(dirname(conf.path), "textRequests")) {
-  if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(requestId)) throw new Error("Mã yêu cầu văn bản không hợp lệ.");
-  if (activeTextModels.has(model)) throw Object.assign(new Error("Model đang xử lý yêu cầu văn bản khác; chưa gửi yêu cầu mới."), { status: 409 });
+const activeTextIds = new Set<string>();
+const acknowledging = new Set<string>();
+const receiptRoot = () => join(dirname(conf.path), "textRequests");
+const requestIdSchema = z.uuid();
+const pointerSchema = z.object({ requestId: requestIdSchema, model: z.string(), revision: z.string().min(1).max(256) });
+const receiptSchema = z.object({ requestId: requestIdSchema, model: z.string(), startedAt: z.number(), endedAt: z.number().optional(),
+  state: z.enum(["pending", "completed", "unknown", "notSubmitted"]), text: z.string().max(8 * 1024 * 1024).optional(),
+  scopeKey: z.string().regex(/^[0-9a-f]{64}$/).optional(), revision: z.string().min(1).max(256).optional() });
+const historySchema = receiptSchema.omit({ text: true });
+type Scope = { workspace: string; nodeId: string; revision: string };
+type ScopeKey = Pick<Scope, "workspace" | "nodeId">;
+function scopeKey(scope: ScopeKey) {
+  return createHash("sha256").update(JSON.stringify([scope.workspace, scope.nodeId])).digest("hex");
+}
+function pointerPath(scope: ScopeKey, directory: string) { return join(directory, "nodes", scopeKey(scope) + ".json"); }
+function historyDirectory(scope: ScopeKey, directory: string) { return join(directory, "history", scopeKey(scope)); }
+function publicState(receipt: Pick<z.infer<typeof receiptSchema>, "requestId" | "state">) {
+  return activeTextIds.has(receipt.requestId) ? "pending" : receipt.state === "pending" ? "unknown" : receipt.state;
+}
+export async function listMac2ApiTextHistory(scope: ScopeKey, directory = receiptRoot()) {
+  const folder = historyDirectory(scope, directory);
+  const files = await readdir(folder, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return []; throw error;
+  });
+  const recent = files.filter(file => file.isFile() && /^\d{13}-[0-9a-f-]{36}\.json$/i.test(file.name)).map(file => file.name).sort().reverse().slice(0, 20);
+  const results = await Promise.all(recent.map(async name => {
+    const raw = historySchema.parse(await readJson(join(folder, name)));
+    if (raw.scopeKey !== scopeKey(scope)) throw new Error("Lịch sử văn bản không khớp workspace/node.");
+    return { requestId: raw.requestId, model: raw.model, state: publicState(raw), startedAt: raw.startedAt, endedAt: raw.endedAt };
+  }));
+  return results;
+}
+export async function readMac2ApiTextHistoryResult(scope: ScopeKey, requestId: string, directory = receiptRoot()) {
+  requestIdSchema.parse(requestId);
+  const raw = await readJson(join(directory, requestId + ".json"));
+  if (raw === null) return null;
+  const receipt = receiptSchema.parse(raw);
+  if (receipt.scopeKey !== scopeKey(scope) || receipt.requestId !== requestId) return null;
+  const state = publicState(receipt);
+  return { requestId, model: receipt.model, state, startedAt: receipt.startedAt, endedAt: receipt.endedAt,
+    ...(state === "completed" && receipt.text ? { text: receipt.text } : {}) };
+}
+async function readJson(path: string) {
+  try { return JSON.parse(await readFile(path, "utf8")) as unknown; }
+  catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return null; throw error; }
+}
+const conflict = (message: string) => Object.assign(new Error(message), { status: 409 });
+
+export async function getMac2ApiTextRecovery(scope: ScopeKey, directory = receiptRoot()) {
+  const raw = await readJson(pointerPath(scope, directory));
+  if (raw === null) return null;
+  const pointer = pointerSchema.parse(raw);
+  const value = await readJson(join(directory, pointer.requestId + ".json"));
+  const receipt = value === null ? null : receiptSchema.parse(value);
+  if (receipt && (receipt.requestId !== pointer.requestId || receipt.model !== pointer.model || (receipt.scopeKey && receipt.scopeKey !== scopeKey(scope)))) throw new Error("Biên nhận văn bản không khớp.");
+  const state = activeTextIds.has(pointer.requestId) ? "pending" : !receipt || receipt.state === "pending" ? "unknown"
+    : receipt.state === "completed" && !receipt.text?.trim() ? "completedWithoutResult" : receipt.state;
+  return { ...pointer, state, startedAt: receipt?.startedAt, endedAt: receipt?.endedAt,
+    ...(state === "completed" ? { text: receipt?.text } : {}) };
+}
+
+// The acknowledgement only releases the node pointer; the receipt remains on disk.
+export async function acknowledgeMac2ApiTextRecovery(scope: ScopeKey, requestId: string, directory = receiptRoot()) {
+  requestIdSchema.parse(requestId);
+  const path = pointerPath(scope, directory);
+  if (acknowledging.has(path)) throw conflict("Đang xử lý biên nhận văn bản.");
+  acknowledging.add(path);
+  try {
+    const current = await getMac2ApiTextRecovery(scope, directory);
+    if (!current || current.requestId !== requestId) throw conflict("Biên nhận đã thay đổi. Tải lại trạng thái.");
+    if (current.state === "pending") throw conflict("AI vẫn đang xử lý; chưa thể đóng biên nhận.");
+    await unlink(path);
+  } finally { acknowledging.delete(path); }
+}
+
+export function hasActiveMac2ApiTextRequests() { return activeTextIds.size > 0; }
+
+export async function beginMac2ApiTextRequest(requestId: string, model: string, directory = receiptRoot(), scope?: Scope) {
+  requestIdSchema.parse(requestId);
+  if (activeTextModels.has(model) || activeTextIds.has(requestId)) throw conflict("Model đang xử lý yêu cầu văn bản khác; chưa gửi yêu cầu mới.");
   activeTextModels.add(model);
+  activeTextIds.add(requestId);
   const path = join(directory, requestId + ".json");
-  const receipt = { requestId, model, startedAt: Date.now() };
+  const receipt = { requestId, model, startedAt: Date.now(), ...(scope ? { scopeKey: scopeKey(scope), revision: scope.revision } : {}) };
+  const historyFile = scope ? join(historyDirectory(scope, directory), `${receipt.startedAt}-${requestId}.json`) : undefined;
+  let createdReceipt = false;
+  let createdHistory = false;
+  async function storeFinal(state: "completed" | "unknown" | "notSubmitted", text?: string) {
+    const final = { ...receipt, state, endedAt: Date.now() };
+    await writeAtomic(path, JSON.stringify({ ...final, ...(state === "completed" && scope ? { text } : {}) }), { mode: 0o600 });
+    if (historyFile && createdHistory) await writeAtomic(historyFile, JSON.stringify(final), { mode: 0o600 }).catch(() => console.error("Không cập nhật được chỉ mục lịch sử văn bản."));
+  }
   try {
     await mkdir(directory, { recursive: true, mode: 0o700 });
     await writeAtomic(path, JSON.stringify({ ...receipt, state: "pending" }), { exclusive: true, mode: 0o600 });
+    createdReceipt = true;
+    if (scope) {
+      await mkdir(join(directory, "nodes"), { recursive: true, mode: 0o700 });
+      const pointer = pointerPath(scope, directory);
+      if (acknowledging.has(pointer)) throw conflict("Đang đóng biên nhận cũ; chưa gửi yêu cầu mới.");
+      await writeAtomic(pointer, JSON.stringify(pointerSchema.parse({ requestId, model, revision: scope.revision })), { exclusive: true, mode: 0o600 });
+      await mkdir(historyDirectory(scope, directory), { recursive: true, mode: 0o700 });
+      await writeAtomic(historyFile!, JSON.stringify({ ...receipt, state: "pending" }), { exclusive: true, mode: 0o600 });
+      createdHistory = true;
+    }
   } catch (error) {
+    if (createdReceipt) await storeFinal("notSubmitted").catch(() => {});
+    activeTextIds.delete(requestId);
     activeTextModels.delete(model);
-    if ((error as NodeJS.ErrnoException).code === "EEXIST") throw Object.assign(new Error("Mã yêu cầu đã tồn tại. Không gửi lại; kiểm tra kết quả cũ."), { status: 409 });
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") throw conflict("Mã yêu cầu đã tồn tại hoặc node còn biên nhận cũ. Không gửi lại; kiểm tra kết quả cũ.");
     throw error;
   }
   let finished = false;
-  return async (state: "completed" | "unknown" | "notSubmitted") => {
+  return async (state: "completed" | "unknown" | "notSubmitted", text?: string) => {
     if (finished) return;
     finished = true;
-    try { await writeAtomic(path, JSON.stringify({ ...receipt, state, endedAt: Date.now() }), { mode: 0o600 }); }
-    finally { activeTextModels.delete(model); }
+    try {
+      if (state === "completed" && scope && (!text?.trim() || Buffer.byteLength(text, "utf8") > 8 * 1024 * 1024)) {
+        await storeFinal("unknown");
+        throw new Error("Văn bản kết quả rỗng hoặc vượt 8 MiB; không lưu kết quả chưa xác minh.");
+      }
+      await storeFinal(state, text);
+    } finally { activeTextIds.delete(requestId); activeTextModels.delete(model); }
   };
 }
 

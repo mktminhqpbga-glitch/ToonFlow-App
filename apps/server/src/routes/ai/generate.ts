@@ -5,7 +5,8 @@ import type { ModelFinalization, ModelOutcome, ModelRunFailure } from "@toonflow
 import { validateFields } from "@/lib/middleware";
 import u from "@/utils";
 import { translateError, translateMessage, validationOptions } from "@/lib/i18n";
-import { beginMac2ApiTextRequest, mac2ApiTextProviderId } from "@/utils/mac2Api/text";
+import { success } from "@/lib/responseFormat";
+import { beginMac2ApiTextRequest, mac2ApiTextProviderId, getMac2ApiTextRecovery, acknowledgeMac2ApiTextRecovery, listMac2ApiTextHistory, readMac2ApiTextHistoryResult } from "@/utils/mac2Api/text";
 import { generateChromeText } from "@/utils/aiChrome/text";
 
 const textPart = z.object({ type: z.literal("text"), text: z.string(), textSignature: z.string().optional() });
@@ -58,12 +59,42 @@ const inputSchema = z.object({
   providerId: z.string().min(1), modelId: z.string().min(1),
   chromeTabId: z.number().int().nonnegative().optional(),
   requestId: z.uuid().optional(),
+  recovery: z.object({ nodeId: z.string().min(1).max(256), revision: z.string().min(1).max(256) }).optional(),
   context: contextSchema,
   directory: z.string().min(1).max(4096).optional(),
   references: z.array(u.ai.aiReferenceSchema).max(32).optional(),
 });
 
-export default Router().post("/", validateFields(inputSchema.shape), async (req, res) => {
+const recoveryQuery = z.object({ directory: z.string().min(1).max(4096), nodeId: z.string().min(1).max(256) });
+const router = Router();
+router.get("/recovery", async (req, res) => {
+  u.mcpControl.assertAppRequest(req); u.multiTenant.requireDirectModelAccess();
+  const input = recoveryQuery.parse(req.query);
+  const workspace = await u.workspace.resolveWorkspace(req, input.directory);
+  res.set("Cache-Control", "no-store").json(success(await getMac2ApiTextRecovery({ workspace, nodeId: input.nodeId })));
+});
+router.get("/history", async (req, res) => {
+  u.mcpControl.assertAppRequest(req); u.multiTenant.requireDirectModelAccess();
+  const input = recoveryQuery.parse(req.query);
+  const workspace = await u.workspace.resolveWorkspace(req, input.directory);
+  res.set("Cache-Control", "no-store").json(success(await listMac2ApiTextHistory({ workspace, nodeId: input.nodeId })));
+});
+router.get("/history/result", async (req, res) => {
+  u.mcpControl.assertAppRequest(req); u.multiTenant.requireDirectModelAccess();
+  const input = recoveryQuery.extend({ requestId: z.uuid() }).parse(req.query);
+  const workspace = await u.workspace.resolveWorkspace(req, input.directory);
+  const result = await readMac2ApiTextHistoryResult({ workspace, nodeId: input.nodeId }, input.requestId);
+  if (!result) throw Object.assign(new Error("Không tìm thấy kết quả trong lịch sử node này."), { status: 404 });
+  res.set("Cache-Control", "no-store").json(success(result));
+});
+router.post("/recovery/ack", async (req, res) => {
+  u.mcpControl.assertAppRequest(req); u.multiTenant.requireDirectModelAccess();
+  const input = recoveryQuery.extend({ requestId: z.uuid() }).parse(req.body);
+  const workspace = await u.workspace.resolveWorkspace(req, input.directory);
+  await acknowledgeMac2ApiTextRecovery({ workspace, nodeId: input.nodeId }, input.requestId);
+  res.set("Cache-Control", "no-store").json(success(null));
+});
+export default router.post("/", validateFields(inputSchema.shape), async (req, res) => {
   const input = inputSchema.parse(req.body, validationOptions());
   if (input.providerId === "aiChrome") {
     u.aiChrome.authorize(req);
@@ -87,7 +118,9 @@ export default Router().post("/", validateFields(inputSchema.shape), async (req,
   }
   const configured = await u.ai.getConfiguredModel(input.providerId, input.modelId);
   const sharedText = !configured.route && configured.publicProviderId === mac2ApiTextProviderId;
-  const finishReceipt = sharedText ? await beginMac2ApiTextRequest(input.requestId ?? crypto.randomUUID(), input.modelId) : undefined;
+  const scope = sharedText && input.recovery ? { ...input.recovery, workspace: await u.workspace.resolveWorkspace(req, input.directory ?? "") } : undefined;
+  if (scope) { u.mcpControl.assertAppRequest(req); u.multiTenant.requireDirectModelAccess(); }
+  const finishReceipt = sharedText ? await beginMac2ApiTextRequest(input.requestId ?? crypto.randomUUID(), input.modelId, undefined, scope) : undefined;
   let receiptState: "completed" | "unknown" | "notSubmitted" = "notSubmitted";
   const controller = new AbortController();
   const identity = u.multiTenant.requestIdentity(req);
@@ -102,7 +135,7 @@ export default Router().post("/", validateFields(inputSchema.shape), async (req,
     clientClosed = true;
     clearInterval(heartbeat);
     // ACT: 付费调用提交后，断开只能停止输出；后端继续获取终态用量，防止已交付内容因断连免费。
-    if (!chargeId || !stream?.upstreamSubmitted()) controller.abort();
+    if (!(scope && stream) && (!chargeId || !stream?.upstreamSubmitted())) controller.abort();
   };
   const write = (chunk: string) => {
     if (clientClosed || res.destroyed || res.writableEnded) return;
@@ -159,6 +192,7 @@ export default Router().post("/", validateFields(inputSchema.shape), async (req,
       throw new Error(message.errorMessage || "模型请求失败");
     }
     if (sharedText && (message.stopReason !== "stop" || !message.content.some(part => part.type === "text" && part.text.trim()))) throw new Error("mac2API chưa trả văn bản hoàn chỉnh; kết quả cũ được giữ.");
+    if (finishReceipt) await finishReceipt("completed", message.content.flatMap(part => part.type === "text" ? [part.text] : []).join(""));
     receiptState = "completed";
     const publicMessage = usage ? { ...message, usage: { ...message.usage, ...usage,
       totalTokens: usage.input + usage.output + usage.cacheRead + usage.cacheWrite } } : message;

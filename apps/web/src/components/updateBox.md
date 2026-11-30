@@ -1,3 +1,10 @@
+## MacFlow v2.0.4
+
+- Phục hồi kết quả văn bản mac2API sau mất kết nối, không tự gửi lại.
+- Biên nhận theo workspace/node; kiểm tra trạng thái, lưu hoặc đóng biên nhận.
+- Lịch sử 20 yêu cầu gần nhất, xem lại nội dung hoàn thành mà không gửi AI.
+- Không ghi đè nội dung đã chỉnh sửa; chờ tác vụ văn bản khi cập nhật.
+
 ## MacFlow v2.0.3
 
 - Giữ văn bản cũ đến khi kết quả mới hoàn chỉnh và lưu thành công.

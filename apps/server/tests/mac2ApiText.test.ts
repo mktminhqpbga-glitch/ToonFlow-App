@@ -1,13 +1,14 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtemp } from "@toonflow/file";
+import { mkdtemp, mkdir, readFile, writeAtomic } from "@toonflow/file";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Context } from "@earendil-works/pi-ai";
 
 // Isolated data and local fake gateway. Never submits to an external AI.
-process.env.TOONFLOW_DATA_DIR = await mkdtemp(join(tmpdir(), "macflowTextTest-"));
+const root = await mkdtemp(join(tmpdir(), "macflowTextTest-"));
+process.env.TOONFLOW_DATA_DIR = root;
 const { saveConnection } = await import("../src/utils/mac2Api/connection");
-const { selectMac2ApiTextModels, mac2ApiTextPayload, assertMac2ApiTextContext, beginMac2ApiTextRequest, mac2ApiTextHttpError } = await import("../src/utils/mac2Api/text");
+const { selectMac2ApiTextModels, mac2ApiTextPayload, assertMac2ApiTextContext, beginMac2ApiTextRequest, mac2ApiTextHttpError, getMac2ApiTextRecovery, acknowledgeMac2ApiTextRecovery, hasActiveMac2ApiTextRequests, listMac2ApiTextHistory, readMac2ApiTextHistoryResult } = await import("../src/utils/mac2Api/text");
 const { listAiModels, getConfiguredModel, streamAi } = await import("../src/utils/ai");
 const models = [
   { id: "muse/text", provider: "muse", type: "text" as const, ready: true, modes: ["text"] },
@@ -18,6 +19,8 @@ const models = [
 const context: Context = { messages: [{ role: "user", content: "offline fixture", timestamp: 1 }] };
 const requests: Record<string, unknown>[] = [];
 let failure = false;
+let delayResponse = 0;
+let truncateResponse = false;
 const server = Bun.serve({hostname: "127.0.0.1", port: 0, async fetch(req) {
   const path = new URL(req.url).pathname;
   if (req.headers.get("authorization") !== "Bearer m2c_test_text_fixture_123456") return new Response(null, { status: 401 });
@@ -25,9 +28,10 @@ const server = Bun.serve({hostname: "127.0.0.1", port: 0, async fetch(req) {
     limits: { perClientPending: 2, perKindPending: 2 }, features: { idempotency: true, lookupByRequestKey: true, cancel: true } });
   if (path !== "/v1/chat/completions" || req.method !== "POST") return new Response(null, { status: 404 });
   const body = await req.json() as Record<string, unknown>; requests.push(body);
+  if (delayResponse) await Bun.sleep(delayResponse);
   if (failure) return Response.json({ detail: "mock 502" }, { status: 502 });
   const event = (delta: object, finish_reason: string | null) => `data: ${JSON.stringify({id:"fixture",object:"chat.completion.chunk",created:1,model:body.model,choices:[{index:0,delta,finish_reason}]})}\n\n`;
-  return new Response(event({role:"assistant",content:"offline OK"}, null)+event({},"stop")+"data: [DONE]\n\n", {headers:{"content-type":"text/event-stream"}});
+  return new Response(event({role:"assistant",content:"offline OK"}, null)+(truncateResponse ? "" : event({},"stop")+"data: [DONE]\n\n"), {headers:{"content-type":"text/event-stream"}});
 }});
 saveConnection(`http://127.0.0.1:${server.port}/v1`, "m2c_test_text_fixture_123456");
 afterAll(() => server.stop(true));
@@ -79,4 +83,90 @@ test("receipt prevents concurrent work and replay across completed requests", as
   const next = await beginMac2ApiTextRequest(crypto.randomUUID(), "chatgpt/text", directory);
   await next("completed");
   expect(mac2ApiTextHttpError(429)).toContain("hạn mức");
+});
+
+
+test("node scope isolates history, blocks a second model and retains final text after acknowledgement", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "macflow-text-recovery-"));
+  const scope = {workspace: "/workspace/one", nodeId: "node-one", revision: "original-revision"};
+  const id = crypto.randomUUID();
+  const end = await beginMac2ApiTextRequest(id, "chatgpt/text", directory, scope);
+  expect(hasActiveMac2ApiTextRequests()).toBe(true);
+  expect((await getMac2ApiTextRecovery(scope, directory))?.state).toBe("pending");
+  await expect(acknowledgeMac2ApiTextRecovery(scope, id, directory)).rejects.toThrow("đang xử lý");
+  await expect(beginMac2ApiTextRequest(crypto.randomUUID(), "muse/text", directory, scope)).rejects.toThrow("biên nhận cũ");
+  expect(await getMac2ApiTextRecovery({...scope,workspace:"/workspace/two"}, directory)).toBeNull();
+  expect(await getMac2ApiTextRecovery({...scope,nodeId:"node-two"}, directory)).toBeNull();
+  await end("completed", "Recovered result");
+  expect(await getMac2ApiTextRecovery(scope,directory)).toMatchObject({requestId:id,revision:scope.revision,state:"completed",text:"Recovered result"});
+  expect(hasActiveMac2ApiTextRequests()).toBe(false);
+  await expect(acknowledgeMac2ApiTextRecovery(scope, crypto.randomUUID(), directory)).rejects.toThrow("thay đổi");
+  await acknowledgeMac2ApiTextRecovery(scope,id,directory);
+  expect(await getMac2ApiTextRecovery(scope,directory)).toBeNull();
+  expect(JSON.parse(await readFile(join(directory,id+".json"),"utf8"))).toMatchObject({state:"completed",text:"Recovered result"});
+  expect(await listMac2ApiTextHistory(scope,directory)).toMatchObject([{requestId:id,state:"completed",model:"chatgpt/text"}]);
+  expect(await readMac2ApiTextHistoryResult(scope,id,directory)).toMatchObject({state:"completed",text:"Recovered result"});
+  expect(await listMac2ApiTextHistory({...scope,nodeId:"other"},directory)).toEqual([]);
+  expect(await readMac2ApiTextHistoryResult({...scope,nodeId:"other"},id,directory)).toBeNull();
+  await expect(beginMac2ApiTextRequest(id,"chatgpt/text",directory,scope)).rejects.toThrow("đã tồn tại");
+});
+
+test("stale pending receipt after process loss is unknown, never submitted again", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "macflow-text-stale-"));
+  const scope = {workspace: "/workspace/one", nodeId: "node-one", revision: "original-revision"};
+  const id = crypto.randomUUID();
+  const end = await beginMac2ApiTextRequest(id,"gemini-web/text",directory,scope);
+  await end("unknown");
+  const path = join(directory,id+".json");
+  const receipt = JSON.parse(await readFile(path,"utf8"));
+  await writeAtomic(path,JSON.stringify({...receipt,state:"pending"}));
+  expect((await getMac2ApiTextRecovery(scope,directory))?.state).toBe("unknown");
+  await expect(beginMac2ApiTextRequest(crypto.randomUUID(),"gemini-web/text",directory,scope)).rejects.toThrow("biên nhận cũ");
+  await acknowledgeMac2ApiTextRecovery(scope,id,directory);
+  expect(await getMac2ApiTextRecovery(scope,directory)).toBeNull();
+});
+
+test("HTTP disconnect after dispatch keeps one upstream request and recovers completed result", async () => {
+  failure=false; delayResponse=450;
+  const workspace=join(root,"workspaces","text-recovery"); await mkdir(workspace,{recursive:true});
+  const { createApp }=await import("../src/app");
+  const app=await createApp({dataDirectory:root,webRoot:root});
+  const listener=app.listen(0,"127.0.0.1");
+  await new Promise<void>(resolve=>listener.once("listening",resolve));
+  const addr=listener.address(); if(!addr || typeof addr==="string") throw new Error("listener unavailable");
+  const origin=`http://127.0.0.1:${addr.port}`;
+  const headers={"Content-Type":"application/json","x-toonflow-workspace":"1",Origin:origin};
+  const nodeId="recovery-fixture"; const id=crypto.randomUUID();
+  const query=new URLSearchParams({directory:workspace,nodeId});
+  const status=()=>fetch(origin+"/api/ai/generate/recovery?"+query,{headers}).then(async r=>({status:r.status,data:(await r.json()).data}));
+  const input={providerId:"mac2ApiText",modelId:"chatgpt/text",requestId:id,directory:workspace,recovery:{nodeId,revision:"before"},context};
+  const count=requests.length;
+  const abort=new AbortController();
+  try {
+    const response=await fetch(origin+"/api/ai/generate",{method:"POST",headers,body:JSON.stringify(input),signal:abort.signal});
+    expect(response.status).toBe(200);
+    for(let i=0;i<50 && requests.length===count;i++) await Bun.sleep(10);
+    expect(requests.length).toBe(count+1);
+    abort.abort(); await response.body?.cancel().catch(()=>{});
+    let state=await status();
+    for(let i=0;i<80 && state.data?.state!=="completed";i++){await Bun.sleep(25);state=await status();}
+    expect(state).toMatchObject({status:200,data:{requestId:id,state:"completed",text:"offline OK",revision:"before"}});
+    const duplicate=await fetch(origin+"/api/ai/generate",{method:"POST",headers,body:JSON.stringify({...input,requestId:crypto.randomUUID()})});
+    expect(duplicate.status).toBe(409); await duplicate.body?.cancel();
+    expect(requests.length).toBe(count+1);
+    const unauthorized=await fetch(origin+"/api/ai/generate/recovery?"+query);expect(unauthorized.status).toBe(403);await unauthorized.body?.cancel();
+    const ack=await fetch(origin+"/api/ai/generate/recovery/ack",{method:"POST",headers,body:JSON.stringify({directory:workspace,nodeId,requestId:id})});
+    expect(ack.status).toBe(200);await ack.body?.cancel();expect((await status()).data).toBeNull();
+  } finally {abort.abort();delayResponse=0;listener.closeAllConnections();listener.close();}
+},10000);
+
+
+test("truncated upstream SSE cannot be accepted as a completed result", async () => {
+  failure=false; truncateResponse=true;
+  try {
+    const configured=await getConfiguredModel("mac2ApiText","chatgpt/text");
+    const stream=streamAi(configured,context,AbortSignal.timeout(5000));
+    for await (const _ of stream) {}
+    expect((await stream.result()).stopReason).toBe("error");
+  } finally {truncateResponse=false;}
 });

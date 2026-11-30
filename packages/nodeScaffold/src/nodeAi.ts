@@ -88,6 +88,8 @@ export type NodeAiRequest = {
   providerId: string;
   modelId: string;
   chromeTabId?: number;
+  requestId?: string;
+  recovery?: { nodeId: string; revision: string };
   prompt: string;
   systemPrompt?: string;
   directory?: string;
@@ -247,7 +249,7 @@ async function requestModel(input: NodeAiRequest, context: Context, model: Model
     signal.throwIfAborted();
     const response = await fetch("/api/ai/generate", {
       method: "POST", headers: { "Content-Type": "application/json", "x-toonflow-workspace": "1" },
-      body: JSON.stringify({ providerId, modelId, context, directory, references, chromeTabId: input.chromeTabId, requestId: createNodeRequestId() }), signal,
+      body: JSON.stringify({ providerId, modelId, context, directory, references, chromeTabId: input.chromeTabId, requestId: input.requestId ?? createNodeRequestId(), recovery: input.recovery }), signal,
     });
     if (!response.ok) await readResult(response);
     if (!response.body || !response.headers.get("content-type")?.includes("text/event-stream")) throw new Error("AI không trả về luồng SSE như mong đợi nên không thể nhận nội dung tạo ra.");
@@ -500,6 +502,7 @@ export function useNodeAi(options: { onModelsChanged?: () => unknown } = {}) {
         onEvent({ type: "toolEnd", id: event.toolCallId, name: event.toolName, result: event.isError ? text : JSON.parse(text), isError: event.isError });
       }
     }, callSignal, async (_model, context) => {
+      if (input.recovery && requests > 0) throw new Error("Không tự gửi lại yêu cầu văn bản đang phục hồi.");
       const current = requests++ === 0 || selected.providerId !== "multiTenant" ? selected
         : findNodeModel(await getModels(callSignal, true), identity);
       if (!current) throw new Error("Mô hình đã chọn không tồn tại, vui lòng chọn lại");
