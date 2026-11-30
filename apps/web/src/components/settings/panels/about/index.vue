@@ -15,22 +15,25 @@
       <div class="cardHeader">
         <div class="cardLabel">
           <icon-refresh :size="18" aria-hidden="true" />
-          <span>Cập nhật phiên bản web</span>
+          <span>Cập nhật MacFlow</span>
         </div>
         <div v-if="macFlowUpdate" class="updateActions">
-          <el-button size="small" plain :loading="macFlowUpdate.phase === 'checking'" :disabled="webUpdateBusy" @click="changeMacFlowUpdate({ type: 'check' })">
-            Kiểm tra cập nhật
+          <el-button size="small" type="primary" :loading="webUpdateBusy" :disabled="webUpdateBusy || macFlowUpdate.phase === 'waiting'"
+            @click="changeMacFlowUpdate({ type: macFlowUpdate.currentVersion ? 'checkInstall' : 'check' })">
+            {{ macFlowUpdate.currentVersion ? "Kiểm tra và cập nhật" : "Kiểm tra cập nhật" }}
           </el-button>
-          <el-button v-if="macFlowUpdate.latest && macFlowUpdate.latest !== macFlowUpdate.current" size="small" type="primary"
-            :loading="macFlowUpdate.phase === 'building' || macFlowUpdate.phase === 'restarting'" :disabled="webUpdateBusy" @click="changeMacFlowUpdate({ type: 'install' })">
-            Cài bản mới nhất
-          </el-button>
+          <el-button v-if="!macFlowUpdate.currentVersion && macFlowUpdate.latest && macFlowUpdate.latest !== macFlowUpdate.current"
+            size="small" type="primary" :disabled="webUpdateBusy" @click="changeMacFlowUpdate({ type: 'install' })">Cài bản mới nhất</el-button>
         </div>
         <el-button v-else tag="a" size="small" type="primary" plain :href="webUpdateGuide" target="_blank" rel="noopener noreferrer">
           Hướng dẫn cập nhật
         </el-button>
       </div>
       <template v-if="macFlowUpdate">
+        <div class="buildInfo"><span>Phiên bản hiện tại</span><strong>v{{ macFlowUpdate.currentVersion || currentVersion }}</strong></div>
+        <div v-if="macFlowUpdate.latestVersion" class="buildInfo"><span>Phiên bản mới nhất</span><strong>v{{ macFlowUpdate.latestVersion }}</strong></div>
+        <p v-if="macFlowUpdate.releaseNotes && macFlowUpdate.latest !== macFlowUpdate.current" class="webUpdateHint">{{ macFlowUpdate.releaseNotes }}</p>
+        <p v-if="!macFlowUpdate.currentVersion" class="webUpdateHint">Khởi động lại launcher từ mã nguồn mới một lần để bật cập nhật một nút và kênh phát hành ổn định.</p>
         <div class="autoUpdateSetting">
           <span>Tự động cài bản mới</span>
           <el-switch size="small" :modelValue="macFlowUpdate.automatic" :disabled="macFlowUpdatePending || macFlowUpdate.phase === 'restarting'"
@@ -302,7 +305,7 @@ const webUpdateMessage = computed(() => {
   return {
     idle: state.latest ? "Bạn đang dùng bản mới nhất." : "MacFlow sẽ kiểm tra bản mới trên GitHub.",
     checking: "Đang kiểm tra bản mới trên GitHub…",
-    available: `Đã có bản mới ${state.latest?.slice(0, 12) ?? ""}.`,
+    available: `Đã có bản mới ${state.latestVersion ? "v" + state.latestVersion : state.latest?.slice(0, 12) ?? ""}.`,
     building: "Đang tải và chuẩn bị bản mới. Bạn có thể tiếp tục làm việc.",
     waiting: "Bản mới đã sẵn sàng. MacFlow đang chờ tác vụ hiện tại hoàn tất.",
     restarting: "Đang khởi động lại. Trang sẽ tự tải lại khi phiên bản mới sẵn sàng.",
@@ -312,7 +315,7 @@ const webUpdateMessage = computed(() => {
 const communityUrl = "https://work.weixin.qq.com/u/vc36adcc89845edcbe?v=5.0.3.63936&bb=85b8d228e8";
 const clientBuild = ref<{ version: string; channel: string }>();
 const currentVersion = computed(() => actualPlatform.isDesktop && actualPlatform.isRemoteConnection
-  ? clientBuild.value?.version || "" : snapshot.value?.version || import.meta.env.appVersion);
+  ? clientBuild.value?.version || "" : macFlowUpdate.value?.currentVersion || snapshot.value?.version || import.meta.env.appVersion);
 const sourceSaving = ref(false);
 const autoUpdateSaving = ref(false);
 const checking = computed(() => desktopUpdateChecking.value);
