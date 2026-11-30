@@ -2,6 +2,7 @@ import { cp, existsSync, lstat, mkdir, readFile, readdir, writeAtomic, writeFile
 import { randomBytes } from "node:crypto";
 import { delimiter, dirname, resolve } from "node:path";
 import { setTimeout } from "node:timers/promises";
+import { activeHuobaoBundle } from "./huobaoBundle";
 import { macFlowBranch, macFlowRepository, updateChannel, type UpdateFromLauncher, type UpdateFromServer, type UpdateSnapshot } from "./macFlowUpdateProtocol";
 
 const root = resolve(import.meta.dirname, "..");
@@ -51,7 +52,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 
 async function startHuobao() {
   const directory = resolve(data, "huobaoDrama");
-  const bundle = resolve(directory, "bundle");
+  const { path: bundle, version } = await activeHuobaoBundle(directory);
   const entry = resolve(bundle, "backend/src/index.ts");
   const frontend = resolve(bundle, "frontend/.output/public/index.html");
   const executable = resolve(bundle, "backend/node_modules/.bin/tsx");
@@ -82,6 +83,7 @@ async function startHuobao() {
   if (project === "huobaoDrama") await mkdir(resolve(data, "workspaces", project), { recursive: true });
   const environment = {
     ...process.env, PORT: String(internalPort), HUOBAO_HOST: "127.0.0.1",
+    ...(version ? { HUOBAO_VERSION: version } : {}),
     HUOBAO_DATA_DIR: resolve(directory, "data"), SQLITE_PATH: resolve(directory, "data/huobao.sqlite3"),
     WORKSPACE_PATH: workspace, FRONTEND_DIST: resolve(bundle, "frontend/.output/public"),
     PUBLIC_BASE_URL: publicOrigin, HUOBAO_PUBLIC_ORIGIN: publicOrigin, TOONFLOW_PUBLIC_URL: publicOrigin,
@@ -101,7 +103,7 @@ async function startHuobao() {
   huobao = Bun.spawn(["node", executable, "src/index.ts"], {
     cwd: resolve(bundle, "backend"), env: environment, stdin: "ignore", stdout: "inherit", stderr: "inherit",
   });
-  console.log("[Huobao] Đang mở Huobao qua MacFlow tại " + publicOrigin + "/huobao/");
+  console.log("[Huobao] Đang mở Huobao " + (version || "(bộ cài cũ, chưa xác minh phiên bản)") + " qua MacFlow tại " + publicOrigin + "/huobao/");
 }
 
 await startHuobao();

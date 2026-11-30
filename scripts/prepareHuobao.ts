@@ -1,18 +1,28 @@
-import { cp, existsSync, mkdir, readFile, writeAtomic } from "@toonflow/file";
-import { resolve } from "node:path";
+import { cp, existsSync, mkdir, mkdtemp, readFile, rm, writeAtomic } from "@toonflow/file";
+import { basename, resolve } from "node:path";
+import { huobaoBundleState, parseHuobaoBundleState } from "./huobaoBundle";
 
 const root = resolve(import.meta.dirname, "..");
 const source = resolve(root, "services/huobaoDrama/upstream");
-const data = resolve(root, process.env.TOONFLOW_DATA_DIR || "data");
+const data = resolve(root, "apps/server", process.env.TOONFLOW_DATA_DIR || resolve(root, "data"));
 const directory = resolve(data, "huobaoDrama");
-const bundle = resolve(directory, "bundle");
 
 if (!existsSync(resolve(source, "backend/package-lock.json"))) {
   throw new Error("Chưa có mã Huobao. Chạy git submodule update --init --recursive services/huobaoDrama/upstream.");
 }
-if (existsSync(bundle) && (existsSync(resolve(bundle, "backend")) !== existsSync(resolve(bundle, "frontend")))) {
-  throw new Error("Thư mục Huobao chỉ có một phần mã nguồn, cần kiểm tra trước khi cài tiếp.");
+function git(cwd: string, ...args: string[]) {
+  const result = Bun.spawnSync(["git", ...args], { cwd, stderr: "inherit" });
+  if (!result.success) throw new Error("Không xác minh được mã nguồn Huobao.");
+  return result.stdout.toString().trim();
 }
+
+const revision = git(source, "rev-parse", "HEAD");
+const pinned = git(root, "ls-tree", "HEAD", "services/huobaoDrama/upstream").split(/\s+/);
+if (pinned[0] !== "160000" || pinned[2] !== revision || git(source, "status", "--porcelain", "--untracked-files=no")) {
+  throw new Error("Huobao chưa ở đúng commit đã ghim hoặc có thay đổi chưa lưu. Kiểm tra Git submodule trước khi dựng.");
+}
+const { version } = JSON.parse(await readFile(resolve(source, "desktop/package.json"), "utf8"));
+
 
 async function command(args: string[], cwd: string) {
   const process = Bun.spawn(args, {
@@ -32,18 +42,28 @@ async function usePublicRegistry(folder: string) {
 }
 
 await mkdir(directory, { recursive: true, mode: 0o700 });
-if (!existsSync(resolve(bundle, "backend"))) {
-  await cp(resolve(source, "backend"), resolve(bundle, "backend"), { recursive: true });
-  await cp(resolve(source, "frontend"), resolve(bundle, "frontend"), { recursive: true });
-}
-if (!existsSync(resolve(bundle, "backend/src/routes/macFlow.ts"))) {
+// Dựng ở thư mục riêng; bản đang chạy và dữ liệu phim không bị ghi đè.
+const bundle = await mkdtemp(resolve(directory, "bundle-"));
+try {
+  const state = parseHuobaoBundleState(JSON.stringify({ bundle: basename(bundle), version, revision }));
+  const filter = (path: string) => !["node_modules", ".output", ".nuxt", ".git"].includes(basename(path));
+  await cp(resolve(source, "backend"), resolve(bundle, "backend"), { recursive: true, filter });
+  await cp(resolve(source, "frontend"), resolve(bundle, "frontend"), { recursive: true, filter });
   await command(["node", resolve(root, "services/huobaoDrama/prepareLocale.cjs"), bundle], root);
   await command(["node", resolve(root, "services/huobaoDrama/prepareMacFlow.cjs"), bundle], root);
+  await usePublicRegistry(resolve(bundle, "frontend"));
+  await usePublicRegistry(resolve(bundle, "backend"));
+  await command(["npm", "ci", "--no-audit", "--no-fund", "--registry=https://registry.npmjs.org/"], resolve(bundle, "backend"));
+  await command(["npm", "ci", "--no-audit", "--no-fund", "--registry=https://registry.npmjs.org/"], resolve(bundle, "frontend"));
+  await command(["npm", "run", "generate"], resolve(bundle, "frontend"));
+  if (!["backend/src/index.ts", "backend/src/routes/macFlow.ts", "backend/node_modules/.bin/tsx",
+    "frontend/.output/public/index.html"].every(path => existsSync(resolve(bundle, path)))) {
+    throw new Error("Bộ cài Huobao chưa đầy đủ.");
+  }
+  // Chỉ công bố bản mới sau khi mọi bước dựng thành công.
+  await writeAtomic(resolve(directory, huobaoBundleState), JSON.stringify(state));
+} catch (cause) {
+  await rm(bundle, { recursive: true, force: true }).catch(console.error);
+  throw cause;
 }
-await usePublicRegistry(resolve(bundle, "frontend"));
-await usePublicRegistry(resolve(bundle, "backend"));
-if (!existsSync(resolve(bundle, "backend/node_modules/.bin/tsx"))) await command(["npm", "ci", "--no-audit", "--no-fund", "--registry=https://registry.npmjs.org/"], resolve(bundle, "backend"));
-if (!existsSync(resolve(bundle, "frontend/.output/public/index.html"))) await command(["npm", "ci", "--no-audit", "--no-fund", "--registry=https://registry.npmjs.org/"], resolve(bundle, "frontend"));
-await command(["npm", "run", "generate"], resolve(bundle, "frontend"));
-if (!existsSync(resolve(bundle, "frontend/.output/public/index.html"))) throw new Error("Huobao chưa tạo được giao diện.");
-console.log("Đã dựng Huobao. Khởi động MacFlow bằng bun run start:managed để dùng /huobao/.");
+console.log(`Đã dựng Huobao ${version} (${revision.slice(0, 8)}). Dừng MacFlow cũ rồi chạy bun run start:managed.`);
