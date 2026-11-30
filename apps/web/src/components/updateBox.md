@@ -1,3 +1,9 @@
+## MacFlow v2.0.5
+
+- Hợp nhất Muse Text trùng kết nối, giữ các model cũ riêng biệt.
+- Huobao kiểm tra lựa chọn AI, không tự đổi cấu hình hoặc gửi lại Agent.
+- Báo nguyên nhân lỗi AI bằng tiếng Việt, không lộ khóa API.
+
 ## MacFlow v2.0.4
 
 - Phục hồi kết quả văn bản mac2API sau mất kết nối, không tự gửi lại.

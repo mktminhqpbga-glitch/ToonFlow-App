@@ -76,7 +76,7 @@ export async function createApp({
       await initializePlugins(nodeDirectory, nodesRoot, canvasPortNodes, "1", "canvasPortNodeRevision");
       await initializePlugins(nodeDirectory, nodesRoot, ["imageGenerationNode.umd.js", "videoGenerationNode.umd.js"], "2", "generationTimerRevision");
       await initializePlugins(nodeDirectory, nodesRoot, ["frameAnalysisNode.umd.js"], "1", "frameAnalysisScriptRevision");
-      await initializePlugins(nodeDirectory, nodesRoot, ["textNode.umd.js"], "2", "textGenerationSafetyRevision");
+      await initializePlugins(nodeDirectory, nodesRoot, ["textNode.umd.js", "frameAnalysisNode.umd.js", "director3dNode.umd.js"], "3", "textGenerationSafetyRevision");
     }
   }
   if (dataDirectory && extRoot) {

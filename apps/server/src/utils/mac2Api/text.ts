@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import conf from "@/utils/conf";
 import type { Context } from "@earendil-works/pi-ai";
-import { getConnection, discoverMac2Api } from "./connection";
+import { getConnection, discoverMac2Api, normalizeMac2ApiUrl } from "./connection";
 import type { Mac2ApiModelCapability } from "./contract";
 
 export const mac2ApiTextProviderId = "mac2ApiText";
@@ -29,6 +29,17 @@ export async function getMac2ApiTextProvider(fresh = false) {
   return { id: mac2ApiTextProviderId, label: mac2ApiTextProviderLabel,
     apiUrl: connection.baseUrl, apiKey: connection.apiKey, protocol: "openai-completions" as const,
     models: selectMac2ApiTextModels(discovery.capabilities.models) };
+}
+
+// Consolidate only the exact same wire model, endpoint and client credential.
+// A separate legacy server or custom headers may represent a different account.
+export function isDuplicateMuseText(provider: unknown, modelId: string, shared = getConnection()) {
+  if (!shared || modelId !== "muse/text" || !provider || typeof provider !== "object") return false;
+  const value = provider as { id?: string; apiUrl?: string; apiKey?: string; protocol?: string; headers?: Record<string, unknown>; models?: { id?: string }[] };
+  if (value.id !== "muse2Api" || value.protocol !== "openai-completions" || value.apiKey !== shared.apiKey ||
+    (value.headers && Object.keys(value.headers).length) || !Array.isArray(value.models) || !value.models.some(model => model?.id === modelId)) return false;
+  try { return normalizeMac2ApiUrl(value.apiUrl ?? "") === normalizeMac2ApiUrl(shared.baseUrl); }
+  catch { return false; }
 }
 
 export function isMac2ApiChatOnly(providerId: string) {

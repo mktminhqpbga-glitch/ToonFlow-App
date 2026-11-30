@@ -31,10 +31,11 @@
     <el-alert type="info" :closable="false" title="mac2API · Văn bản" showIcon>
       <p>Muse, ChatGPT và Gemini Web được đồng bộ tự động từ Cài đặt → Kết nối mac2API. Chọn chúng trong node Văn bản; Agent/Huobao cần mô hình hỗ trợ gọi công cụ.</p>
       <p v-if="mac2ApiTextChoices.length">Đã nhận: {{ mac2ApiTextChoices.map(model => model.label).join(" · ") }}</p>
+      <p v-if="mac2ApiTextChoices.some(model => model.legacyProviderIds?.includes('muse2Api'))">Muse Text trùng kết nối đã được hợp nhất. Node cũ vẫn dùng đúng model và tài khoản; các model riêng của Muse2API vẫn được giữ.</p>
       <p v-else>Chưa nhận model văn bản sẵn sàng. Hãy kiểm tra kết nối mac2API.</p>
     </el-alert>
     <div class="providerActions">
-      <el-button class="addButton" :icon="IconPlus" :loading="syncingMuse" :disabled="!!deletingId" @click="addMuseModels">Lấy AI văn bản từ Muse2API</el-button>
+      <el-button class="addButton" :icon="IconPlus" :loading="syncingMuse" :disabled="!!deletingId" @click="addMuseModels">Lấy model Muse2API cũ (tùy chọn)</el-button>
       <el-button class="addButton" :icon="IconPlus" :disabled="syncingMuse" @click="openProvider">Thêm nhà cung cấp</el-button>
       <el-button class="addButton" :icon="IconSettings" :disabled="syncingMuse" @click="openCustomProvider()">Thêm nhà cung cấp tùy chỉnh</el-button>
     </div>

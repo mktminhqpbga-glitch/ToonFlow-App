@@ -15,7 +15,7 @@ import { getConfiguredProviders, getModelLimits, getModelReasoning, getProviderB
 import { modelGateway, requireDirectModelAccess } from "@/utils/multiTenant/gateway";
 import { createBillingUsageTracker } from "@/utils/ai/billingUsage";
 import { assertProviderAvailable } from "@/lib/retiredProviders";
-import { getMac2ApiTextProvider, mac2ApiTextProviderId, isMac2ApiChatOnly, assertMac2ApiTextContext, mac2ApiTextPayload, mac2ApiTextHttpError } from "@/utils/mac2Api/text";
+import { getMac2ApiTextProvider, mac2ApiTextProviderId, isMac2ApiChatOnly, assertMac2ApiTextContext, mac2ApiTextPayload, mac2ApiTextHttpError, isDuplicateMuseText } from "@/utils/mac2Api/text";
 
 export { fetchProviderModels } from "@/utils/ai/models";
 export { accountProviderSchema, getAccountProvider, getAccountToken, getConfiguredProviders, getModelLimits, getModelReasoning, providerSchema, reasoningEffortsSchema } from "@/utils/ai/provider";
@@ -25,6 +25,9 @@ export async function getConfiguredModel(providerId: string, modelId: string) {
   const execution = modelGateway.enabled() ? await modelGateway.resolve("text", providerId, modelId) : undefined;
   if (execution) assertProviderAvailable(execution.route.providerId);
   const resolved = execution?.upstream;
+  if (!execution && providerId === "muse2Api" && getConfiguredProviders().some(item => isDuplicateMuseText(item, modelId))) {
+    providerId = mac2ApiTextProviderId; // Same credential and wire model; never fall back to a different AI.
+  }
   const shared = !execution && providerId === mac2ApiTextProviderId ? await getMac2ApiTextProvider(true) : undefined;
   if (!execution && providerId === mac2ApiTextProviderId && !shared?.models.some(model => model.id === modelId)) {
     throw Object.assign(new Error("Model mac2API chưa sẵn sàng hoặc chưa được cấp quyền. Kiểm tra Cài đặt → Kết nối mac2API; chưa gửi yêu cầu AI."), { status: 503 });
@@ -52,15 +55,18 @@ export type ConfiguredModel = Awaited<ReturnType<typeof getConfiguredModel>>;
 export async function listAiModels() {
   if (modelGateway.enabled()) return modelGateway.catalog(["text"]);
   const shared = await getMac2ApiTextProvider();
-  const installedModels = [...getConfiguredProviders().filter(item => item?.id !== mac2ApiTextProviderId), ...(shared ? [shared] : [])].flatMap(item => {
+  const providers = getConfiguredProviders().filter(item => item?.id !== mac2ApiTextProviderId);
+  const duplicateMuse = providers.some(item => isDuplicateMuseText(item, "muse/text"));
+  const installedModels = [...providers, ...(shared ? [shared] : [])].flatMap(item => {
     const parsed = providerSchema.extend({ id: z.string().min(1), label: z.string() }).safeParse(item);
     if (!parsed.success) return [];
     const provider = parsed.data;
-    return provider.models.filter(model => model.id.trim()).map(model => {
+    return provider.models.filter(model => model.id.trim() && !isDuplicateMuseText(item, model.id)).map(model => {
       const limits = getModelLimits(provider.id, model);
       return {
         providerId: provider.id, providerLabel: provider.label, protocol: provider.protocol, modelId: model.id, label: model.label,
         ...(isMac2ApiChatOnly(provider.id) ? { supportsAgent: false } : {}),
+        ...(provider.id === mac2ApiTextProviderId && model.id === "muse/text" && duplicateMuse ? { legacyProviderIds: ["muse2Api"] } : {}),
         contextWindow: limits.contextWindow, maxOutputTokens: limits.maxTokens,
         reasoningLevels: getModelReasoning(provider.id, model, provider.protocol).reasoningLevels,
       };

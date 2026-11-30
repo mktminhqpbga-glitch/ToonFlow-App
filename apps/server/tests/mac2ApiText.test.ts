@@ -8,7 +8,7 @@ import type { Context } from "@earendil-works/pi-ai";
 const root = await mkdtemp(join(tmpdir(), "macflowTextTest-"));
 process.env.TOONFLOW_DATA_DIR = root;
 const { saveConnection } = await import("../src/utils/mac2Api/connection");
-const { selectMac2ApiTextModels, mac2ApiTextPayload, assertMac2ApiTextContext, beginMac2ApiTextRequest, mac2ApiTextHttpError, getMac2ApiTextRecovery, acknowledgeMac2ApiTextRecovery, hasActiveMac2ApiTextRequests, listMac2ApiTextHistory, readMac2ApiTextHistoryResult } = await import("../src/utils/mac2Api/text");
+const { selectMac2ApiTextModels, mac2ApiTextPayload, assertMac2ApiTextContext, beginMac2ApiTextRequest, mac2ApiTextHttpError, getMac2ApiTextRecovery, acknowledgeMac2ApiTextRecovery, hasActiveMac2ApiTextRequests, listMac2ApiTextHistory, readMac2ApiTextHistoryResult, isDuplicateMuseText } = await import("../src/utils/mac2Api/text");
 const { listAiModels, getConfiguredModel, streamAi } = await import("../src/utils/ai");
 const models = [
   { id: "muse/text", provider: "muse", type: "text" as const, ready: true, modes: ["text"] },
@@ -169,4 +169,34 @@ test("truncated upstream SSE cannot be accepted as a completed result", async ()
     for await (const _ of stream) {}
     expect((await stream.result()).stopReason).toBe("error");
   } finally {truncateResponse=false;}
+});
+
+
+test("same endpoint, credential and wire model consolidate without switching accounts", async () => {
+  const {default:conf}=await import("../src/utils/conf");
+  const connection={baseUrl:`http://127.0.0.1:${server.port}/v1`,apiKey:"m2c_test_text_fixture_123456"};
+  const legacy={id:"muse2Api",label:"Legacy Muse",apiUrl:connection.baseUrl,apiKey:connection.apiKey,protocol:"openai-completions",models:[{id:"muse/text",label:"Muse"},{id:"muse-spark",label:"Spark"}]};
+  expect(isDuplicateMuseText(legacy,"muse/text",connection)).toBe(true);
+  expect(isDuplicateMuseText(legacy,"muse-spark",connection)).toBe(false);
+  expect(isDuplicateMuseText({...legacy,apiKey:"different"},"muse/text",connection)).toBe(false);
+  expect(isDuplicateMuseText({...legacy,apiUrl:"http://127.0.0.1:9999/v1"},"muse/text",connection)).toBe(false);
+  expect(isDuplicateMuseText({...legacy,headers:{Authorization:"different"}},"muse/text",connection)).toBe(false);
+  const settings=conf.get("settings",{});
+  try {
+    conf.set("settings",{...settings,customProviders:[legacy]});
+    const catalog=await listAiModels();
+    expect(catalog.filter(m=>m.modelId==="muse/text")).toHaveLength(1);
+    expect(catalog.find(m=>m.modelId==="muse/text")).toMatchObject({providerId:"mac2ApiText",legacyProviderIds:["muse2Api"],supportsAgent:false});
+    expect(catalog.find(m=>m.modelId==="muse-spark")).toMatchObject({providerId:"muse2Api"});
+    const config=await getConfiguredModel("muse2Api","muse/text");
+    expect(config.publicProviderId).toBe("mac2ApiText");
+    expect(config.model.id).toBe("muse/text");
+    failure=false;const count=requests.length;
+    const stream=streamAi(config,context,AbortSignal.timeout(5000));for await(const _ of stream){}
+    expect((await stream.result()).stopReason).toBe("stop");
+    expect(requests.length).toBe(count+1);expect(requests.at(-1)?.model).toBe("muse/text");
+    conf.set("settings",{...settings,customProviders:[{...legacy,apiKey:"another-key"}]});
+    expect((await listAiModels()).filter(m=>m.modelId==="muse/text")).toHaveLength(2);
+    expect((await getConfiguredModel("muse2Api","muse/text")).publicProviderId).toBe("muse2Api");
+  } finally {conf.set("settings",settings);}
 });

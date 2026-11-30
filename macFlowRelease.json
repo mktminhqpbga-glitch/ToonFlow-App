@@ -1,4 +1,4 @@
 {
-  "version": "2.0.4",
-  "notes": "Biên nhận văn bản mac2API gắn với workspace/node; giữ tác vụ khi mất kết nối; phục hồi kết quả đã lưu không gửi lại; lịch sử 20 yêu cầu gần nhất; bảo vệ phiên bản nội dung và chờ tác vụ trước khi cập nhật."
+  "version": "2.0.5",
+  "notes": "Hợp nhất Muse Text trùng endpoint và khóa; giữ model cũ riêng biệt; nhận diện model cũ an toàn; Huobao không tự đổi cấu hình văn bản, không tự retry Agent và báo lỗi AI rõ bằng tiếng Việt."
 }

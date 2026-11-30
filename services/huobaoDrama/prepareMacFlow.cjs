@@ -19,6 +19,7 @@ for (const file of ['macFlowModels.vue', 'macFlowImagePicker.vue']) {
 }
 copyFileSync(join(__dirname, 'macFlowRoutes.ts'), join(root, 'backend/src/routes/macFlow.ts'))
 copyFileSync(join(__dirname, 'useEpisodeScript.ts'), join(root, 'frontend/app/composables/useEpisodeScript.ts'))
+copyFileSync(join(__dirname, 'agentDiagnostics.ts'), join(root, 'backend/src/utils/agentDiagnostics.ts'))
 
 replace('frontend/app/composables/useApi.ts', [
   ['async function req<T = any>(method: string, path: string, body?: any): Promise<T>', 'async function req<T = any>(method: string, path: string, body?: any, signal?: AbortSignal): Promise<T>'],
@@ -72,7 +73,37 @@ replace('backend/src/agents/tools/storyboard-tools.ts', [
   ["    // Check all voice references before replace_existing can remove the previous storyboards.\n    for (const sb of storyboards) {\n      await validateVideoPromptVoices(sb.video_prompt, dramaId, sb.character_ids)\n    }", "    // Verify every new storyboard before modifying any saved storyboards.\n    for (const sb of storyboards) {\n      await validateVideoPromptVoices(sb.video_prompt, dramaId, sb.character_ids)\n      await validateStoryboardBindings(episodeId, dramaId, sb.scene_id, sb.character_ids, sb.prop_ids)\n    }"],
   ["    for (const sb of storyboards) {\n      await validateStoryboardBindings(episodeId, dramaId, sb.scene_id, sb.character_ids, sb.prop_ids)\n      const existingId", "    for (const sb of storyboards) {\n      const existingId"],
 ])
+replace('backend/src/services/ai.ts', [
+  ["  model: string\n", "  model: string\n  models?: string[]\n  serviceType?: ServiceType\n"],
+  ["    id: active.id,\n    provider: active.provider", "    id: active.id,\n    models,\n    serviceType,\n    provider: active.provider"],
+  ["    id: row.id,\n    provider: row.provider", "    id: row.id,\n    models,\n    serviceType: row.serviceType as ServiceType,\n    provider: row.provider"],
+])
+replace('backend/src/agents/tools/script-tools.ts', [
+  ["    const checked = applyBannedWords(content)", "    if (!content.trim()) return { error: 'Kịch bản không được để trống.' }\n    const checked = applyBannedWords(content)"],
+  ["    await db.update(schema.episodes)\n      .set({ scriptContent: checked.text, updatedAt: now() })\n      .where(eq(schema.episodes.id, episodeId))", `    if (!checked.text.trim()) return { error: 'Kịch bản không được để trống.' }
+    const [saved] = await db.update(schema.episodes)
+      .set({ scriptContent: checked.text, updatedAt: now() })
+      .where(eq(schema.episodes.id, episodeId)).returning({ id: schema.episodes.id })
+    if (!saved) return { error: 'Không tìm thấy tập phim.' }
+    context?.requestContext?.set('macFlowScriptSaved' as never, true as never)`],
+])
+replace('backend/src/routes/agent.ts', [
+  ["    logTaskSuccess('Agent', agentType, { elapsedSeconds: elapsed })", `    if (agentType === 'script_rewriter' && requestContext.get('macFlowScriptSaved' as never) !== true) {
+      return c.json({ code: 422, message: 'AI_SCRIPT_NOT_SAVED' }, 422)
+    }
+    logTaskSuccess('Agent', agentType, { elapsedSeconds: elapsed })`],
+  ["import { success, badRequest } from '../utils/response.js'", "import { success, badRequest } from '../utils/response.js'\nimport { classifyAgentError } from '../utils/agentDiagnostics.js'"],
+  ["    logTaskError('Agent', agentType, { elapsedSeconds: elapsed, error: err.message })\n    console.error(err.stack || err)\n    return badRequest(c, err.message || 'Agent 执行失败')", `    const issue = classifyAgentError(err)
+    logTaskError('Agent', agentType, { elapsedSeconds: elapsed, status: issue.status, code: issue.code })
+    return c.json({ code: issue.status, message: issue.code }, issue.status)`],
+])
 replace('backend/src/agents/index.ts', [
+  ["import { getTextConfig, getTextProviderBaseUrl, getConfigById } from '../services/ai.js'", "import { getTextConfig, getTextProviderBaseUrl, getConfigById } from '../services/ai.js'\nimport { AgentSelectionError } from '../utils/agentDiagnostics.js'"],
+  ["  const textConfig = (textConfigId ? await getConfigById(textConfigId) : null) || await getTextConfig()\n  const modelName = modelOverride || fileModel || textConfig.model", `  const textConfig = textConfigId !== undefined ? await getConfigById(textConfigId) : await getTextConfig().catch(() => { throw new AgentSelectionError('AI_CONFIG_MISSING') })
+  if (!textConfig || (textConfig.serviceType && textConfig.serviceType !== 'text')) throw new AgentSelectionError('AI_CONFIG_MISSING')
+  const modelName = modelOverride || fileModel || textConfig.model
+  if (!modelName || (textConfig.models && !textConfig.models.includes(modelName))) throw new AgentSelectionError('AI_MODEL_MISSING')`],
+  ["      model: buildModel(type),", "      model: buildModel(type),\n      maxRetries: 0,"],
   ["第一批调用必须带 replace_existing: true（先清空该集旧分镜再写入，保证整集重新生成时不留旧镜头），后续每批省略 replace_existing（追加保存）。", "第一批调用带 replace_existing: true 只在当前会话缓存新分镜，不删除旧分镜；中间批次省略 replace_existing，最后一批必须带 final_batch: true 才一次保存整集。若中途停止则旧分镜不受影响。"],
 ])
 
@@ -98,7 +129,23 @@ replace('frontend/app/layouts/default.vue', [
   ["import { aiConfigAPI } from '~/composables/useApi'", "import { api, aiConfigAPI } from '~/composables/useApi'"],
   ['const showBrandImage = ref(true)', 'const showBrandImage = ref(true)\nconst macFlowHome = ref(\'\')\nonMounted(async () => {\n  try { macFlowHome.value = new URL(\'/#/home\', (await api.get(\'/macFlow/info\')).macFlowUrl).href } catch { /* Huobao can open independently. */ }\n})'],
 ])
+replace('frontend/app/utils/text-model-selection.ts', [
+  ["  const selected = options.find(option => option.key === selectedKey)\n    ?? options.find(option => option.model === selectedKey) // 兼容旧版存储的裸模型名\n    ?? options[0]", `  const legacy = options.filter(option => option.model === selectedKey)
+  const selected = selectedKey ? options.find(option => option.key === selectedKey) ?? (legacy.length === 1 ? legacy[0] : undefined) : options[0]
+  if (!selected && selectedKey) throw new Error('AI_MODEL_MISSING')`],
+])
+replace('frontend/app/components/ModelSelect.vue', [
+  ["const currentLabel = computed(() => currentOption.value ? modelLabel(currentOption.value.model) : effectiveDefaultLabel.value)", "const currentLabel = computed(() => currentOption.value ? modelLabel(currentOption.value.model) : (props.modelValue ? 'Mô hình đã lưu không còn khả dụng' : effectiveDefaultLabel.value))"],
+])
 replace('frontend/app/views/drama/episode.vue', [
+  ["pruneStaleModel(chatModel, textModelOptions)", `watch(textModelOptions, opts => {
+    if (!chatModel.value || opts.some(o => o.key === chatModel.value)) return
+    const legacy = opts.filter(o => o.model === chatModel.value)
+    if (legacy.length === 1) chatModel.value = legacy[0].key
+  }, { immediate: true }) // Never reset an unavailable model to the default.`],
+  ['function batchCharImages() {', 'function batchCharImages() {\n  try { chatModelOverride() } catch (error) { toastError(error); return }'],
+  ['function batchSceneImages() {', 'function batchSceneImages() {\n  try { chatModelOverride() } catch (error) { toastError(error); return }'],
+  ['function batchPropImages() {', 'function batchPropImages() {\n  try { chatModelOverride() } catch (error) { toastError(error); return }'],
   ["import { useAgent } from '~/composables/useAgent'", "import { useAgent } from '~/composables/useAgent'\nimport { useEpisodeScript } from '~/composables/useEpisodeScript'"],
   [/^const localRaw = ref\(''\), localScript = ref\(''\)\nconst rawContent[^\n]+\nconst scriptContent[^\n]+\nconst epId[^\n]+/m, `const { epId, rawContent, scriptContent, localRaw, localScript, savingScript, saveScript, scriptRevision } = useEpisodeScript(episode)
 const scriptAction = ref(false)
@@ -150,8 +197,9 @@ async function withSavedScript(run) {
   }
   scriptAction.value = true
   try {
+    if (!chatModelOverride() || !chatConfigId()) throw new Error('AI_MODEL_MISSING') // Validate before invoking AI.
     if (localScript.value === scriptContent.value || await saveScr()) await run()
-  } finally { scriptAction.value = false }
+  } catch (error) { toastError(error) } finally { scriptAction.value = false }
 }
 
 async function doRewrite() {
@@ -163,12 +211,15 @@ async function doRewrite() {
   scriptAction.value = true
   const before = scriptContent.value
   try {
+    const model = chatModelOverride(), configId = chatConfigId()
+    if (!model || !configId) throw new Error('AI_MODEL_MISSING')
     if (localRaw.value !== rawContent.value && !await saveRaw()) return
     await runAgent('script_rewriter', '请读取剧本并改写为格式化剧本，然后保存', dramaId, epId.value, async () => {
       await refresh()
+      if (!scriptContent.value.trim()) throw new Error('AI chưa lưu kịch bản hoàn chỉnh. Nội dung cũ được giữ.')
       if (scriptContent.value !== before) localScript.value = scriptContent.value
-    }, chatModelOverride(), chatConfigId())
-  } finally { scriptAction.value = false }
+    }, model, configId)
+  } catch (error) { toastError(error) } finally { scriptAction.value = false }
 }
 
 async function skipRewrite() {

@@ -12,6 +12,7 @@ export type NodeAiModel = {
   providerLabel: string;
   modelId: string;
   routeId?: string;
+  legacyProviderIds?: string[];
   label: string;
   protocol: "openai-completions" | "openai-responses" | "anthropic-messages" | "chrome";
   contextWindow?: number;
@@ -21,7 +22,7 @@ export type NodeMediaModel = Omit<MediaModel, "mode"> & {
   routeId?: string;
   mode?: (string | string[])[];
 };
-type ModelIdentity = { providerId: string; modelId: string; routeId?: string };
+type ModelIdentity = { providerId: string; modelId: string; routeId?: string; legacyProviderIds?: string[] };
 
 export function createNodeRequestId() {
   if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
@@ -53,14 +54,16 @@ export function findNodeModel<T extends ModelIdentity>(models: readonly T[], sel
     || typeof identity.modelId !== "string" || !identity.modelId) return;
   const modelId = identity.providerId === "aiChrome" && identity.modelId === "museImage" ? "museChrome" : identity.modelId;
   return models.find(model => model.providerId === identity.providerId && (model.modelId === modelId
-    || identity.providerId === "multiTenant" && model.routeId === identity.modelId));
+    || identity.providerId === "multiTenant" && model.routeId === identity.modelId))
+    ?? models.find(model => model.modelId === identity.modelId && model.legacyProviderIds?.includes(identity.providerId));
 }
 
 export function useNodeModelSelection<T extends ModelIdentity>(models: MaybeRefOrGetter<readonly T[]>, selection: Ref<string>) {
   const selected = computed(() => findNodeModel(toValue(models), selection.value));
   watch(selected, model => {
     if (!model || (model.providerId !== "multiTenant"
-      && !(model.providerId === "aiChrome" && selection.value === JSON.stringify(["aiChrome", "museImage"])))) return;
+      && !(model.providerId === "aiChrome" && selection.value === JSON.stringify(["aiChrome", "museImage"]))
+      && !model.legacyProviderIds?.some(providerId => selection.value === JSON.stringify([providerId, model.modelId])))) return;
     const key = getNodeModelKey(model);
     if (selection.value !== key) selection.value = key;
   }, { immediate: true, flush: "sync" });
