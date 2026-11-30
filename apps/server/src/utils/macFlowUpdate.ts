@@ -80,7 +80,7 @@ router.post("/", (req, res) => {
   const action = req.body as Partial<UpdateAction> | null;
   if (action?.type === "automatic" && typeof action.enabled === "boolean") {
     send({ type: "automatic", enabled: action.enabled });
-  } else if (action?.type === "check" || action?.type === "install") {
+  } else if (action?.type === "check" || action?.type === "install" || action?.type === "checkInstall") {
     send({ type: action.type });
   } else return res.status(400).json(error("Thao tác cập nhật không hợp lệ.", null, 400));
   return res.json(success(snapshot));

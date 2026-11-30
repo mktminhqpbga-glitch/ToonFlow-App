@@ -2,7 +2,9 @@ import { cp, existsSync, lstat, mkdir, readFile, readdir, writeAtomic, writeFile
 import { randomBytes } from "node:crypto";
 import { delimiter, dirname, resolve } from "node:path";
 import { setTimeout } from "node:timers/promises";
-import { macFlowBranch, macFlowRepository, updateChannel, type UpdateFromLauncher, type UpdateFromServer, type UpdateSnapshot } from "./macFlowUpdateProtocol";
+import { activeHuobaoBundle } from "./huobaoBundle";
+import { parseMacFlowRelease, isNewerMacFlowRelease } from "./macFlowRelease";
+import { macFlowBranch, macFlowReleaseBranch, macFlowRepository, updateChannel, type UpdateFromLauncher, type UpdateFromServer, type UpdateSnapshot } from "./macFlowUpdateProtocol";
 
 const root = resolve(import.meta.dirname, "..");
 const sourceServer = resolve(root, "apps/server");
@@ -10,7 +12,7 @@ const data = resolve(sourceServer, process.env.TOONFLOW_DATA_DIR || resolve(root
 const storage = resolve(data, "macFlowUpdate");
 const statePath = resolve(storage, "state.json");
 const revisionPattern = /^[a-f0-9]{40}$/;
-const updateRef = "refs/macflow/latest";
+const updateRef = "refs/macflow/stable";
 const checkInterval = 5 * 60_000;
 const buildTimeout = 20 * 60_000;
 const release = (revision: string) => resolve(storage, revision);
@@ -51,7 +53,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 
 async function startHuobao() {
   const directory = resolve(data, "huobaoDrama");
-  const bundle = resolve(directory, "bundle");
+  const { path: bundle, version } = await activeHuobaoBundle(directory);
   const entry = resolve(bundle, "backend/src/index.ts");
   const frontend = resolve(bundle, "frontend/.output/public/index.html");
   const executable = resolve(bundle, "backend/node_modules/.bin/tsx");
@@ -82,6 +84,7 @@ async function startHuobao() {
   if (project === "huobaoDrama") await mkdir(resolve(data, "workspaces", project), { recursive: true });
   const environment = {
     ...process.env, PORT: String(internalPort), HUOBAO_HOST: "127.0.0.1",
+    ...(version ? { HUOBAO_VERSION: version } : {}),
     HUOBAO_DATA_DIR: resolve(directory, "data"), SQLITE_PATH: resolve(directory, "data/huobao.sqlite3"),
     WORKSPACE_PATH: workspace, FRONTEND_DIST: resolve(bundle, "frontend/.output/public"),
     PUBLIC_BASE_URL: publicOrigin, HUOBAO_PUBLIC_ORIGIN: publicOrigin, TOONFLOW_PUBLIC_URL: publicOrigin,
@@ -101,7 +104,7 @@ async function startHuobao() {
   huobao = Bun.spawn(["node", executable, "src/index.ts"], {
     cwd: resolve(bundle, "backend"), env: environment, stdin: "ignore", stdout: "inherit", stderr: "inherit",
   });
-  console.log("[Huobao] Đang mở Huobao qua MacFlow tại " + publicOrigin + "/huobao/");
+  console.log("[Huobao] Đang mở Huobao " + (version || "(bộ cài cũ, chưa xác minh phiên bản)") + " qua MacFlow tại " + publicOrigin + "/huobao/");
 }
 
 await startHuobao();
@@ -125,7 +128,12 @@ type Saved = { base?: string; installed?: string; automatic?: boolean };
 const saved: Saved = await readFile(statePath, "utf8").then(text => JSON.parse(text)).catch(() => ({})) ?? {};
 const installed = saved.base === base && typeof saved.installed === "string" && revisionPattern.test(saved.installed)
   && built(release(saved.installed)) ? saved.installed : base;
-let snapshot: UpdateSnapshot = { current: installed, automatic: saved.automatic === true, phase: "idle" };
+function releaseInfo(revision: string) {
+  const raw = localGit("show", revision + ":macFlowRelease.json");
+  if (raw) return parseMacFlowRelease(raw);
+  return { version: "2.0.0", notes: "" };
+}
+let snapshot: UpdateSnapshot = { current: installed, currentVersion: releaseInfo(installed).version, automatic: saved.automatic === true, phase: "idle" };
 let prepared: string | undefined;
 let rejected: string | undefined;
 let manual = false;
@@ -167,23 +175,28 @@ async function persist(current: string, automatic: boolean) {
 async function check() {
   nextCheck = Date.now() + checkInterval;
   publish({ phase: "checking", message: undefined });
-  await stageCommand(["git", "fetch", "--no-tags", "--no-recurse-submodules", macFlowRepository, `refs/heads/${macFlowBranch}:${updateRef}`], root);
+  await stageCommand(["git", "fetch", "--no-tags", "--no-recurse-submodules", macFlowRepository, `refs/heads/${macFlowReleaseBranch}:${updateRef}`], root);
   const latest = localGit("rev-parse", updateRef) || "";
   if (!revisionPattern.test(latest)) throw new Error("Không đọc được phiên bản trên GitHub.");
   if (latest !== snapshot.current && localGit("merge-base", "--is-ancestor", snapshot.current, latest) === undefined) {
     if (localGit("merge-base", "--is-ancestor", latest, snapshot.current) === "") {
-      publish({ phase: "idle", latest: undefined });
+      publish({ phase: "idle", latest: undefined, latestVersion: undefined, releaseNotes: undefined });
       return;
     }
     publish({
       phase: "idle",
-      latest: undefined,
+      latest: undefined, latestVersion: undefined, releaseNotes: undefined,
       message: "Nhánh MacFlow trên máy đã có thay đổi riêng. Cần đối chiếu mã nguồn trước khi cập nhật để giữ nguyên các chức năng hiện có.",
     });
     return;
   }
+  const release = parseMacFlowRelease(localGit("show", latest + ":macFlowRelease.json") || "");
+  if (latest !== snapshot.current && !isNewerMacFlowRelease(releaseInfo(snapshot.current).version, release.version)) {
+    publish({ latest: undefined, latestVersion: undefined, releaseNotes: undefined, phase: "idle", message: "Chưa có phiên bản phát hành mới hơn." });
+    return;
+  }
   if (prepared !== latest) prepared = undefined;
-  publish({ latest, phase: latest === snapshot.current ? "idle" : "available" });
+  publish({ latest, latestVersion: release.version, releaseNotes: release.notes, phase: latest === snapshot.current ? "idle" : "available" });
 }
 
 async function removeRelease(revision: string) {
@@ -244,6 +257,12 @@ async function launch(revision: string) {
       else if (message.type === "automatic") {
         void persist(snapshot.current, message.enabled).then(() => publish({ automatic: message.enabled }), report);
       } else if (message.type === "check") schedule(true);
+      else if (message.type === "checkInstall") {
+        manual = true;
+        rejected = undefined;
+        nextCheck = 0;
+        schedule(true);
+      }
       else if (message.type === "install") {
         if (!snapshot.latest || snapshot.latest === snapshot.current) return;
         manual = true;
@@ -292,7 +311,7 @@ async function activate(revision: string) {
   }
   prepared = undefined;
   manual = false;
-  publish({ current: revision, phase: "idle", message: undefined });
+  publish({ current: revision, currentVersion: releaseInfo(revision).version, phase: "idle", message: undefined });
   try {
     for (const name of await readdir(storage)) {
       if (name !== revision && name !== previous && revisionPattern.test(name)) await removeRelease(name);
@@ -304,6 +323,7 @@ async function activate(revision: string) {
 
 function report(error: unknown) {
   if (lifetime.signal.aborted) return;
+  manual = false;
   console.error("[MacFlow] Cập nhật thất bại", error);
   const fallback = snapshot.phase === "checking"
     ? "Không kiểm tra được bản mới trên GitHub. Hãy thử lại."
@@ -317,7 +337,8 @@ function schedule(checkNow = false) {
   void (async () => {
     if (checkNow || Date.now() >= nextCheck) await check();
     const latest = snapshot.latest;
-    if (!latest || latest === snapshot.current || latest === rejected || (!manual && !snapshot.automatic)) return;
+    if (!latest || latest === snapshot.current) { manual = false; return; }
+    if (latest === rejected || (!manual && !snapshot.automatic)) return;
     try {
       if (prepared !== latest) await build(latest);
       if (manual || snapshot.automatic) await activate(latest);
@@ -337,7 +358,7 @@ try {
   if (installed === base || lifetime.signal.aborted) throw cause;
   await launch(base);
   await persist(base, snapshot.automatic);
-  publish({ current: base, phase: "error", message: "Đã mở lại MacFlow từ bản cài ban đầu." });
+  publish({ current: base, currentVersion: releaseInfo(base).version, phase: "error", message: "Đã mở lại MacFlow từ bản cài ban đầu." });
 }
 publish({});
 schedule();

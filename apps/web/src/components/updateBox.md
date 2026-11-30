@@ -1,3 +1,10 @@
+## MacFlow v2.0.1
+
+- Kiểm tra và cập nhật MacFlow bằng một nút trong Cài đặt → Giới thiệu.
+- Kênh phát hành có số phiên bản và ghi chú tiếng Việt.
+- Giữ cơ chế chờ tác vụ và khôi phục máy chủ nếu bản mới không khởi động.
+- Sửa bộ chuẩn bị Huobao 4.0.12; cần dựng lại Huobao riêng trong lần chuyển phiên bản này.
+
 ### 新增
 
 - 新增 Windows ARM64 安装包，需安装 .NET Framework 4.8.1。

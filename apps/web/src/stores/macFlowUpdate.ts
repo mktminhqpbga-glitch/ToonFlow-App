@@ -35,7 +35,7 @@ export function registerMacFlowUpdate() {
       if (state.latest && state.latest !== state.current && state.latest !== notified) {
         notified = state.latest;
         ElNotification.info({
-          title: "Có bản MacFlow mới",
+          title: state.latestVersion ? "Có bản MacFlow v" + state.latestVersion : "Có bản MacFlow mới",
           message: state.automatic ? "MacFlow sẽ tự cài khi công việc đang chạy hoàn tất." : "Mở Cài đặt → Giới thiệu để cài bản mới.",
         });
       }

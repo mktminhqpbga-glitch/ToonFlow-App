@@ -2,7 +2,7 @@
 
 MacFlow phục vụ Huobao qua cùng địa chỉ `http://127.0.0.1:3000/huobao/`. Đường dẫn giao diện, API và tư liệu đều đi qua MacFlow. Cổng riêng của Huobao chỉ dùng nội bộ; khi dùng Docker không cần công bố cổng 5679.
 
-Trên Mac Intel, cài bộ Huobao một lần từ thư mục MacFlow (giữ toàn bộ dữ liệu trong `TOONFLOW_DATA_DIR/huobaoDrama`):
+Trên Mac Intel, cài hoặc nâng cấp bộ Huobao từ thư mục MacFlow (giữ toàn bộ dữ liệu trong `TOONFLOW_DATA_DIR/huobaoDrama`). Sau khi cập nhật mã MacFlow, chạy lại bước chuẩn bị để dựng bản Huobao mới từ submodule đã ghim:
 
 ```sh
 git submodule update --init services/huobaoDrama/upstream
@@ -10,11 +10,11 @@ TOONFLOW_DATA_DIR=/đường/dẫn/dữ/liệu/macflow bun scripts/prepareHuobao
 TOONFLOW_DATA_DIR=/đường/dẫn/dữ/liệu/macflow bun run start:managed
 ```
 
-MacFlow tự mở Huobao khi bộ cài đã sẵn sàng. Nếu đã có một MacFlow chạy ở cổng 3000, cần dừng đúng tiến trình quản lý cũ trước khi bật bản mới. Lệnh dựng Huobao chỉ sao chép mã nguồn, không ghi đè dữ liệu phim hoặc cấu hình mô hình và không gửi tác vụ AI.
+MacFlow tự mở Huobao khi bộ cài đã sẵn sàng. Nếu đã có một MacFlow chạy ở cổng 3000, cần dừng đúng tiến trình quản lý cũ trước khi bật bản mới. Lệnh chuẩn bị dựng một bộ cài riêng, chỉ đổi `activeBundle.json` sau khi áp dụng các bản vá và dựng thành công. Bộ cài cũ được giữ lại; dữ liệu phim, cấu hình mô hình, token và workspace không bị ghi đè. Phiên bản hiển thị lấy từ `desktop/package.json` của commit upstream đã xác minh thay vì phiên bản backend 1.0.0. Không gửi tác vụ AI. Cơ chế cập nhật MacFlow đang chạy chỉ thay máy chủ MacFlow; cần chạy lại script chuẩn bị và khởi động lại launcher để cập nhật Huobao. Không dùng Docker hoặc bộ cài Huobao độc lập cho chế độ này.
 
 **Tổng quan → Phim ngắn** mở Huobao Drama ngay trong tab hiện tại. Chọn **← MacFlow** ở đầu trang Huobao để quay lại. Khi Huobao chưa chạy, MacFlow hiện nút **Thử lại** và đường dẫn đến bảng phân cảnh đã lưu. Các bảng cũ cũng mở trực tiếp ở `/#/shortDrama/storyboard`. [Hướng dẫn bảng phân cảnh MacFlow](shortDrama.md)
 
-Repo gốc được ghim dưới dạng Git submodule tại `services/huobaoDrama/upstream` tới commit `24d4c17612e71cf10c8eeb1a8b6439afa73e2c07`. Tiếng Việt là mặc định cho giao diện và nội dung AI của bản tích hợp. Nếu đã lưu lựa chọn khác, chọn **Tiếng Việt** ở đầu trang Huobao. Các mẫu AI tiếng Việt đi kèm dùng được cả với bản đã cài. Huobao đọc mẫu người dùng đã lưu bằng tiếng Việt trước khi dùng mẫu đi kèm. Huobao Drama theo giấy phép CC BY-NC-SA 4.0. Tuân thủ điều kiện phi thương mại, ghi công và chia sẻ tương tự khi phân phối phần Huobao đã chỉnh. [Repo Huobao Drama](https://github.com/chatfire-AI/huobao-drama/tree/24d4c17612e71cf10c8eeb1a8b6439afa73e2c07) · [Giấy phép](https://github.com/chatfire-AI/huobao-drama/blob/24d4c17612e71cf10c8eeb1a8b6439afa73e2c07/LICENSE)
+Repo gốc được ghim dưới dạng Git submodule tại `services/huobaoDrama/upstream` tới commit `24d4c17612e71cf10c8eeb1a8b6439afa73e2c07` (mã nguồn 4.0.12, mới hơn release v4.0.11). Tiếng Việt là mặc định cho giao diện và nội dung AI của bản tích hợp. Nếu đã lưu lựa chọn khác, chọn **Tiếng Việt** ở đầu trang Huobao. Các mẫu AI tiếng Việt đi kèm dùng được cả với bản đã cài. Huobao đọc mẫu người dùng đã lưu bằng tiếng Việt trước khi dùng mẫu đi kèm. Huobao Drama theo giấy phép CC BY-NC-SA 4.0. Tuân thủ điều kiện phi thương mại, ghi công và chia sẻ tương tự khi phân phối phần Huobao đã chỉnh. [Repo Huobao Drama](https://github.com/chatfire-AI/huobao-drama/tree/24d4c17612e71cf10c8eeb1a8b6439afa73e2c07) · [Giấy phép](https://github.com/chatfire-AI/huobao-drama/blob/24d4c17612e71cf10c8eeb1a8b6439afa73e2c07/LICENSE)
 
 ## Chạy hai dịch vụ bằng Docker
 
