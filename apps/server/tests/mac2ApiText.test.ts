@@ -7,7 +7,7 @@ import type { Context } from "@earendil-works/pi-ai";
 // Isolated data and local fake gateway. Never submits to an external AI.
 process.env.TOONFLOW_DATA_DIR = await mkdtemp(join(tmpdir(), "macflowTextTest-"));
 const { saveConnection } = await import("../src/utils/mac2Api/connection");
-const { selectMac2ApiTextModels, mac2ApiTextPayload, assertMac2ApiTextContext } = await import("../src/utils/mac2Api/text");
+const { selectMac2ApiTextModels, mac2ApiTextPayload, assertMac2ApiTextContext, beginMac2ApiTextRequest, mac2ApiTextHttpError } = await import("../src/utils/mac2Api/text");
 const { listAiModels, getConfiguredModel, streamAi } = await import("../src/utils/ai");
 const models = [
   { id: "muse/text", provider: "muse", type: "text" as const, ready: true, modes: ["text"] },
@@ -63,6 +63,20 @@ describe("mac2API text contract", () => {
     for await(const _ of stream) {}
     expect((await stream.result()).stopReason).toBe("error");
     expect(requests.length).toBe(count+1);
+    expect((await stream.result()).errorMessage).toContain("HTTP 502");
     expect(requests.at(-1)?.model).toBe("chatgpt/text");
   });
+});
+
+
+test("receipt prevents concurrent work and replay across completed requests", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "macflow-text-receipt-"));
+  const id = crypto.randomUUID();
+  const end = await beginMac2ApiTextRequest(id, "chatgpt/text", directory);
+  await expect(beginMac2ApiTextRequest(crypto.randomUUID(), "chatgpt/text", directory)).rejects.toThrow("đang xử lý");
+  await end("unknown");
+  await expect(beginMac2ApiTextRequest(id, "chatgpt/text", directory)).rejects.toThrow("đã tồn tại");
+  const next = await beginMac2ApiTextRequest(crypto.randomUUID(), "chatgpt/text", directory);
+  await next("completed");
+  expect(mac2ApiTextHttpError(429)).toContain("hạn mức");
 });

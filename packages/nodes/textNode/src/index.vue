@@ -13,6 +13,8 @@
         <el-button text size="small" :disabled="generating || textReloading" @click="editing = true">Xem và sao chép nội dung hiện tại</el-button>
         <el-button text size="small" :disabled="generating" :loading="textReloading" @click="reloadText">Đọc lại từ đĩa</el-button>
       </el-alert>
+      <el-alert v-if="generationIssue" :title="generationIssue" type="warning" :closable="false" showIcon />
+      <p v-if="generating" role="status">Đang nhận văn bản mới ({{ receivedChars }} ký tự). Nội dung cũ vẫn được giữ.</p>
       <div v-if="outputs.text.value.trim() && previewReady" class="textPreview nopan nowheel" aria-label="Nội dung văn bản">
         <markdownPreview :modelValue="outputs.text.value" :files="textReady ? textFiles : undefined" :path="textPath" :active="previewReady" />
       </div>
@@ -67,7 +69,6 @@ import { computed, inject, onMounted, ref, watch } from "vue";
 import { ElAlert, ElButton, ElCard, ElDialog, ElMessage, ElMessageBox } from "element-plus";
 import { IconEdit, IconFileText, IconArrowUp } from "@tabler/icons-vue";
 import { getNodeModelIdentity, getNodeModelKey, nodeSkeleton, nodeTools, useNode, useNodeModelSelection, z, type NodeAiModel, type NodeHandle } from "@toonflow/nodes-scaffold/runtime";
-import { groupNodeModels } from "@toonflow/node-shared/groupNodeModels";
 import { requireChromeTab } from "@toonflow/node-shared/chromeTabs";
 import chromeModelSelect from "@toonflow/node-shared/chromeModelSelect";
 import { useNodeReferences } from "@toonflow/node-shared/useNodeReferences";
@@ -112,8 +113,9 @@ const model = computed({ get: () => data.value.model ?? "", set: (value: string)
 const models = ref<NodeAiModel[]>([]);
 const modelsLoading = ref(false);
 const generating = ref(false);
+const generationIssue = ref("");
+const receivedChars = ref(0);
 const selectedModel = useNodeModelSelection(models, model);
-const modelGroups = computed(() => groupNodeModels(models.value));
 const textReady = ref(false);
 const textReloading = ref(false);
 const textPath = `assets/${node.id}/content.md`;
@@ -145,8 +147,7 @@ nodeEvent.on("save", async (reason) => {
   await textLoading;
   if (!textReady.value) throw new Error("Văn bản chưa được tải, không thể lưu");
   if (reason === "reload" && generating.value) throw new Error("Đang tạo văn bản, hãy hoàn tất trước khi làm mới node");
-  // 普通编辑已由 watcher 入队；生成中补存当前片段，不因画布保存重复写未改动的文本。
-  if (generating.value) saveText(outputs.value.text.value);
+  // Generation is staged separately; never save an incomplete streamed response.
   let pending: Promise<void>;
   do {
     pending = textSaving;
@@ -230,10 +231,8 @@ async function loadModels() {
   modelsLoading.value = true;
   try {
     models.value = await ai.getModels();
-    if (!model.value) {
-      const first = modelGroups.value[0]?.models[0];
-      model.value = first ? getNodeModelKey(first) : "";
-    }
+    // A new node requires explicit model selection when several models exist.
+    if (!model.value && models.value.length === 1) model.value = getNodeModelKey(models.value[0]!);
   } catch (error) {
     if (error instanceof Error && error.name !== "AbortError") ElMessage.error(error.message);
   } finally {
@@ -246,9 +245,13 @@ async function generateText() {
   if (!textReady.value || generating.value || !choice || !prompt.value.trim()) return;
   const chromeTabId = data.value.chromeTabId;
   generating.value = true;
-  let text = "";
+  generationIssue.value = "";
+  receivedChars.value = 0;
   try {
     if (refList.value.some(item => item.value === undefined)) throw new Error("Node tham chiếu chưa có nội dung, hãy bổ sung nội dung");
+    await textSaving;
+    if (documentState.error) throw new Error("Hãy xử lý lỗi lưu văn bản trước khi tạo mới.");
+    if (["mac2ApiText", "muse2Api"].includes(choice.providerId) && refList.value.some(item => item.dataType === "IMAGE" || item.dataType === "VIDEO")) throw new Error("Model chỉ nhận văn bản. Bỏ ảnh hoặc video tham chiếu trước khi gửi.");
     await requireChromeTab(choice, chromeTabId, "text");
     const references = refList.value
       .filter(item => item.value !== undefined && (item.dataType === "STRING" || item.dataType === "IMAGE" || item.dataType === "VIDEO" || item.dataType === "FILE"))
@@ -259,16 +262,19 @@ async function generateText() {
       ...input,
       directory,
       onEvent(event) {
-        if (event.type === "text") outputs.value.text.value = text += event.delta;
+        if (event.type === "text") receivedChars.value += event.delta.length;
       },
     });
+    if (!result.text.trim()) throw new Error("AI trả về văn bản rỗng.");
+    // Save with the existing revision check before exposing the new output.
+    await saveText(result.text);
     outputs.value.text.value = result.text;
+    documentState.dirty = false;
+    documentState.error = "";
   } catch (error) {
-    if (error instanceof Error && error.name !== "AbortError") ElMessage.error(error.message);
+    generationIssue.value = `${error instanceof Error ? error.message : "Tạo văn bản thất bại"} Nội dung cũ được giữ; không tự gửi lại.`;
+    if (error instanceof Error && error.name !== "AbortError") ElMessage.error(generationIssue.value);
   } finally {
-    // 卸载会取消请求并停止 watcher，生成收尾必须自行保存已收到的正文。
-    try { await saveText(outputs.value.text.value); }
-    catch (error) { ElMessage.error(error instanceof Error ? error.message : "Lưu văn bản thất bại"); }
     generating.value = false;
   }
 }

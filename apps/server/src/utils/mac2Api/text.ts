@@ -1,3 +1,6 @@
+import { dirname, join } from "node:path";
+import { mkdir, writeAtomic } from "@toonflow/file";
+import conf from "@/utils/conf";
 import type { Context } from "@earendil-works/pi-ai";
 import { getConnection, discoverMac2Api } from "./connection";
 import type { Mac2ApiModelCapability } from "./contract";
@@ -53,4 +56,39 @@ export function mac2ApiTextPayload(body: Record<string, unknown>, model: string)
     return { role: message.role, content };
   });
   return { model, messages, stream: body.stream === true };
+}
+
+// A local request receipt prevents replay of the same ID across restarts.
+// It stores no prompt, credentials or generated content. Unknown is not failed.
+const activeTextModels = new Set<string>();
+export async function beginMac2ApiTextRequest(requestId: string, model: string, directory = join(dirname(conf.path), "textRequests")) {
+  if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(requestId)) throw new Error("Mã yêu cầu văn bản không hợp lệ.");
+  if (activeTextModels.has(model)) throw Object.assign(new Error("Model đang xử lý yêu cầu văn bản khác; chưa gửi yêu cầu mới."), { status: 409 });
+  activeTextModels.add(model);
+  const path = join(directory, requestId + ".json");
+  const receipt = { requestId, model, startedAt: Date.now() };
+  try {
+    await mkdir(directory, { recursive: true, mode: 0o700 });
+    await writeAtomic(path, JSON.stringify({ ...receipt, state: "pending" }), { exclusive: true, mode: 0o600 });
+  } catch (error) {
+    activeTextModels.delete(model);
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") throw Object.assign(new Error("Mã yêu cầu đã tồn tại. Không gửi lại; kiểm tra kết quả cũ."), { status: 409 });
+    throw error;
+  }
+  let finished = false;
+  return async (state: "completed" | "unknown" | "notSubmitted") => {
+    if (finished) return;
+    finished = true;
+    try { await writeAtomic(path, JSON.stringify({ ...receipt, state, endedAt: Date.now() }), { mode: 0o600 }); }
+    finally { activeTextModels.delete(model); }
+  };
+}
+
+export function mac2ApiTextHttpError(status: number) {
+  const messages: Record<number, string> = {
+    400: "Yêu cầu không tương thích với model", 401: "Khóa kết nối không hợp lệ", 403: "Không có quyền sử dụng model",
+    404: "Model hoặc endpoint không tồn tại", 409: "Model đang bận hoặc yêu cầu đã tồn tại", 429: "Đã chạm hạn mức hoặc model đang bận",
+    502: "mac2API không nhận được kết quả hợp lệ từ AI", 503: "Dịch vụ AI chưa sẵn sàng", 504: "Hết thời gian chờ AI",
+  };
+  return `mac2API HTTP ${status}: ${messages[status] ?? "Yêu cầu không thành công"}. Kiểm tra trạng thái trước khi gửi lại.`;
 }

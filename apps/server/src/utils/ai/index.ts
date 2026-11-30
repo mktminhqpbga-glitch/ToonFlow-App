@@ -15,7 +15,7 @@ import { getConfiguredProviders, getModelLimits, getModelReasoning, getProviderB
 import { modelGateway, requireDirectModelAccess } from "@/utils/multiTenant/gateway";
 import { createBillingUsageTracker } from "@/utils/ai/billingUsage";
 import { assertProviderAvailable } from "@/lib/retiredProviders";
-import { getMac2ApiTextProvider, mac2ApiTextProviderId, isMac2ApiChatOnly, assertMac2ApiTextContext, mac2ApiTextPayload } from "@/utils/mac2Api/text";
+import { getMac2ApiTextProvider, mac2ApiTextProviderId, isMac2ApiChatOnly, assertMac2ApiTextContext, mac2ApiTextPayload, mac2ApiTextHttpError } from "@/utils/mac2Api/text";
 
 export { fetchProviderModels } from "@/utils/ai/models";
 export { accountProviderSchema, getAccountProvider, getAccountToken, getConfiguredProviders, getModelLimits, getModelReasoning, providerSchema, reasoningEffortsSchema } from "@/utils/ai/provider";
@@ -25,7 +25,7 @@ export async function getConfiguredModel(providerId: string, modelId: string) {
   const execution = modelGateway.enabled() ? await modelGateway.resolve("text", providerId, modelId) : undefined;
   if (execution) assertProviderAvailable(execution.route.providerId);
   const resolved = execution?.upstream;
-  const shared = !execution && providerId === mac2ApiTextProviderId ? await getMac2ApiTextProvider() : undefined;
+  const shared = !execution && providerId === mac2ApiTextProviderId ? await getMac2ApiTextProvider(true) : undefined;
   if (!execution && providerId === mac2ApiTextProviderId && !shared?.models.some(model => model.id === modelId)) {
     throw Object.assign(new Error("Model mac2API chưa sẵn sàng hoặc chưa được cấp quyền. Kiểm tra Cài đặt → Kết nối mac2API; chưa gửi yêu cầu AI."), { status: 503 });
   }
@@ -165,7 +165,10 @@ export function streamAi(
   const actualProviderId = configured.route?.providerId ?? configured.publicProviderId;
   const isMuse2Api = actualProviderId === "muse2Api";
   const isMac2ApiText = actualProviderId === mac2ApiTextProviderId;
-  if (isMac2ApiText) assertMac2ApiTextContext(context);
+  if (isMac2ApiText) {
+    assertMac2ApiTextContext(context);
+    if (references.some(ref => ref.dataType !== "STRING")) throw new Error("Model mac2API chỉ nhận văn bản; chưa gửi yêu cầu AI.");
+  }
   const isGeminiApi = (configured.route?.providerId ?? configured.publicProviderId) === "gemini";
   const isGeminiWebToApi = (configured.route?.providerId ?? configured.publicProviderId) === "geminiWebToApi";
   const model: Model<typeof provider.protocol> = {
@@ -194,9 +197,15 @@ export function streamAi(
     ...(configured.route ? { maxTokens: configuredModel.maxOutputTokens } : {}),
     // 此入口没有 AgentSession，仅重试尚未交付响应的请求，已输出的流不能直接拼接重放。
     maxRetries: configured.route || isMuse2Api || isMac2ApiText || isGeminiApi || isGeminiWebToApi ? 0 : 3,
-    fetch: Object.assign((input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+    fetch: Object.assign(async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
       if (!configured.execution) requireDirectModelAccess();
-      return files.fetch(input, init);
+      if (!isMac2ApiText) return files.fetch(input, init);
+      const response = await files.fetch(input, { ...init, redirect: "error" });
+      if (!response.ok) {
+        await response.body?.cancel();
+        return Response.json({ error: { message: mac2ApiTextHttpError(response.status), type: "mac2api_error" } }, { status: response.status });
+      }
+      return response;
     }, files.fetch),
     onPayload: async (payload) => {
       let body = payload as Record<string, unknown>;

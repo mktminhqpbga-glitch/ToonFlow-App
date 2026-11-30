@@ -1,3 +1,9 @@
+## MacFlow v2.0.3
+
+- Giữ văn bản cũ đến khi kết quả mới hoàn chỉnh và lưu thành công.
+- Kiểm tra model trước khi gửi; không tự chọn khi có nhiều model.
+- Biên nhận cục bộ chống gửi trùng cùng mã yêu cầu mac2API, giới hạn thời gian và thông báo lỗi rõ hơn.
+
 ## MacFlow v2.0.2
 
 - Tự nhận model văn bản mac2API đã sẵn sàng.

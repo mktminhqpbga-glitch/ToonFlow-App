@@ -1,4 +1,4 @@
 {
-  "version": "2.0.2",
-  "notes": "Tự nhận Muse, ChatGPT và Gemini Web Text từ mac2API; gửi đúng model, không tự gửi lại; phân biệt chat văn bản và Agent/Huobao; giải thích khi chưa có model gọi công cụ."
+  "version": "2.0.3",
+  "notes": "Bảo vệ văn bản cũ khi AI lỗi; kiểm tra model trước khi gửi; giới hạn thời gian; biên nhận văn bản cục bộ chống gửi trùng cùng mã; thông báo HTTP tiếng Việt."
 }
