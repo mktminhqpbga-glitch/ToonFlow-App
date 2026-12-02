@@ -82,6 +82,7 @@ type TaskOwner = { nodeId?: string; canvasPath?: string };
 
 // ACT: 单进程最多 1000 个执行中任务；磁盘记录保留，结束后只释放五分钟未用的内存缓存。
 const tasks = new Map<string, MediaTask>();
+export function activeTaskCount() { return activeCount; }
 const operations = new Map<string, Promise<void>>();
 let activeCount = 0;
 

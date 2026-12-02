@@ -1,4 +1,4 @@
-import { readFile, writeAtomic, readdir } from "@toonflow/file";
+import { readFile, writeAtomic, readdir, mkdir } from "@toonflow/file";
 import { transformSource } from "@toonflow/i18n/transform";
 import { resolve } from "node:path";
 import vietnamese from "../resources/vietnamese.json";
@@ -8,8 +8,15 @@ import pickerSource from "../resources/toonflowAssetPicker.vue" with { type: "te
 import pickerState from "../resources/useToonflowAssetPicker.ts" with { type: "text" };
 import inlineMessages from "../resources/inlineVietnamese.json";
 import inlineHelper from "../resources/inlineVietnamese.ts" with { type: "text" };
+import vietnameseFonts from "@toonflow/assets/fonts/vietnameseFonts.json";
+import vietnameseCss from "@toonflow/assets/fonts/vietnamese.css" with { type: "text" };
+import fontLicense from "@toonflow/assets/fonts/license.txt" with { type: "text" };
 
 export async function patchResource(root: string) {
+  let fontCss = vietnameseCss;
+  await mkdir(resolve(root, "frontend/public/fonts"), { recursive: true });
+  await writeAtomic(resolve(root, "frontend/public/fonts/license.txt"), fontLicense);
+  for (const [name, content] of Object.entries(vietnameseFonts)) fontCss = fontCss.replaceAll(`./${name}`, `data:font/woff2;base64,${content}`);
   async function replace(path: string, before: string, after: string) {
     const target = resolve(root, path);
     const text = await readFile(target, "utf8");
@@ -25,6 +32,8 @@ export async function patchResource(root: string) {
     target[field] = value;
   }
   await writeAtomic(resolve(root, "frontend/app/locales/vi.json"), JSON.stringify(messages, null, 2));
+  const studioCss = resolve(root, "frontend/app/assets/studio.css");
+  await writeAtomic(studioCss, `${await readFile(studioCss, "utf8")}\n${fontCss}\n:root{--font-body:var(--toonflow-font-family)}\n`);
   await writeAtomic(resolve(root, "frontend/app/composables/vietnameseErrors.ts"), errorSource);
   const inlineDictionary: Record<string, string> = {};
   for (const language of ["zh", "en"]) {

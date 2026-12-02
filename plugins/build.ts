@@ -17,7 +17,7 @@ for (const [name, label] of [["imageStudio", "Xưởng tạo ảnh"], ["videoStu
   const directory = resolve(root, "plugins", name!);
   const modules = resolve(directory, "node_modules/@toonflow");
   await mkdir(modules, { recursive: true });
-  for (const [dependency, target] of [["nodes-scaffold", "nodeScaffold"], ["node-shared", "nodeShared"], ["i18n", "i18n"]]) {
+  for (const [dependency, target] of [["nodes-scaffold", "nodeScaffold"], ["node-shared", "nodeShared"], ["i18n", "i18n"], ["assets", "assets"]]) {
     const link = resolve(modules, dependency!);
     try { await realpath(link); } catch (cause) { if ((cause as NodeJS.ErrnoException).code !== "ENOENT") throw cause; await symlink(resolve(root, "packages", target!), link, "dir"); }
   }
@@ -25,6 +25,8 @@ for (const [name, label] of [["imageStudio", "Xưởng tạo ảnh"], ["videoStu
   config.resolve = { alias: aliases };
   if (name === "huobaoDrama") {
     const revision = createHash("sha256");
+    revision.update(await readFile(resolve(root, "packages/assets/fonts/vietnameseFonts.json")));
+    revision.update(await readFile(resolve(root, "packages/assets/fonts/vietnamese.css")));
     for (const file of ["src/resourcePatch.ts", "resources/bridge.ts", "resources/vietnamese.json", "resources/vietnameseErrors.ts", "resources/useToonflowAssetPicker.ts", "resources/toonflowAssetPicker.vue", "resources/inlineVietnamese.ts", "resources/inlineVietnamese.json", "../../packages/i18n/src/transform.ts"]) revision.update(await readFile(resolve(directory, file)));
     const server = await Bun.build({ entrypoints: [resolve(directory, "src/service.ts")], target: "bun", minify: true, packages: "bundle", plugins: [{ name: "parserOnlySfc", setup(builder) {
       // Only parse SFC source; the browser distribution avoids optional template engines used by compileStyle/preprocessors.

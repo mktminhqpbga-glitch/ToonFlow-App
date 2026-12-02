@@ -261,7 +261,15 @@ async function start(state: State) {
 }
 function stop(state: State) { state.setupAbort?.abort(); state.setupChild?.kill(); state.child?.kill(); state.child = undefined; state.bridge?.stop(true); state.bridge = undefined; state.origin = undefined; state.phase = "Đã dừng"; }
 process.once("exit", () => { for (const state of states.values()) stop(state); });
-export function disposePage() { for (const state of states.values()) stop(state); }
+async function stopAndWait(state: State) {
+  const children = [state.child, state.setupChild].filter((child): child is Bun.Subprocess => !!child);
+  stop(state);
+  await Promise.all(children.map(async child => {
+    const force = setTimeout(() => { if (child.exitCode === null) child.kill("SIGKILL"); }, 15000);
+    try { await child.exited; } finally { clearTimeout(force); }
+  }));
+}
+export async function disposePage() { for (const state of states.values()) await stopAndWait(state); }
 export async function pageAction(action: string, args: Record<string, unknown>, host: Host) {
   let state = states.get(host.directory);
   if (!state) {
@@ -275,7 +283,7 @@ export async function pageAction(action: string, args: Record<string, unknown>, 
   await state.initializing;
   state.installed = await resourceReady();
   state.host = host;
-  if (action === "stop") stop(state);
+  if (action === "stop") await stopAndWait(state);
   if (action === "sync") {
     for (const key of ["style", "imageInstructions", "videoInstructions", "rewriteInstructions"]) if (args[key] !== undefined && (typeof args[key] !== "string" || args[key].length > (key === "style" ? 100000 : 10000))) throw new Error("Tài liệu hoặc yêu cầu từng bước vượt giới hạn. Nội dung đã lưu được giữ nguyên.");
     if (args.selected !== undefined && (!args.selected || typeof args.selected !== "object" || Array.isArray(args.selected))) throw new Error("Cấu hình mô hình không hợp lệ.");

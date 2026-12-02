@@ -8,6 +8,7 @@ if (!Number.isInteger(realPort) || realPort < 1 || realPort > 65535) throw new E
 // 源码位于 apps/server/src，生产构建位于 build/server，均从文件位置定位根目录。
 const fromSource = import.meta.path.endsWith(".ts");
 const appDirectory = resolve(import.meta.dirname, fromSource ? "../../.." : "../..");
+process.env.TOONFLOW_APP_DIRECTORY = appDirectory;
 const dataDirectory = process.env.TOONFLOW_DATA_DIR ?? resolve(appDirectory, "data");
 const app = await createApp({
   webRoot: resolve(appDirectory, "build/web"),
@@ -38,6 +39,8 @@ const server = app.listen(realPort, async (error?: Error) => {
 
 async function shutdown() {
   server.close();
+  const { stopNodePages } = await import("./utils/plugins/nodes");
+  await stopNodePages();
   await stopAutomations();
   process.exit(0);
 }

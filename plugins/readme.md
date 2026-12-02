@@ -14,6 +14,27 @@ Cài từng tệp qua **Chợ plugin → Cài từ tệp → Node**. Ba mục t�
 
 Ứng dụng chỉ hiển thị tiếng Việt, bao gồm giao diện khởi động, cài đặt, biểu mẫu cấu hình động, thông báo và lỗi API. Các từ điển ngôn ngữ gốc được giữ lại để thuận tiện đồng bộ mã nguồn. Tên mô hình, khóa giao thức, mã nguồn và nội dung do người dùng nhập giữ nguyên ý nghĩa kỹ thuật.
 
+Phông Be Vietnam Pro được đóng gói sẵn với các bộ ký tự Latin và tiếng Việt, các độ đậm 400/500/600/700. Giao diện chính và Huobao không cần tải phông từ Internet. Giấy phép SIL OFL nằm trong `packages/assets/fonts/license.txt` và bản dựng web giữ bản sao tại `/fonts/beVietnamProLicense.txt`.
+
+## Hai nguồn cập nhật
+
+Mở **Cài đặt → Giới thiệu → Cập nhật ứng dụng**. Có hai bảng và hai nút kiểm tra riêng: bản phát hành `HBAI-Ltd/Toonflow-app` của tác giả và nhánh trong `mktminhqpbga-glitch/ToonFlow-App`. Bảng tùy chỉnh mặc định theo nhánh đang chạy; có thể đổi nhánh trước khi kiểm tra. Trạng thái từng nguồn được lưu riêng, so sánh bằng commit, không chỉ số phiên bản.
+
+Tự tải và khởi động lại dành cho bản server chạy từ Git trên macOS/Linux có Git và Bun. Sau khi kéo mã và biên dịch lần đầu, khởi động bằng lệnh có sẵn:
+
+```sh
+appVersion=2.0.12 bun run build:server
+appVersion=2.0.12 bun run start:server
+```
+
+Lệnh khởi động mở trình quản lý server tích hợp; các lần khởi động sau sử dụng phiên bản đã được kích hoạt gần nhất. Server chạy trực tiếp từ `build/server/index.js` vẫn dùng được ứng dụng nhưng cần chuyển sang lệnh quản lý trên để tự cập nhật. Bản desktop đóng gói tiếp tục dùng trình cập nhật gói cài đặt của tác giả; cập nhật repo tùy chỉnh cần bản server từ Git.
+
+Khi bấm **Cập nhật và chạy lại**, ứng dụng tải đúng commit đã kiểm tra vào thư mục riêng, ghép thay đổi, cài dependencies và biên dịch cả ứng dụng/plugin trước khi dừng server. Xung đột Git hoặc lỗi biên dịch dừng trước bước áp dụng. Mã nguồn đang chạy phải được commit trước để giữ đầy đủ thay đổi. Trình cập nhật chờ các yêu cầu và tác vụ media đang chạy hoàn tất, khóa thao tác mới, dừng dịch vụ Huobao đã đăng ký, kiểm tra dung lượng rồi sao lưu thư mục dữ liệu. Dữ liệu và cấu hình dùng cùng đường dẫn tuyệt đối, không chép cấu hình mặc định lên cấu hình cá nhân.
+
+Nếu khởi động bản mới thất bại, trình quản lý chuyển lại bản trước và bản sao dữ liệu. Dữ liệu phát sinh từ lần khởi động lỗi được chuyển sang thư mục riêng trong bản sao thay vì xóa. Nếu không khôi phục được, trạng thái báo rõ và giữ bản sao để xử lý. Các dự án nằm ngoài thư mục dữ liệu không bị chuyển hoặc dọn bởi trình cập nhật.
+
+Thư mục quản lý là `.toonflowUpdates/<mã-thư-mục-dữ-liệu>` nằm cạnh thư mục dữ liệu. Mỗi giao dịch có nhật ký riêng; `server.log` chứa nhật ký của server được quản lý. Nút dọn dẹp chỉ liệt kê các bản chương trình và bản sao dữ liệu do trình cập nhật tạo. Mỗi mục có đường dẫn, dung lượng và yêu cầu nhập xác nhận riêng. Không tự xóa dữ liệu; bản đang chạy, bản trước và bản sao cần để khôi phục được bảo vệ.
+
 ## Kho và mô hình AI dùng chung
 
 Chọn dự án ngay trên đầu mỗi trang plugin. Cấu hình nhà cung cấp tại **AI văn bản** và **AI ảnh và video**; hai xưởng sử dụng trực tiếp SDK AI, hàng đợi bền vững và tệp workspace của Toonflow.

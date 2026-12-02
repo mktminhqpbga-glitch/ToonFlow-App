@@ -88,6 +88,17 @@ export async function createApp({
   }
   app.use(cors());
   app.use(languageRequest);
+  if (process.env.TOONFLOW_UPDATE_MANAGED === "1" && process.env.TOONFLOW_UPDATE_ROOT) {
+    const { jsonFile } = await import("@/utils/appUpdates/shared");
+    app.use("/api", async (req, res, next) => {
+      if (["/appUpdates/health", "/appUpdates/status"].includes(req.path)) return next();
+      const job = await jsonFile<{ running?: boolean; switching?: boolean } | null>(resolve(process.env.TOONFLOW_UPDATE_ROOT!, "job.json"), null);
+      if (job?.running && job.switching) return res.status(503).json({ code: 503, data: null, message: "Đang chuyển phiên bản và bảo vệ dữ liệu. Vui lòng chờ server khởi động lại." });
+      app.locals.updateActiveRequests = (app.locals.updateActiveRequests || 0) + 1;
+      res.once("close", () => { app.locals.updateActiveRequests--; });
+      next();
+    });
+  }
   const { initializeMultiTenantRuntime, multiTenantAccess } = await import("@/utils/multiTenant/runtime");
   initializeMultiTenantRuntime(app);
   app.use(multiTenantAccess);

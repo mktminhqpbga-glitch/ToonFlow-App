@@ -11,7 +11,8 @@
       </div>
     </div>
 
-    <el-card v-if="!publicWeb && (isMobile || !isRemoteConnection)" class="infoCard updateCard" shadow="never">
+    <repositoryUpdates v-if="!publicWeb && !isMobile && !isRemoteConnection" />
+    <el-card v-if="!publicWeb && (isMobile || actualPlatform.isDesktop && !isRemoteConnection)" class="infoCard updateCard" shadow="never">
       <div class="cardHeader">
         <div class="updateCopy">
           <div class="cardLabel">
@@ -240,6 +241,7 @@ import {
 import logoUrl from "@toonflow/assets/logo.svg";
 import type { Sponsor } from "@toonflow/server/channel";
 import http from "@/lib/http";
+import repositoryUpdates from "./repositoryUpdates.vue";
 import { saveSettings } from "@/stores/settings";
 import {
   desktopAutoUpdate,

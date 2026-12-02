@@ -1,4 +1,5 @@
 import * as assets from "@/utils/assets";
+import * as appUpdates from "@/utils/appUpdates";
 import * as browser from "@/utils/browser";
 import * as singleAgent from "@/utils/singleAgent";
 import * as desktop from "@/utils/desktop";
@@ -45,6 +46,7 @@ import * as multiTenant from "@/utils/multiTenant";
 import * as pluginServer from "@/utils/pluginServer";
 
 export default {
+  appUpdates,
   assets,
   browser,
   singleAgent,

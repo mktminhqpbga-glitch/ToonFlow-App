@@ -135,6 +135,8 @@ export async function stopNodePage(name: string) {
   pageModules.delete(name);
 }
 
+export async function stopNodePages() { for (const name of pageModules.keys()) await stopNodePage(name); }
+
 export function configFields(rules: ConfigRule[], conditional = false): { rule: ConfigRule; conditional: boolean }[] {
   return rules.flatMap(rule => {
     const children = Array.isArray(rule.children) ? rule.children.filter(item => item && typeof item === "object" && !Array.isArray(item)) as ConfigRule[] : [];
