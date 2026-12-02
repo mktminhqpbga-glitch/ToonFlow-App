@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./formRules": "./src/formRules.ts",
     ".": "./src/index.ts",
     "./vue": "./src/vue.ts",
     "./vite": "./src/vite.ts",

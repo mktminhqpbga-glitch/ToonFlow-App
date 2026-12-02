@@ -30,6 +30,7 @@ const tiptapGlobals = {
 };
 
 export interface NodeConfig {
+  page?: boolean;
   localModels?: LocalModelDefinition[];
   name: string;
   displayName: string;
@@ -42,6 +43,7 @@ export interface NodeConfig {
 export function createNodeConfig(config: NodeConfig, configUrl: string, options: { outDir?: string; syncToData?: boolean } = {}) {
   const { name: nodeName } = config;
   const metadata = {
+    page: config.page === true,
     localModels: localModelDefinitionsSchema.optional().parse(config.localModels),
     displayName: config.displayName.trim(),
     author: config.author.trim(),

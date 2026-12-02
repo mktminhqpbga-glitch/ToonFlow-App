@@ -76,7 +76,7 @@
 <script setup lang="ts">
 import { translate } from "@toonflow/i18n/vue";
 import { computed, defineAsyncComponent, nextTick, onMounted, onScopeDispose, provide, ref, shallowRef, watch, type ComponentPublicInstance } from "vue";
-import { onBeforeRouteLeave } from "vue-router";
+import { onBeforeRouteLeave, useRoute } from "vue-router";
 import axios from "axios";
 import { IconVector, IconFileText } from "@tabler/icons-vue";
 import { ElMessage, ElMessageBox } from "element-plus";
@@ -113,6 +113,7 @@ onScopeDispose(() => {
   for (const eventName of sideButtonEvents) window.removeEventListener(eventName, preventSideButtonNavigation, true);
 });
 const workspaceStore = useWorkspaceStore();
+const route = useRoute();
 useProviderBalances();
 const panelOptions = [
   { label: "画布", value: "canvas", icon: IconVector },
@@ -128,6 +129,11 @@ provide("openSettingsPanel", (id: string) => settingsDialog.value?.openPanel(id)
 provide("openModelInstaller", (id: string) => modelInstaller.value?.open(id));
 provide("modelLoginGuide", computed(() => !multiTenantEnabled.value && !toonflowAccountToken.value ? modelLoginGuide : undefined));
 const canvasPanelRef = ref<InstanceType<typeof canvasPanel>>();
+watch(() => [route.query.canvas, canvasPanelRef.value?.canvasListReady] as const, async ([file, ready]) => {
+  if (!ready || typeof file !== "string" || !file.endsWith(".json")) return;
+  try { await canvasPanelRef.value?.activateCanvas(file); }
+  catch (cause) { ElMessage.error(cause instanceof Error ? cause.message : "Không mở được Canvas từ xưởng."); }
+}, { flush: "post" });
 watch(() => canvasPanelRef.value?.canvasListReady, ready => {
   workspaceStore.projectLoading = !ready;
 }, { immediate: true });

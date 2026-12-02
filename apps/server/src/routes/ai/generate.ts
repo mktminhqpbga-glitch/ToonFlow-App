@@ -41,7 +41,7 @@ const contextSchema: z.ZodType<Context> = z.object({
   systemPrompt: z.string().max(100000).optional(),
   messages: z.array(messageSchema).min(1).max(2000),
   tools: z.array(z.object({
-    name: z.string().regex(/^[a-z][a-zA-Z0-9]{0,63}$/),
+    name: z.string().regex(/^[a-z][a-zA-Z0-9_]{0,63}$/),
     description: z.string().min(1).max(10000),
     parameters: z.record(z.string(), z.json()).refine(value => value.type === "object" && JSON.stringify(value).length <= 100000, "工具参数必须是 JSON 对象结构，且不超过 100 KB"),
     constrainedSampling: z.union([

@@ -8,7 +8,7 @@ import type { PluginInstallType } from "@/types/desktop";
 import conf from "@/utils/conf";
 import { notifyModelCatalogChange } from "@/utils/localModel/events";
 import { parseTool, toolsDirectory } from "@/utils/plugins/tools";
-import { parseNodeModels, parseNodeServerTool } from "@/utils/plugins/nodes";
+import { parseNodeModels, parseNodeServerTool, stopNodePage } from "@/utils/plugins/nodes";
 import { extDirectory, extFileName, extNameFromFile, extPaths, parseExt, resolveExtPath, validateExtSource } from "@/utils/plugins/ext";
 import { addMediaProvider } from "@/utils/media/provider";
 import { isSafeSegment } from "@/utils/skills/files";
@@ -156,6 +156,7 @@ export async function installNode(fileName: string, source: string, force = fals
     if (current && !current.isFile()) invalid("现有节点必须是普通文件", 403);
     if (current && !force) requireNewerVersion(current.size <= maxBytes ? nodeVersion(await readFile(path, "utf8")) : undefined, marketVersion ?? nodeVersion(source), t`节点“${name}”`);
     signal?.throwIfAborted();
+    if (current) await stopNodePage(name);
     await writeWorkspaceFile(path, source, !current);
     recordInstalledAt("node", name);
   } finally { release(); }

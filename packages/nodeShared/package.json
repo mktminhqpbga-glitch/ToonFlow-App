@@ -4,6 +4,10 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./studioContext": "./src/studioContext.ts",
+    "./studioPanel": "./src/components/studioPanel.vue",
+    "./studioPlugin": "./src/components/studioPlugin.vue",
+    "./studioPreview": "./src/components/studioPreview.vue",
     "./cascadeMenuItems": "./src/components/cascadeMenuItems.vue",
     "./mediaCommands": "./src/mediaCommands.ts",
     "./mediaModelJob": "./src/mediaModelJob.ts",

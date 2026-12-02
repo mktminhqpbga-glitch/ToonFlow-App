@@ -28,6 +28,7 @@ export default router.put("/", validateFields({ name: z.string().regex(/^[a-z][a
       if (err.code !== "ENOENT") throw err;
     });
   } else if (!marker) {
+    await u.nodePlugins.stopNodePage(name);
     await writeFile(markerPath, "", { flag: "wx" }).then(u.localModels.notifyModelCatalogChange).catch(async (err: NodeJS.ErrnoException) => {
       if (err.code !== "EEXIST") throw err;
       if (!(await lstat(markerPath)).isFile()) throw Object.assign(new Error("节点状态文件无效"), { status: 409 });

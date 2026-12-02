@@ -49,7 +49,7 @@
     </section>
 
     <section class="settingSection" aria-labelledby="mcpSkillTitle">
-      <h3 id="mcpSkillTitle">Toonflow Skill</h3>
+      <h3 id="mcpSkillTitle">Hướng dẫn AI Toonflow</h3>
       <p class="description">教外部 Agent 组合使用 Toonflow 工具。将 SKILL.md 安装到对应 Coding 工具的技能目录。</p>
       <div class="actions">
         <el-button :icon="IconFileText" :loading="skillAction === 'view'" :disabled="!!skillAction" @click="handleSkill('view')">查看 Skill</el-button>

@@ -11,6 +11,8 @@
 
 <script setup lang="ts">
 import axios from "axios";
+import { localizeFormRules } from "@toonflow/i18n/formRules";
+import { translate } from "@toonflow/i18n/vue";
 import { computed, ref, shallowRef, toRaw, watch } from "vue";
 import formCreate, { type Api, type Options } from "@toonflow/provider-web/formCreate";
 import { ElMessage } from "element-plus";
@@ -29,7 +31,7 @@ const formOptions = computed<Options>(() => ({ form: { labelPosition: "top", siz
 watch(() => [visible.value, plugin], () => {
   if (!visible.value) return;
   formApi.value = undefined;
-  formRules.value = formCreate.copyRules(plugin.configRules ?? []);
+  formRules.value = localizeFormRules(formCreate.copyRules(plugin.configRules ?? []), translate);
   formValues.value = structuredClone(toRaw(plugin.config ?? {}));
   configError.value = "";
 }, { immediate: true });

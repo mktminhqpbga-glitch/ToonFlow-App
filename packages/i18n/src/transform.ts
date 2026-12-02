@@ -1,6 +1,6 @@
 import { parse as parseScript, parseExpression } from "@babel/parser";
 import type { Node, Expression, ObjectExpression, ObjectProperty } from "@babel/types";
-import { baseParse, NodeTypes, type TemplateChildNode } from "@vue/compiler-dom";
+import { baseParse, NodeTypes, parserOptions, type TemplateChildNode } from "@vue/compiler-dom";
 import { parse as parseSfc } from "@vue/compiler-sfc";
 import MagicString from "magic-string";
 import { escapeMessageText } from "./messageText.ts";
@@ -17,7 +17,8 @@ const displayProperties = new Set([
 ]);
 const displayName = /^(?:labels?|titles?|descriptions?|menus?|tabs?|options?|columns?|steps?|sections?|modes?|types?|colors?|levels?|rules?|fields?|buttons?|handles?|features?|shortcuts?|categories|category|groups?|actions?|formats?|sorts?|contacts?|corners?|toolbar)$/i;
 const excludedName = /(?:prompt|instruction|rawCode|sourceCode|systemMessage)/i;
-const hasChinese = (value: string) => /[\u3400-\u9fff]/.test(value);
+const defaultMessage = (value: string) => /[\u3400-\u9fff]/.test(value);
+export interface TransformOptions { isMessage?: (value: string) => boolean; module?: string }
 const quote = (value: string) => JSON.stringify(value).replaceAll("<", "\\u003c").replaceAll(">", "\\u003e").replaceAll("{", "\\u007b").replaceAll("}", "\\u007d");
 const attributeExpression = (value: string) => value.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;");
 
@@ -50,7 +51,8 @@ function isDisplayProperty(node: ObjectProperty, parent: ObjectExpression, ances
     || siblings.some((key) => ["icon", "component", "onClick", "dataKey"].includes(key ?? ""));
 }
 
-function analyze(source: string, id: string) {
+function analyze(source: string, id: string, options: TransformOptions = {}) {
+  const hasChinese = options.isMessage ?? defaultMessage;
   const output = new MagicString(source);
   const messages = new Set<string>();
   const replacements: [number, number][] = [];
@@ -227,7 +229,7 @@ function analyze(source: string, id: string) {
   }
 
   function visitTemplate(code: string, offset: number) {
-    const root = baseParse(code, { comments: true });
+    const root = baseParse(code, { ...parserOptions, comments: true });
     function visitChildren(children: TemplateChildNode[]) {
       for (let index = 0; index < children.length; index++) {
         const node = children[index]!;
@@ -290,25 +292,25 @@ function analyze(source: string, id: string) {
     if (descriptor.template && !descriptor.template.lang) visitTemplate(descriptor.template.content, descriptor.template.loc.start.offset);
     for (const script of [descriptor.script, descriptor.scriptSetup]) if (script && !script.src) visitScript(script.content, script.loc.start.offset);
     if (replacements.length) {
-      const importCode = `\nimport { translate as ${translateName} } from "@toonflow/i18n/vue";\n`;
+      const importCode = `\nimport { translate as ${translateName} } from ${JSON.stringify(options.module ?? "@toonflow/i18n/vue")};\n`;
       if (descriptor.scriptSetup) output.appendLeft(descriptor.scriptSetup.loc.start.offset, importCode);
       else output.prepend(`<script setup${descriptor.script?.lang ? ` lang="${descriptor.script.lang}"` : ""}>${importCode}</script>\n`);
     }
   } else {
     visitScript(source, 0);
-    if (replacements.length) output.prepend(`import { translate as ${translateName} } from "@toonflow/i18n/vue";\n`);
+    if (replacements.length) output.prepend(`import { translate as ${translateName} } from ${JSON.stringify(options.module ?? "@toonflow/i18n/vue")};\n`);
   }
   return { output, messages, changed: replacements.length > 0 };
 }
 
-export function collectMessages(source: string, id: string): string[] {
+export function collectMessages(source: string, id: string, options: TransformOptions = {}): string[] {
   if (!/\.(?:vue|[cm]?[jt]sx?)$/.test(id) || /(?:providerPrompt|[?]|\.d\.ts$)/i.test(id)) return [];
-  return [...analyze(source, id).messages];
+  return [...analyze(source, id, options).messages];
 }
 
-export function transformSource(source: string, id: string) {
+export function transformSource(source: string, id: string, options: TransformOptions = {}) {
   if (!/\.(?:vue|[cm]?[jt]sx?)$/.test(id) || /(?:providerPrompt|[?]|\.d\.ts$)/i.test(id)) return;
-  const result = analyze(source, id);
+  const result = analyze(source, id, options);
   if (!result.changed) return;
   return { code: result.output.toString(), map: result.output.generateMap({ source: id, includeContent: true, hires: true }) };
 }

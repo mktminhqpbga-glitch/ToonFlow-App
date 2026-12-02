@@ -29,7 +29,7 @@ export function resolveRequestLocale(header?: string): Locale {
 }
 
 export const languageRequest: RequestHandler = (request, response, next) => {
-  const locale = resolveRequestLocale(request.get("accept-language"));
+  const locale: Locale = "vi";
   response.setHeader("Content-Language", locale);
   response.vary("Accept-Language");
   runWithLocale(locale, next);

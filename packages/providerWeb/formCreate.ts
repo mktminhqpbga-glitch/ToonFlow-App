@@ -1,5 +1,7 @@
 import formCreate from "@form-create/element-ui";
 import type { Rule } from "@form-create/element-ui";
+import { localizeFormRules } from "@toonflow/i18n/formRules";
+import { translate } from "@toonflow/i18n/vue";
 import {
   ElForm, ElFormItem, ElRow, ElCol, ElInput, ElInputNumber, ElSwitch,
   ElSelect, ElOption, ElCheckbox, ElCheckboxGroup, ElRadio, ElRadioGroup,
@@ -38,7 +40,7 @@ export function copyProviderRules(provider?: { id: string; rules?: readonly Reco
     }
     rule.effect = { ...rule.effect, required: rule.effect?.required ?? rule.required ?? true };
   }
-  return rules;
+  return localizeFormRules(rules, translate);
 }
 
 export type { Api, Options, Rule } from "@form-create/element-ui";

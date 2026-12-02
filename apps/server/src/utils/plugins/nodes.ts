@@ -11,6 +11,7 @@ export const nodeNameSchema = z.string().max(96).regex(/^[a-z][a-zA-Z0-9]*$/);
 export const nodesDirectory = resolve(dirname(conf.path), "nodes");
 export const configRulesSchema = z.array(z.record(z.string(), z.json())).max(100);
 type ConfigRule = z.infer<typeof configRulesSchema>[number];
+const pageModules = new Map<string, Record<string, unknown>>();
 
 function parseNodeMetadata(source: string): Record<string, unknown> {
   try {
@@ -45,6 +46,7 @@ function nodeDetails(name: string, metadata: Record<string, unknown>, installedA
   if (!rules.success) throw Object.assign(new Error("节点配置表单规则无效，请重新构建节点"), { status: 400 });
   return {
     name,
+    page: metadata.page === true,
     installedAt: conf.get("pluginInstalledAt", {})[`node:${name}`] ?? installedAt,
     displayName: typeof metadata.displayName === "string" && metadata.displayName.trim() ? metadata.displayName : name,
     version: typeof metadata.version === "string" ? metadata.version.trim() : "",
@@ -123,7 +125,14 @@ export async function loadNodeServerTool(name: string) {
   if (!(await lstat(path)).isFile()) throw Object.assign(new Error(t`节点服务缓存文件无效`), { status: 403 });
   if (await readFile(path, "utf8") !== tool.source) throw Object.assign(new Error(t`节点服务缓存与已安装修订不一致`), { status: 409 });
   const loaded = await loadToolModule(path, tool.metadata, { kind: "node", name, revision: createHash("sha256").update(bundle.source).digest("hex") });
+  if (bundle.metadata.page === true) pageModules.set(name, loaded.module);
   return { ...loaded, config: validateToolConfig(loaded.plugin, getNodeConfig(nodeDetails(name, bundle.metadata, bundle.file.mtimeMs))) };
+}
+
+export async function stopNodePage(name: string) {
+  const module = pageModules.get(name);
+  if (typeof module?.disposePage === "function") await module.disposePage();
+  pageModules.delete(name);
 }
 
 export function configFields(rules: ConfigRule[], conditional = false): { rule: ConfigRule; conditional: boolean }[] {

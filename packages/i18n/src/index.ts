@@ -39,7 +39,7 @@ export const supportedLocales: { code: Locale; name: string }[] = [
   { code: "pt", name: "Português (Brasil)" },
 ];
 const catalogs: Catalogs = { "zh-TW": zhTw, en, ja, ru, vi, th, ko, hi, id, ms, fil, bn, ur, ta, te, mr, pa, ar, fa, tr, pt };
-let activeLocale: Locale = "zh-CN";
+let activeLocale: Locale = "vi";
 const listeners = new Set<(locale: Locale) => void>();
 const formatters = new Map<string, IntlMessageFormat>();
 
@@ -129,7 +129,11 @@ export function markMessages<T>(value: T): T { return value; }
 
 // 插件使用自带字典翻译，语言由宿主提供：Web 读取响应式语言，Server 读取请求语言。
 export function createTranslator(dictionaries: Catalogs, getLanguage: () => Locale = getLocale) {
-  const translateText = (message: string | MessageDescriptor, values?: Record<string, unknown>) =>
-    translate(message, values, getLanguage(), dictionaries);
+  const translateText = (message: string | MessageDescriptor, values?: Record<string, unknown>) => {
+    const language = getLanguage();
+    const id = typeof message === "string" ? message : message.id;
+    const own = dictionaries[language];
+    return own && Object.hasOwn(own, id) ? translate(message, values, language, dictionaries) : translate(message, values, language);
+  };
   return { msg, translate: translateText, t: (strings: TemplateStringsArray, ...values: unknown[]) => translateText(msg(strings, ...values)) };
 }

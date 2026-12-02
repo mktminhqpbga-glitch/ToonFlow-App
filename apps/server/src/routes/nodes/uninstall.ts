@@ -17,6 +17,7 @@ export default router.delete("/", validateFields({ name: z.string().regex(/^[a-z
     throw err;
   });
   if (!file?.isFile()) return res.status(404).json(error("节点不存在", null, 404));
+  await u.nodePlugins.stopNodePage(req.body.name);
   const marker = await lstat(markerPath).catch((err: NodeJS.ErrnoException) => {
     if (err.code === "ENOENT") return null;
     throw err;
