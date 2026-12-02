@@ -3,22 +3,24 @@
     <h3>Cập nhật bản tích hợp MacFlow</h3>
     <p>Kiểm tra bản phát hành MacFlow kèm Huobao và các chỉnh sửa tích hợp.</p>
     <p v-if="state">Bản đang chạy {{ state.currentVersion || state.current.slice(0, 8) }}<span v-if="state.latestVersion"> · Bản mới nhất {{ state.latestVersion }}</span></p>
-    <p v-if="state?.releaseNotes">{{ state.releaseNotes }}</p>
+    <p v-if="state?.sourceBranch">Nhánh theo dõi {{ state.sourceBranch }}</p>
+    <p v-if="state?.latest && state.latest !== state.current">Bản sửa {{ state.latest.slice(0, 12) }} · {{ state.commitsBehind || 0 }} commit mới</p>
+    <p v-if="state?.releaseNotes && state.latestVersion !== state.currentVersion">{{ state.releaseNotes }}</p>
     <div class="updateActions">
       <button type="button" :disabled="busy || !state" @click="update('check')">Kiểm tra bản tích hợp</button>
       <button v-if="state?.latest && state.latest !== state.current" type="button" :disabled="busy" @click="update('install')">Tải và áp dụng bản tích hợp</button>
     </div>
-    <p role="status">{{ issue || state?.message || phaseMessage }}</p>
+    <p role="status">{{ issue || state?.disabledReason || state?.message || phaseMessage }}</p>
   </section>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-type State = { current: string; latest?: string; currentVersion?: string; latestVersion?: string; releaseNotes?: string; phase: string; message?: string }
+type State = { current: string; latest?: string; currentVersion?: string; latestVersion?: string; releaseNotes?: string; phase: string; message?: string; sourceBranch?: string; commitsBehind?: number; disabledReason?: string }
 const state = ref<State | null>(null)
 const issue = ref('')
 const pending = ref(false)
-const busy = computed(() => pending.value || ['checking', 'building', 'waiting', 'restarting'].includes(state.value?.phase ?? ''))
+const busy = computed(() => !!state.value?.disabledReason || pending.value || ['checking', 'building', 'waiting', 'restarting'].includes(state.value?.phase ?? ''))
 const phaseMessage = computed(() => ({ checking: 'Đang kiểm tra phiên bản…', building: 'Đang tải và dựng bản tích hợp…', waiting: 'Đang chờ công việc hoàn tất…', restarting: 'Đang khởi động lại MacFlow và Huobao…', idle: state.value?.latest === state.value?.current ? 'Đang dùng bản mới nhất.' : '' } as Record<string, string>)[state.value?.phase ?? ''] || '')
 let timer: ReturnType<typeof setInterval> | undefined
 let refreshing = false

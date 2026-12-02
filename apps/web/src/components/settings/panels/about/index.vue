@@ -15,29 +15,41 @@
       <div class="cardHeader">
         <div class="cardLabel">
           <icon-refresh :size="18" aria-hidden="true" />
-          <span>Cập nhật MacFlow và Huobao</span>
+          <span>Cập nhật bản tùy chỉnh</span>
         </div>
         <div v-if="macFlowUpdate" class="updateActions">
-          <el-button size="small" type="primary" :loading="webUpdateBusy" :disabled="webUpdateBusy || macFlowUpdate.phase === 'waiting'"
-            @click="changeMacFlowUpdate({ type: macFlowUpdate.currentVersion ? 'checkInstall' : 'check' })">
-            {{ macFlowUpdate.currentVersion ? "Kiểm tra và cập nhật" : "Kiểm tra cập nhật" }}
-          </el-button>
-          <el-button v-if="!macFlowUpdate.currentVersion && macFlowUpdate.latest && macFlowUpdate.latest !== macFlowUpdate.current"
-            size="small" type="primary" :disabled="webUpdateBusy" @click="changeMacFlowUpdate({ type: 'install' })">Cài bản mới nhất</el-button>
+          <el-button size="small" :loading="macFlowUpdate.phase === 'checking'" :disabled="webUpdateBusy || !!macFlowUpdate.disabledReason"
+            @click="changeMacFlowUpdate({ type: 'check' })">Kiểm tra thay đổi</el-button>
+          <el-button v-if="macFlowUpdate.latest && macFlowUpdate.latest !== macFlowUpdate.current"
+            size="small" type="primary" :loading="macFlowUpdate.phase === 'building'" :disabled="webUpdateBusy || !!macFlowUpdate.disabledReason"
+            @click="changeMacFlowUpdate({ type: 'install' })">Tải và cập nhật</el-button>
         </div>
         <el-button v-else tag="a" size="small" type="primary" plain :href="webUpdateGuide" target="_blank" rel="noopener noreferrer">
           Hướng dẫn cập nhật
         </el-button>
       </div>
       <template v-if="macFlowUpdate">
+        <div class="buildInfo"><span>Nguồn cập nhật</span><a :href="macFlowUpdate.sourceRepository || macflowRepository" target="_blank" rel="noopener noreferrer">mktminhqpbga-glitch/ToonFlow-App</a></div>
+        <div v-if="macFlowUpdate.sourceBranch" class="buildInfo"><span>Nhánh theo dõi</span>
+          <el-select :modelValue="macFlowUpdate.sourceBranch" size="small" filterable allowCreate defaultFirstOption
+            aria-label="Nhánh cập nhật bản tùy chỉnh" :disabled="webUpdateBusy || macFlowUpdate.sourceLocked || !!macFlowUpdate.disabledReason"
+            @change="(branch) => changeMacFlowUpdate({ type: 'branch', branch })">
+            <el-option v-for="branch in updateBranches" :key="branch" :label="branch" :value="branch" />
+          </el-select>
+        </div>
         <div class="buildInfo"><span>Phiên bản hiện tại</span><strong>v{{ macFlowUpdate.currentVersion || currentVersion }}</strong></div>
-        <p class="webUpdateHint">Bản phát hành MacFlow bao gồm các bản vá Huobao tích hợp.</p>
+        <p class="webUpdateHint">Các bản sửa được nhận diện bằng mã commit, kể cả khi số phiên bản giữ nguyên.</p>
         <div v-if="macFlowUpdate.latestVersion" class="buildInfo"><span>Phiên bản mới nhất</span><strong>v{{ macFlowUpdate.latestVersion }}</strong></div>
-        <p v-if="macFlowUpdate.releaseNotes && macFlowUpdate.latest !== macFlowUpdate.current" class="webUpdateHint">{{ macFlowUpdate.releaseNotes }}</p>
-        <p v-if="!macFlowUpdate.currentVersion" class="webUpdateHint">Khởi động lại launcher từ mã nguồn mới một lần để bật cập nhật một nút và kênh phát hành ổn định.</p>
+        <p v-if="macFlowUpdate.releaseNotes && macFlowUpdate.latest !== macFlowUpdate.current && macFlowUpdate.latestVersion !== macFlowUpdate.currentVersion" class="webUpdateHint">{{ macFlowUpdate.releaseNotes }}</p>
+        <template v-if="macFlowUpdate.latest && macFlowUpdate.latest !== macFlowUpdate.current">
+          <div class="buildInfo"><span>Mã bản sửa mới</span><code>{{ macFlowUpdate.latest.slice(0, 12) }}</code></div>
+          <p v-if="macFlowUpdate.commitsBehind" class="webUpdateHint">Có {{ macFlowUpdate.commitsBehind }} commit mới.</p>
+          <ul v-if="macFlowUpdate.changes?.length" class="customUpdateChanges"><li v-for="change in macFlowUpdate.changes" :key="change">{{ change }}</li></ul>
+        </template>
+        <el-alert v-if="macFlowUpdate.disabledReason" :title="macFlowUpdate.disabledReason" type="warning" :closable="false" />
         <div class="autoUpdateSetting">
           <span>Tự động cài bản mới</span>
-          <el-switch size="small" :modelValue="macFlowUpdate.automatic" :disabled="macFlowUpdatePending || macFlowUpdate.phase === 'restarting'"
+          <el-switch size="small" :modelValue="macFlowUpdate.automatic" :disabled="webUpdateBusy || !!macFlowUpdate.disabledReason"
             aria-label="Tự động cài bản mới" @change="(value) => changeMacFlowUpdate({ type: 'automatic', enabled: value === true })" />
         </div>
         <p class="webUpdateHint" role="status">{{ webUpdateMessage }}</p>
@@ -298,7 +310,8 @@ const macflowRepository = "https://github.com/mktminhqpbga-glitch/ToonFlow-App";
 const macflowBranch = "feat/macflow-media-studios";
 const webUpdateGuide = `${macflowRepository}/blob/${macflowBranch}/docs/macFlowDevelopment.md#chạy-macflow-từ-repo`;
 const webRevision = import.meta.env.macflowRevision as string;
-const webUpdateBusy = computed(() => macFlowUpdatePending.value || ["checking", "building", "restarting"].includes(macFlowUpdate.value?.phase ?? ""));
+const updateBranches = computed(() => [...new Set([macFlowUpdate.value?.sourceBranch, "001-huobao-task-context", "main", "feat/macflow-media-studios", "release/macflow"].filter((value): value is string => !!value))]);
+const webUpdateBusy = computed(() => macFlowUpdatePending.value || ["checking", "building", "waiting", "restarting"].includes(macFlowUpdate.value?.phase ?? ""));
 const webUpdateMessage = computed(() => {
   const state = macFlowUpdate.value;
   if (!state) return "";
@@ -306,7 +319,7 @@ const webUpdateMessage = computed(() => {
   return {
     idle: state.latest ? "Bạn đang dùng bản mới nhất." : "MacFlow sẽ kiểm tra bản mới trên GitHub.",
     checking: "Đang kiểm tra bản mới trên GitHub…",
-    available: `Đã có bản mới ${state.latestVersion ? "v" + state.latestVersion : state.latest?.slice(0, 12) ?? ""}.`,
+    available: `Có bản sửa mới ${state.latest?.slice(0, 12) ?? ""}. Bấm Tải và cập nhật để áp dụng.`,
     building: "Đang tải và chuẩn bị bản mới. Bạn có thể tiếp tục làm việc.",
     waiting: "Bản mới đã sẵn sàng. MacFlow đang chờ tác vụ hiện tại hoàn tất.",
     restarting: "Đang khởi động lại. Trang sẽ tự tải lại khi phiên bản mới sẵn sàng.",
@@ -440,6 +453,7 @@ async function runUpdate(nextAction: "read" | "check" | "download" | "apply") {
 </script>
 
 <style lang="scss" scoped>
+.customUpdateChanges { max-height: 190px; overflow: auto; padding-inline-start: 20px; overflow-wrap: anywhere; font-size: 12px; line-height: 1.7; }
 .webUpdateHint {
   margin: 12px 0 0;
   color: var(--el-text-color-regular);

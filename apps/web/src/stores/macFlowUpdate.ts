@@ -35,8 +35,8 @@ export function registerMacFlowUpdate() {
       if (state.latest && state.latest !== state.current && state.latest !== notified) {
         notified = state.latest;
         ElNotification.info({
-          title: state.latestVersion ? "Có bản MacFlow v" + state.latestVersion : "Có bản MacFlow mới",
-          message: state.automatic ? "MacFlow sẽ tự cài khi công việc đang chạy hoàn tất." : "Mở Cài đặt → Giới thiệu để cài bản mới.",
+          title: state.latestVersion !== state.currentVersion && state.latestVersion ? "Có bản MacFlow v" + state.latestVersion : "Có bản sửa MacFlow mới · " + state.latest.slice(0, 8),
+          message: state.automatic ? "MacFlow sẽ tự cài khi công việc đang chạy hoàn tất." : "Mở Cài đặt → Giới thiệu → Cập nhật bản tùy chỉnh để xem và áp dụng.",
         });
       }
     } catch {
@@ -60,6 +60,14 @@ export async function changeMacFlowUpdate(action: UpdateAction) {
   macFlowUpdateError.value = "";
   try {
     await http({ method: "POST", url: updatePath, data: action });
+    if (macFlowUpdate.value && action.type !== "automatic") {
+      macFlowUpdate.value = {
+        ...macFlowUpdate.value,
+        phase: action.type === "install" ? "building" : "checking",
+        message: action.type === "branch" ? "Đang lưu nhánh cập nhật…" : undefined,
+        ...(action.type === "branch" ? { latest: undefined, latestVersion: undefined, commitsBehind: undefined, changes: undefined } : {}),
+      };
+    }
   } catch (cause) {
     macFlowUpdateError.value = cause instanceof Error ? cause.message : "Không thực hiện được thao tác cập nhật.";
   } finally {
