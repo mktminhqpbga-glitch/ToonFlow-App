@@ -15,7 +15,7 @@
       <div class="cardHeader">
         <div class="cardLabel">
           <icon-refresh :size="18" aria-hidden="true" />
-          <span>Cập nhật MacFlow</span>
+          <span>Cập nhật MacFlow và Huobao</span>
         </div>
         <div v-if="macFlowUpdate" class="updateActions">
           <el-button size="small" type="primary" :loading="webUpdateBusy" :disabled="webUpdateBusy || macFlowUpdate.phase === 'waiting'"
@@ -31,6 +31,7 @@
       </div>
       <template v-if="macFlowUpdate">
         <div class="buildInfo"><span>Phiên bản hiện tại</span><strong>v{{ macFlowUpdate.currentVersion || currentVersion }}</strong></div>
+        <p class="webUpdateHint">Bản phát hành MacFlow bao gồm các bản vá Huobao tích hợp.</p>
         <div v-if="macFlowUpdate.latestVersion" class="buildInfo"><span>Phiên bản mới nhất</span><strong>v{{ macFlowUpdate.latestVersion }}</strong></div>
         <p v-if="macFlowUpdate.releaseNotes && macFlowUpdate.latest !== macFlowUpdate.current" class="webUpdateHint">{{ macFlowUpdate.releaseNotes }}</p>
         <p v-if="!macFlowUpdate.currentVersion" class="webUpdateHint">Khởi động lại launcher từ mã nguồn mới một lần để bật cập nhật một nút và kênh phát hành ổn định.</p>

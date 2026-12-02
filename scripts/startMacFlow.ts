@@ -1,8 +1,8 @@
-import { cp, existsSync, lstat, mkdir, readFile, readdir, writeAtomic, writeFile } from "@toonflow/file";
+import { cp, existsSync, lstat, mkdir, readFile, readdir, writeAtomic, writeFile, unlink } from "@toonflow/file";
 import { randomBytes } from "node:crypto";
 import { delimiter, dirname, resolve } from "node:path";
 import { setTimeout } from "node:timers/promises";
-import { activeHuobaoBundle } from "./huobaoBundle";
+import { activeHuobaoBundle, huobaoBundleState, parseHuobaoBundleState } from "./huobaoBundle";
 import { parseMacFlowRelease, isNewerMacFlowRelease } from "./macFlowRelease";
 import { macFlowBranch, macFlowReleaseBranch, macFlowRepository, updateChannel, type UpdateFromLauncher, type UpdateFromServer, type UpdateSnapshot } from "./macFlowUpdateProtocol";
 
@@ -35,13 +35,16 @@ const correctOrigin = [macFlowRepository, macFlowRepository + ".git",
   "git@github.com:mktminhqpbga-glitch/ToonFlow-App.git"].includes(remote || "");
 const updateUnavailable = !["darwin", "linux"].includes(process.platform) ? "chế độ cập nhật hỗ trợ macOS và Linux"
   : !correctOrigin || !revisionPattern.test(base) ? "cần mở từ thư mục cài Git của MacFlow"
-  : localGit("branch", "--show-current") !== macFlowBranch ? `cần chuyển sang nhánh ${macFlowBranch}`
+  : ![macFlowBranch, "main", macFlowReleaseBranch].includes(localGit("branch", "--show-current") || "") ? `cần chuyển sang nhánh ${macFlowBranch}`
   : localGit("status", "--porcelain", "--untracked-files=no", "--ignore-submodules=dirty") !== "" ? "thư mục Git có thay đổi chưa lưu hoặc không đọc được trạng thái"
   : "";
 
 let run: Bun.Subprocess | undefined;
 let staging: Bun.Subprocess | undefined;
 let huobao: Bun.Subprocess | undefined;
+const huobaoDirectory = resolve(data, "huobaoDrama");
+const huobaoStatePath = resolve(huobaoDirectory, huobaoBundleState);
+const managesHuobao = !process.env.TOONFLOW_HUOBAO_ORIGIN;
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, () => {
     lifetime.abort();
@@ -52,8 +55,14 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 }
 
 async function startHuobao() {
-  const directory = resolve(data, "huobaoDrama");
-  const { path: bundle, version } = await activeHuobaoBundle(directory);
+  if (!managesHuobao) return;
+  const directory = huobaoDirectory;
+  let { path: bundle, version } = await activeHuobaoBundle(directory);
+  if (existsSync(resolve(bundle, "backend/src/index.ts")) && !existsSync(resolve(bundle, "backend/src/utils/updateLifecycle.ts"))) {
+    console.log("[Huobao] Đang bổ sung hỗ trợ cập nhật bản tích hợp…");
+    await stageCommand([process.execPath, "scripts/prepareHuobao.ts"], root, buildTimeout, { TOONFLOW_DATA_DIR: data, MACFLOW_HUOBAO_STAGED_STATE: "" });
+    ({ path: bundle, version } = await activeHuobaoBundle(directory));
+  }
   const entry = resolve(bundle, "backend/src/index.ts");
   const frontend = resolve(bundle, "frontend/.output/public/index.html");
   const executable = resolve(bundle, "backend/node_modules/.bin/tsx");
@@ -85,6 +94,7 @@ async function startHuobao() {
   const environment = {
     ...process.env, PORT: String(internalPort), HUOBAO_HOST: "127.0.0.1",
     ...(version ? { HUOBAO_VERSION: version } : {}),
+    HUOBAO_WATCHTOWER_URL: "",
     HUOBAO_DATA_DIR: resolve(directory, "data"), SQLITE_PATH: resolve(directory, "data/huobao.sqlite3"),
     WORKSPACE_PATH: workspace, FRONTEND_DIST: resolve(bundle, "frontend/.output/public"),
     PUBLIC_BASE_URL: publicOrigin, HUOBAO_PUBLIC_ORIGIN: publicOrigin, TOONFLOW_PUBLIC_URL: publicOrigin,
@@ -99,23 +109,51 @@ async function startHuobao() {
   });
   try {
     const response = await fetch(`${origin}/api/v1/health`, { signal: AbortSignal.timeout(1000) });
-    if (response.ok) return;
-  } catch { /* Start the local service. */ }
+    if (response.ok) throw new Error("Cổng Huobao đang được tiến trình khác sử dụng. Dừng launcher cũ trước khi mở lại.");
+  } catch (cause) {
+    if (cause instanceof Error && cause.message.startsWith("Cổng Huobao")) throw cause;
+  }
   huobao = Bun.spawn(["node", executable, "src/index.ts"], {
     cwd: resolve(bundle, "backend"), env: environment, stdin: "ignore", stdout: "inherit", stderr: "inherit",
   });
+  await waitForHuobao();
   console.log("[Huobao] Đang mở Huobao " + (version || "(bộ cài cũ, chưa xác minh phiên bản)") + " qua MacFlow tại " + publicOrigin + "/huobao/");
 }
 
-await startHuobao();
+async function waitForHuobao() {
+  const child = huobao;
+  for (let attempt = 0; attempt < 90; attempt++) {
+    lifetime.signal.throwIfAborted();
+    if (!child || child.exitCode !== null) throw new Error("Huobao không khởi động được.");
+    try {
+      const response = await fetch(`${process.env.TOONFLOW_HUOBAO_ORIGIN}/api/v1/health`, { signal: AbortSignal.timeout(1000) });
+      if (response.ok) return;
+    } catch { /* Wait for initialization. */ }
+    await setTimeout(1000, undefined, { signal: lifetime.signal });
+  }
+  throw new Error("Huobao chưa sẵn sàng sau khi khởi động.");
+}
+
+async function stopHuobao() {
+  const child = huobao;
+  if (!child || child.exitCode !== null) return;
+  child.kill();
+  await Promise.race([child.exited, setTimeout(5000)]);
+  if (child.exitCode === null) child.kill("SIGKILL");
+  await child.exited;
+  huobao = undefined;
+}
 
 if (updateUnavailable) {
+  try { await startHuobao(); } catch (cause) { await stopHuobao(); throw cause; }
   console.log(`MacFlow chạy bình thường. Chế độ tự cập nhật chưa bật vì ${updateUnavailable}.`);
   run = Bun.spawn([process.execPath, builtServer(root)], {
     cwd: sourceServer, stdin: "inherit", stdout: "inherit", stderr: "inherit",
     env: { ...process.env, TOONFLOW_DATA_DIR: data, MACFLOW_INSTALL_ROOT: root },
   });
-  process.exit(await run.exited);
+  const code = await run.exited;
+  await stopHuobao();
+  process.exit(code);
 }
 if (!built(root)) {
   console.error("Chưa có bản MacFlow đã dựng. Chạy bun run build:server trước.");
@@ -124,10 +162,22 @@ if (!built(root)) {
 
 await mkdir(storage, { recursive: true, mode: 0o700 });
 if (!(await lstat(storage)).isDirectory()) throw new Error("Thư mục cập nhật MacFlow không hợp lệ.");
-type Saved = { base?: string; installed?: string; automatic?: boolean };
+type Saved = { base?: string; installed?: string; automatic?: boolean; huobaoBundle?: string; baseHuobaoBundle?: string };
 const saved: Saved = await readFile(statePath, "utf8").then(text => JSON.parse(text)).catch(() => ({})) ?? {};
 const installed = saved.base === base && typeof saved.installed === "string" && revisionPattern.test(saved.installed)
   && built(release(saved.installed)) ? saved.installed : base;
+const baseHuobaoBundle = saved.base === base && saved.baseHuobaoBundle
+  ? saved.baseHuobaoBundle
+  : installed === base && managesHuobao ? await readFile(huobaoStatePath, "utf8").catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== "ENOENT") throw error;
+    return undefined;
+  }) : undefined;
+if (managesHuobao && installed === saved.installed && typeof saved.huobaoBundle === "string") {
+  parseHuobaoBundleState(saved.huobaoBundle);
+  await writeAtomic(huobaoStatePath, saved.huobaoBundle);
+}
+try { await startHuobao(); } catch (cause) { await stopHuobao(); throw cause; }
+await persist(installed, saved.automatic === true);
 function releaseInfo(revision: string) {
   const raw = localGit("show", revision + ":macFlowRelease.json");
   if (raw) return parseMacFlowRelease(raw);
@@ -152,9 +202,9 @@ function publish(fields: Partial<UpdateSnapshot>) {
   send({ type: "snapshot", snapshot });
 }
 
-async function stageCommand(args: string[], cwd: string, timeout = 120_000) {
+async function stageCommand(args: string[], cwd: string, timeout = 120_000, extraEnv: Record<string, string> = {}) {
   const argsEnv = {
-    ...process.env, GIT_TERMINAL_PROMPT: "0", PATH: `${dirname(process.execPath)}${delimiter}${process.env.PATH ?? ""}`,
+    ...process.env, ...extraEnv, GIT_TERMINAL_PROMPT: "0", PATH: `${dirname(process.execPath)}${delimiter}${process.env.PATH ?? ""}`,
   };
   delete argsEnv.NODE_ENV;
   const child = Bun.spawn(args, { cwd, env: argsEnv, stdin: "ignore", stdout: "inherit", stderr: "inherit",
@@ -169,13 +219,17 @@ async function stageCommand(args: string[], cwd: string, timeout = 120_000) {
 }
 
 async function persist(current: string, automatic: boolean) {
-  await writeAtomic(statePath, JSON.stringify({ base, installed: current, automatic }));
+  const huobaoBundle = managesHuobao ? await readFile(huobaoStatePath, "utf8").catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== "ENOENT") throw error;
+    return undefined;
+  }) : undefined;
+  await writeAtomic(statePath, JSON.stringify({ base, installed: current, automatic, huobaoBundle, baseHuobaoBundle }));
 }
 
 async function check() {
   nextCheck = Date.now() + checkInterval;
-  publish({ phase: "checking", message: undefined });
-  await stageCommand(["git", "fetch", "--no-tags", "--no-recurse-submodules", macFlowRepository, `refs/heads/${macFlowReleaseBranch}:${updateRef}`], root);
+  publish({ phase: "checking", latest: undefined, latestVersion: undefined, releaseNotes: undefined, message: undefined });
+  await stageCommand(["git", "fetch", "--no-tags", "--no-recurse-submodules", macFlowRepository, `+refs/heads/${macFlowReleaseBranch}:${updateRef}`], root);
   const latest = localGit("rev-parse", updateRef) || "";
   if (!revisionPattern.test(latest)) throw new Error("Không đọc được phiên bản trên GitHub.");
   if (latest !== snapshot.current && localGit("merge-base", "--is-ancestor", snapshot.current, latest) === undefined) {
@@ -206,7 +260,7 @@ async function removeRelease(revision: string) {
   if (!info.isDirectory() || localGit("-C", target, "rev-parse", "HEAD") !== revision
     || localGit("worktree", "list", "--porcelain")?.split("\n").includes(`worktree ${target}`) !== true)
     throw new Error("Thư mục chuẩn bị bản mới không hợp lệ.");
-  await stageCommand(["git", "worktree", "remove", "--force", target], root);
+  await stageCommand(["git", "worktree", "remove", "--force", "--force", target], root);
 }
 
 async function build(revision: string) {
@@ -223,8 +277,16 @@ async function build(revision: string) {
     if (!lifetime.signal.aborted) await removeRelease(revision).catch(console.error);
     throw cause;
   }
+  if (managesHuobao) {
+    publish({ message: "Đang dựng Huobao và áp dụng các bản vá tích hợp MacFlow…" });
+    await stageCommand(["git", "submodule", "update", "--init", "services/huobaoDrama/upstream"], target, buildTimeout);
+    await stageCommand([process.execPath, "scripts/prepareHuobao.ts"], target, buildTimeout, {
+      TOONFLOW_DATA_DIR: data, MACFLOW_HUOBAO_STAGED_STATE: resolve(target, "huobaoBundle.json"),
+    });
+    parseHuobaoBundleState(await readFile(resolve(target, "huobaoBundle.json"), "utf8"));
+  }
   prepared = revision;
-  publish({ phase: "waiting" });
+  publish({ phase: "waiting", message: undefined });
 }
 
 function askToDrain() {
@@ -282,7 +344,7 @@ async function launch(revision: string) {
     throw new Error("MacFlow không khởi động được.");
   }
   void child.exited.then(code => {
-    if (run === child && !handoff && !lifetime.signal.aborted) process.exit(code);
+    if (run === child && !handoff && !lifetime.signal.aborted) void stopHuobao().finally(() => process.exit(code));
   });
 }
 
@@ -291,18 +353,47 @@ async function activate(revision: string) {
     publish({ phase: "waiting" });
     return;
   }
+  if (managesHuobao && huobao) {
+    const response = await fetch(`${process.env.TOONFLOW_HUOBAO_ORIGIN}/api/v1/macFlowUpdateStatus`, {
+      method: "POST", headers: { authorization: `Bearer ${process.env.TOONFLOW_HUOBAO_TOKEN}` },
+      signal: AbortSignal.timeout(3000),
+    }).catch(() => undefined);
+    const status = response?.ok ? await response.json() : undefined;
+    if (status?.ready !== true) {
+      publish({ phase: "waiting", message: response?.ok ? "Đang chờ tác vụ Huobao hoàn tất." : "Chưa xác minh được trạng thái Huobao. Bản mới đã dựng và đang chờ kết nối lại." });
+      return;
+    }
+  }
   const previous = snapshot.current;
+  const previousBundle = managesHuobao ? await readFile(huobaoStatePath, "utf8").catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== "ENOENT") throw error;
+    return undefined;
+  }) : undefined;
   handoff = true;
   try {
+    await persist(previous, snapshot.automatic);
     publish({ phase: "restarting" });
     await stopServer();
     lifetime.signal.throwIfAborted();
     try {
+      if (managesHuobao) {
+        const nextBundle = await readFile(resolve(release(revision), "huobaoBundle.json"), "utf8");
+        parseHuobaoBundleState(nextBundle);
+        await stopHuobao();
+        await writeAtomic(huobaoStatePath, nextBundle);
+        await startHuobao();
+      }
       await launch(revision);
       await persist(revision, snapshot.automatic);
     } catch (cause) {
       await stopServer();
       lifetime.signal.throwIfAborted();
+      if (managesHuobao) {
+        await stopHuobao();
+        if (previousBundle) await writeAtomic(huobaoStatePath, previousBundle);
+        else await unlink(huobaoStatePath);
+        await startHuobao();
+      }
       await launch(previous);
       throw new Error("Bản mới chưa khởi động được. MacFlow đã mở lại bản trước.", { cause });
     }
@@ -355,7 +446,13 @@ function schedule(checkNow = false) {
 try {
   await launch(installed);
 } catch (cause) {
-  if (installed === base || lifetime.signal.aborted) throw cause;
+  if (installed === base || lifetime.signal.aborted) { await stopHuobao(); throw cause; }
+  if (managesHuobao && baseHuobaoBundle) {
+    parseHuobaoBundleState(baseHuobaoBundle);
+    await stopHuobao();
+    await writeAtomic(huobaoStatePath, baseHuobaoBundle);
+    await startHuobao();
+  }
   await launch(base);
   await persist(base, snapshot.automatic);
   publish({ current: base, currentVersion: releaseInfo(base).version, phase: "error", message: "Đã mở lại MacFlow từ bản cài ban đầu." });

@@ -70,18 +70,27 @@
         </el-card>
       </slot>
     </div>
-    <div
-      v-if="!readOnly && $slots.bottom && (documentTarget || (bottomVisible && slotsVisible))"
-      ref="bottomSlot"
-      class="floatingSlot bottomSlot nodrag nopan nowheel"
-      :style="{ width: typeof bottomWidth === 'number' ? `${bottomWidth}px` : bottomWidth }"
-      @pointerdown.stop
-      @mousedown.stop
-      @dblclick.stop
-      @keydown.stop
-      @contextmenu.stop>
-      <slot name="bottom" />
-    </div>
+    <teleport :to="bottomDockTarget ?? 'body'" :disabled="!bottomDockTarget">
+      <div
+        v-if="!readOnly && $slots.bottom && (documentTarget || (bottomVisible && (bottomDockTarget || slotsVisible)))"
+        ref="bottomSlot"
+        class="nodrag nopan nowheel"
+        :class="bottomDockTarget ? 'dockedBottomSlot' : 'floatingSlot bottomSlot'"
+        :style="bottomDockTarget ? undefined : { width: typeof bottomWidth === 'number' ? `${bottomWidth}px` : bottomWidth }"
+        :role="bottomDockTarget ? 'region' : undefined"
+        :aria-label="bottomDockTarget ? `Prompt: ${label}` : undefined"
+        @pointerdown.stop
+        @mousedown.stop
+        @dblclick.stop
+        @keydown.stop
+        @contextmenu.stop>
+        <div v-if="bottomDockTarget" class="dockTitle">
+          <component :is="icon ?? IconBox" :size="17" aria-hidden="true" />
+          <strong>{{ label }}</strong>
+        </div>
+        <slot name="bottom" />
+      </div>
+    </teleport>
     <div v-show="!documentTarget" class="titleBar">
       <component :is="icon ?? IconBox" class="titleIcon" :size="16" aria-hidden="true" />
       <input
@@ -219,6 +228,7 @@ const props = withDefaults(
       previewReady?: boolean;
       topWidth?: string | number;
       bottomWidth?: string | number;
+      dockBottom?: boolean;
       downloadUrl?: string;
       downloadName?: string;
       fullscreenVisible?: boolean;
@@ -431,8 +441,15 @@ async function focusNode(event?: MouseEvent) {
   await setViewport(targetViewport, { duration: 300 });
 }
 
-watch([bottomSlot, () => dimensions.value.width], ([slot], _previous, onCleanup) => {
-  if (!slot || props.readOnly || props.loading) return;
+const canvasPromptDock = inject<Readonly<ShallowRef<HTMLElement | undefined>>>("canvasPromptDock");
+const bottomDockTarget = computed(() =>
+  props.dockBottom && !props.readOnly && !documentTarget.value && node.selected && getSelectedNodes.value.length === 1
+    ? canvasPromptDock?.value
+    : undefined
+);
+
+watch([bottomSlot, bottomDockTarget, () => dimensions.value.width], ([slot, dockTarget], _previous, onCleanup) => {
+  if (!slot || dockTarget || props.readOnly || props.loading) return;
   const observer = new ResizeObserver(() => {
     if (node.selected && getSelectedNodes.value.length === 1) void focusNode();
   });
@@ -689,6 +706,44 @@ watch(
 </script>
 
 <style scoped>
+.dockedBottomSlot {
+  max-height: min(49dvh, 430px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  pointer-events: auto;
+  border: 1px solid var(--el-border-color);
+  border-radius: var(--el-border-radius-base);
+  background: var(--el-bg-color-overlay);
+  color: var(--el-text-color-primary);
+  box-shadow: var(--el-box-shadow-light);
+
+  .dockTitle {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 14px;
+    border-inline-start: 3px solid var(--el-color-primary);
+    border-bottom: 1px solid var(--el-border-color-lighter);
+    font-size: 13px;
+
+    strong {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+
+  :deep(.promptCard.el-card) {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+
+  :deep(.promptFooter) {
+    flex-wrap: wrap;
+  }
+}
+
 .nodeSkeleton {
   position: relative;
   width: 220px;

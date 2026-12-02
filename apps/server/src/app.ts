@@ -74,6 +74,7 @@ export async function createApp({
       await initializePlugins(nodeDirectory, nodesRoot, modelPickerNodes, "1", "modelPickerRevision");
       await initializePlugins(nodeDirectory, nodesRoot, ["videoMergeNode.umd.js"], "2", "videoMergeNodeRevision");
       await initializePlugins(nodeDirectory, nodesRoot, canvasPortNodes, "1", "canvasPortNodeRevision");
+      await initializePlugins(nodeDirectory, nodesRoot, ["textNode.umd.js", "imageGenerationNode.umd.js", "videoGenerationNode.umd.js"], "1", "canvasPromptDockRevision");
       await initializePlugins(nodeDirectory, nodesRoot, ["imageGenerationNode.umd.js", "videoGenerationNode.umd.js"], "2", "generationTimerRevision");
       await initializePlugins(nodeDirectory, nodesRoot, ["frameAnalysisNode.umd.js"], "1", "frameAnalysisScriptRevision");
       await initializePlugins(nodeDirectory, nodesRoot, ["textNode.umd.js", "frameAnalysisNode.umd.js", "director3dNode.umd.js"], "3", "textGenerationSafetyRevision");
@@ -123,6 +124,8 @@ export async function createApp({
     await buildRoute();
     app.use(logger("dev"));
   }
+  const { default: macFlowUpdate, trackUpdateWork } = await import("@/utils/macFlowUpdate");
+  app.use(trackUpdateWork);
   // Proxy Huobao trước các bộ đọc JSON/body để chuyển được cả video và tệp tải lên.
   const { default: huobaoProxy } = await import("@/utils/huobao/proxy");
   app.use("/huobao", (req, res, next) => {
@@ -135,8 +138,6 @@ export async function createApp({
   const { initializeMultiTenantRuntime, multiTenantAccess } = await import("@/utils/multiTenant/runtime");
   initializeMultiTenantRuntime(app);
   app.use(multiTenantAccess);
-  const { default: macFlowUpdate, trackUpdateWork } = await import("@/utils/macFlowUpdate");
-  app.use(trackUpdateWork);
   // VideoAFF forwards uploads and media without buffering or rewriting their bodies.
   const [{ videoAffStudioPath }, { default: videoAffStudio }] = await Promise.all([
     import("@/utils/videoAff/config"), import("@/utils/videoAff/studio"),

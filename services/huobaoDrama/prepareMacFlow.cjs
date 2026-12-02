@@ -7,16 +7,19 @@ function replace(path, rules) {
   const file = join(root, path)
   let source = readFileSync(file, 'utf8')
   for (const [before, after] of rules) {
-    if (source.includes(after)) continue
-    if (!(before instanceof RegExp ? before.test(source) : source.includes(before))) throw new Error(`Huobao integration changed in ${path}: ${before}`)
+    const matches = before instanceof RegExp ? before.test(source) : source.includes(before)
+    if (after ? source.includes(after) : !matches) continue
+    if (!matches) throw new Error(`Huobao integration changed in ${path}: ${before}`)
     source = source.replace(before, after)
   }
   writeFileSync(file, source)
 }
 
-for (const file of ['macFlowModels.vue', 'macFlowImagePicker.vue']) {
+for (const file of ['macFlowModels.vue', 'macFlowImagePicker.vue', 'macFlowUpdates.vue']) {
   copyFileSync(join(__dirname, file), join(root, 'frontend/app/components', file))
 }
+copyFileSync(join(__dirname, 'macFlowUpdate.client.ts'), join(root, 'frontend/app/plugins/macFlowUpdate.client.ts'))
+copyFileSync(join(__dirname, 'updateLifecycle.ts'), join(root, 'backend/src/utils/updateLifecycle.ts'))
 copyFileSync(join(__dirname, 'macFlowRoutes.ts'), join(root, 'backend/src/routes/macFlow.ts'))
 copyFileSync(join(__dirname, 'useEpisodeScript.ts'), join(root, 'frontend/app/composables/useEpisodeScript.ts'))
 copyFileSync(join(__dirname, 'agentDiagnostics.ts'), join(root, 'backend/src/utils/agentDiagnostics.ts'))
@@ -288,4 +291,161 @@ async function saveAssetImage(upload) {
     uploadingAssetKeys.value = uploadingAssetKeys.value.filter(k => k !== key)
   }
 }`],
+])
+
+copyFileSync(join(__dirname, 'workflowContext.ts'), join(root, 'backend/src/services/workflowContext.ts'))
+copyFileSync(join(__dirname, 'workflowSettings.vue'), join(root, 'frontend/app/components/workflowSettings.vue'))
+replace('backend/src/index.ts', [
+  ["import macFlow from './routes/macFlow.js'", "import macFlow from './routes/macFlow.js'\nimport workflowSettings from './services/workflowContext.js'"],
+  ["api.route('/macFlow', macFlow)", "api.route('/macFlow', macFlow)\napi.route('/workflow-settings', workflowSettings)"],
+])
+replace('frontend/app/views/drama/episode.vue', [
+  ['        <div class="studio-actions">\n          <LocaleSwitcher />',
+    '        <div class="studio-actions">\n          <workflowSettings :dramaId="dramaId" />\n          <LocaleSwitcher />'],
+  ["import { api, dramaAPI, episodeAPI,", "import workflowSettings from '~/components/workflowSettings.vue'\nimport { api, dramaAPI, episodeAPI,"],
+  ["      drama_id: dramaId,\n      episode_id: epId.value,\n      model: chatModelOverride() || undefined,\n      config_id: chatConfigId() || undefined,",
+    "      drama_id: dramaId,\n      episode_id: epId.value,\n      storyboard_id: sb.id,\n      model: chatModelOverride() || undefined,\n      config_id: chatConfigId() || undefined,"],
+])
+replace('frontend/app/composables/useApi.ts', [
+  ["'color:#ccc', body || '')", "'color:#ccc', path.startsWith('/workflow-settings/') ? '' : body || '')"],
+])
+replace('backend/src/services/final-prompt.ts', [
+  ["import { buildAgentRequestContext } from '../agents/context.js'", "import { buildAgentRequestContext } from '../agents/context.js'\nimport { composeWorkflowPrompt } from './workflowContext.js'"],
+  ["dramaId: number, message: string, opts?: PromptAgentOptions", "dramaId: number, target: { characterId?: number, sceneId?: number, propId?: number, previous: string | null }, message: string, opts?: PromptAgentOptions"],
+  ["  await agent.generate([{ role: 'user', content: message }], { maxSteps: 12, requestContext })", `  const { previous, ...asset } = target
+  requestContext.set('macFlowAssetTarget' as never, asset as never)
+  const original = previous ? message + '\\n\\nPrompt hiện có để soạn lại:\\n' + previous : message
+  const content = await composeWorkflowPrompt('rewrite', { episodeId, dramaId, ...asset }, original)
+  await agent.generate([{ role: 'user', content }], { maxSteps: 12, requestContext })
+  if (requestContext.get('macFlowPromptSaved' as never) !== true) throw new Error('AI chưa lưu được prompt cho đúng tư liệu.')`],
+  ["await runPromptAgent(episodeId, char.dramaId,", "await runPromptAgent(episodeId, char.dramaId, { characterId: char.id, previous: char.finalPrompt },"],
+  ["await runPromptAgent(episodeId, scene.dramaId,", "await runPromptAgent(episodeId, scene.dramaId, { sceneId: scene.id, previous: scene.finalPrompt },"],
+  ["await runPromptAgent(episodeId, prop.dramaId,", "await runPromptAgent(episodeId, prop.dramaId, { propId: prop.id, previous: prop.finalPrompt },"],
+])
+replace('backend/src/services/video-prompts.ts', [
+  ["import { buildAgentRequestContext } from '../agents/context.js'", "import { buildAgentRequestContext } from '../agents/context.js'\nimport { composeWorkflowPrompt } from './workflowContext.js'"],
+  ["        await agent.generate([{\n          role: 'user',\n          content:", "        const original ="],
+  ["        }], { maxSteps: 8, requestContext })", `        requestContext.set('macFlowStoryboardTarget' as never, sb.id as never)
+        requestContext.set('macFlowPromptSaved' as never, false as never)
+        const content = await composeWorkflowPrompt('rewrite', { episodeId, dramaId, storyboardId: sb.id }, original)
+        await agent.generate([{ role: 'user', content }], { maxSteps: 8, requestContext })
+        if (requestContext.get('macFlowPromptSaved' as never) !== true) throw new Error('AI chưa lưu được prompt cho đúng cảnh.')`],
+  ["只传 storyboard_id 和 video_prompt 两个键,不要回传该分镜的其他任何字段,不要重新拆分整集。`,", "只传 storyboard_id 和 video_prompt 两个键,不要回传该分镜的其他任何字段,不要重新拆分整集。`.trim()"],
+])
+replace('backend/src/routes/agent.ts', [
+  ["import { classifyAgentError } from '../utils/agentDiagnostics.js'", "import { classifyAgentError } from '../utils/agentDiagnostics.js'\nimport { composeWorkflowPrompt } from '../services/workflowContext.js'"],
+  ["    const result = await agent.generate(\n      [{ role: 'user', content: message }],", `    const target = agentType === 'prompt_generator' && body.storyboard_id !== undefined ? Number(body.storyboard_id) : undefined
+    if (target !== undefined) requestContext.set('macFlowStoryboardTarget' as never, target as never)
+    const content = agentType === 'prompt_generator' || agentType === 'storyboard_breaker'
+      ? await composeWorkflowPrompt('rewrite', { dramaId: Number(drama_id), episodeId: Number(episode_id),
+        storyboardId: target }, message)
+      : message
+    const result = await agent.generate(
+      [{ role: 'user', content }],`],
+  ["    const elapsed = ((performance.now() - startTime) / 1000).toFixed(1)", `    if (target !== undefined && requestContext.get('macFlowPromptSaved' as never) !== true) {
+      return c.json({ code: 422, message: 'AI chưa lưu được prompt cho đúng cảnh.' }, 422)
+    }
+    const elapsed = ((performance.now() - startTime) / 1000).toFixed(1)`],
+])
+replace('backend/src/services/generation.ts', [
+  ["import { getActiveConfig, getConfigById } from './ai.js'", "import { getActiveConfig, getConfigById } from './ai.js'\nimport { composeWorkflowPrompt } from './workflowContext.js'"],
+  ["  const id = await createTask('image', config, {", "  const prompt = await composeWorkflowPrompt('image', params, params.prompt)\n  const id = await createTask('image', config, {"],
+  ["    propId: params.propId,\n    prompt: params.prompt,",
+    "    propId: params.propId,\n    prompt,"],
+  ["    params.referenceAudioUrls = await prepareReferenceAudio", `    const prompt = await composeWorkflowPrompt('video', params, params.prompt || '', config.provider === 'aliyun' ? 20000 : 100000)
+    params.referenceAudioUrls = await prepareReferenceAudio`],
+  ["      dramaId: params.dramaId,\n      prompt: params.prompt,", "      dramaId: params.dramaId,\n      prompt,"],
+])
+replace('backend/src/routes/tasks.ts', [
+  ["import { getDramaStylePrompt } from '../services/style-preset.js'\n", ""],
+  [`    // 视频生成时把项目视觉风格词注入提示词最前方（与图片侧的自动注入保持一致口径）
+    let videoPrompt = videoBody?.prompt
+    if (type === 'video' && String(videoPrompt || '').trim()) {
+      const dramaId = body.drama_id ?? storyboardDramaId ?? null
+      const stylePrompt = await getDramaStylePrompt(dramaId)
+      if (stylePrompt) videoPrompt = \`${'${stylePrompt}'}，\\n${'${videoPrompt}'}\`
+    }
+
+`, ""],
+  ["        dramaId: body.drama_id,\n        prompt: videoPrompt,", "        dramaId: body.drama_id ?? storyboardDramaId,\n        prompt: videoBody!.prompt,"],
+])
+
+for (const { table, variable, parameter, targetId, label } of [
+  { table: 'characters', variable: 'c', parameter: 'character_id', targetId: 'characterId', label: 'Character' },
+  { table: 'scenes', variable: 's', parameter: 'scene_id', targetId: 'sceneId', label: 'Scene' },
+  { table: 'props', variable: 'p', parameter: 'prop_id', targetId: 'propId', label: 'Prop' },
+]) {
+  const filter = `      .filter(${variable} => !${variable}.deletedAt)`
+  replace('backend/src/agents/tools/image-prompt-tools.ts', [
+    [filter, `      .filter(${variable} => !${variable}.deletedAt && (!context?.requestContext?.get('macFlowAssetTarget' as never) ||
+        (context.requestContext.get('macFlowAssetTarget' as never) as { ${targetId}?: number }).${targetId} === ${variable}.id))`],
+    [`    if (!${variable}) return { error: '${label} not found' }`, `    const target = context?.requestContext?.get('macFlowAssetTarget' as never) as { ${targetId}?: number } | undefined
+    if (!${variable} || ${variable}.deletedAt || ${variable}.dramaId !== dramaId || (target && target.${targetId} !== ${parameter}) || !prompt.trim()) {
+      return { error: 'Dữ kiện hoặc prompt không khớp tư liệu đang xử lý.' }
+    }`],
+    [`      .where(eq(schema.${table}.id, ${parameter}))\n\n    return {`,
+      `      .where(eq(schema.${table}.id, ${parameter}))
+    context?.requestContext?.set('macFlowPromptSaved' as never, true as never)
+
+    return {`],
+  ])
+}
+replace('backend/src/agents/tools/storyboard-tools.ts', [
+  ["  execute: async ({ storyboard_id, ...fields }, context) => {", `  execute: async ({ storyboard_id, ...fields }, context) => {
+    const target = context?.requestContext?.get('macFlowStoryboardTarget' as never)
+    if (target !== undefined && (target !== storyboard_id || !fields.video_prompt?.trim() || Object.keys(fields).length !== 1)) {
+      return { error: 'Chỉ lưu video_prompt của đúng cảnh đang soạn.' }
+    }`],
+  ["    return { message: `Storyboard ${storyboard_id} updated` }", `    if (target !== undefined) context?.requestContext?.set('macFlowPromptSaved' as never, true as never)
+    return { message: \`Storyboard ${'${storyboard_id}'} updated\` }`],
+])
+replace('backend/src/agents/tools/storyboard-tools.ts', [
+  [`    if (!ep) return { error: 'Episode not found' }
+    const script = ep.scriptContent || ep.content
+    if (!script) return { error: 'Episode has no script' }
+
+    const charLinks = await db.select().from(schema.episodeCharacters)
+      .where(eq(schema.episodeCharacters.episodeId, episodeId))
+    const sceneLinks = await db.select().from(schema.episodeScenes)
+      .where(eq(schema.episodeScenes.episodeId, episodeId))
+    const propLinks = await db.select().from(schema.episodeProps)
+      .where(eq(schema.episodeProps.episodeId, episodeId))`, `    if (!ep || ep.dramaId !== dramaId || ep.deletedAt) return { error: 'Episode not found' }
+    const target = context?.requestContext?.get('macFlowStoryboardTarget' as never) as number | undefined
+    const shot = target === undefined ? undefined : await db.select().from(schema.storyboards)
+      .where(eq(schema.storyboards.id, target)).get()
+    if (target !== undefined && (!shot || shot.episodeId !== episodeId || shot.deletedAt)) return { error: 'Không tìm thấy cảnh.' }
+    const script = shot ? shot.description || '' : ep.scriptContent || ep.content || ''
+    if (!script && !shot) return { error: 'Episode has no script' }
+
+    const charLinks = shot ? await db.select().from(schema.storyboardCharacters)
+      .where(eq(schema.storyboardCharacters.storyboardId, shot.id)) : await db.select().from(schema.episodeCharacters)
+      .where(eq(schema.episodeCharacters.episodeId, episodeId))
+    const sceneLinks = shot ? [{ sceneId: shot.sceneId }] : await db.select().from(schema.episodeScenes)
+      .where(eq(schema.episodeScenes.episodeId, episodeId))
+    const propLinks = shot ? await db.select().from(schema.storyboardProps)
+      .where(eq(schema.storyboardProps.storyboardId, shot.id)) : await db.select().from(schema.episodeProps)
+      .where(eq(schema.episodeProps.episodeId, episodeId))`],
+  ['.filter(c => !linkedCharacterIds.size || linkedCharacterIds.has(c.id))',
+    '.filter(c => (!shot && !linkedCharacterIds.size) || linkedCharacterIds.has(c.id))'],
+  ['.filter(s => !linkedSceneIds.size || linkedSceneIds.has(s.id))',
+    '.filter(s => (!shot && !linkedSceneIds.size) || linkedSceneIds.has(s.id))'],
+  ['.filter(p => !linkedPropIds.size || linkedPropIds.has(p.id))',
+    '.filter(p => (!shot && !linkedPropIds.size) || linkedPropIds.has(p.id))'],
+  ['      .filter(sb => !sb.deletedAt)\n      .map(async (sb) => {',
+    '      .filter(sb => !sb.deletedAt && (!shot || shot.id === sb.id))\n      .map(async (sb) => {'],
+])
+
+for (const [file, name] of [['extraction', 'hasPendingExtraction'], ['video-prompts', 'hasPendingVideoPrompts']]) {
+  const path = join(root, `backend/src/services/${file}.ts`)
+  const source = readFileSync(path, 'utf8')
+  if (!source.includes(`export function ${name}()`)) writeFileSync(path, source + `\nexport function ${name}() { return [...tasks.values()].some(task => task.status === 'running') }\n`)
+}
+replace('backend/src/index.ts', [
+  ["import serverUpdate from './routes/serverUpdate.js'", "import updateLifecycle from './utils/updateLifecycle.js'\nimport serverUpdate from './routes/serverUpdate.js'"],
+  ["const app = new Hono()", "const app = new Hono()\napp.route('/', updateLifecycle)"],
+])
+
+replace('frontend/app/pages/settings.vue', [
+  ["import macFlowModels from '~/components/macFlowModels.vue'", "import macFlowModels from '~/components/macFlowModels.vue'\nimport macFlowUpdates from '~/components/macFlowUpdates.vue'"],
+  ['          <macFlowModels @saved="loadCfgs" />', '          <macFlowUpdates />\n          <macFlowModels @saved="loadCfgs" />'],
 ])

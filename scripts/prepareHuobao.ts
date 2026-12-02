@@ -61,9 +61,9 @@ try {
     throw new Error("Bộ cài Huobao chưa đầy đủ.");
   }
   // Chỉ công bố bản mới sau khi mọi bước dựng thành công.
-  await writeAtomic(resolve(directory, huobaoBundleState), JSON.stringify(state));
+  await writeAtomic(process.env.MACFLOW_HUOBAO_STAGED_STATE || resolve(directory, huobaoBundleState), JSON.stringify(state));
 } catch (cause) {
   await rm(bundle, { recursive: true, force: true }).catch(console.error);
   throw cause;
 }
-console.log(`Đã dựng Huobao ${version} (${revision.slice(0, 8)}). Dừng MacFlow cũ rồi chạy bun run start:managed.`);
+console.log(`Đã dựng Huobao ${version} (${revision.slice(0, 8)}). Bộ cài đã sẵn sàng để MacFlow áp dụng.`);

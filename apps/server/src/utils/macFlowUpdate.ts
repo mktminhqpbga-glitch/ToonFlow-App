@@ -44,7 +44,7 @@ export function notifyUpdateLauncherReady() {
 }
 
 export const trackUpdateWork: RequestHandler = (req, res, next) => {
-  if (!managed || !/^\/(api|mcp|a2a)\//i.test(req.path) || /^\/api\/macFlowUpdate(?:\/|$)/i.test(req.path)
+  if (!managed || !/^\/(api|mcp|a2a|huobao)\//i.test(req.path) || /^\/api\/macFlowUpdate(?:\/|$)/i.test(req.path)
     || ["GET", "HEAD", "OPTIONS"].includes(req.method)) return next();
   if (Date.now() < restartingUntil) {
     res.status(503).json(error("MacFlow đang khởi động lại để cập nhật. Hãy thử lại sau một lát.", null, 503));

@@ -115,6 +115,7 @@
         :disabled="!canvasId || !project?.directory" />
       <nodeSearch ref="nodeSearchRef" :disabled="!active || settingsVisible || !canvasId || !project?.directory" />
     </vue-flow>
+    <div ref="canvasPromptDock" class="canvasPromptDock" />
     <productProfiles v-if="sceneProductPicker" :modelValue="true" :directory="sceneProductPicker.directory" :initialProduct="{ description: '', photos: [] }"
       @update:modelValue="finishSceneProduct()" @apply="finishSceneProduct" />
     <el-dialog v-if="currentUser?.role !== 'user'" :modelValue="!!assetSelection" class="referenceAssetDialog" title="Thư viện tài nguyên toàn cục" width="min(1200px, 88vw)" alignCenter appendToBody destroyOnClose @update:modelValue="finishAssetSelection()">
@@ -228,6 +229,8 @@ const props = withDefaults(defineProps<{
 const { project } = storeToRefs(useWorkspaceStore());
 
 const canvasElement = ref<HTMLElement>();
+const canvasPromptDock = ref<HTMLElement>();
+provide("canvasPromptDock", computed(() => props.active && !props.settingsVisible ? canvasPromptDock.value : undefined));
 const flowData = ref<(Node | Edge)[]>([]);
 const canvasId = ref("");
 const nodeMenuRef = ref<InstanceType<typeof nodeMenu>>();
@@ -1640,8 +1643,23 @@ const defaultEdgeOptions = markRaw({
 }
 
 .canvas {
+  position: relative;
   width: 100%;
   height: 100%;
+
+  .canvasPromptDock {
+    position: absolute;
+    inset-inline: 0;
+    bottom: max(52px, env(safe-area-inset-bottom));
+    z-index: 7;
+    width: min(760px, calc(100% - 24px));
+    margin-inline: auto;
+    pointer-events: none;
+  }
+
+  @container canvasWorkspace (max-width: 1040px) {
+    .canvasPromptDock { bottom: max(96px, env(safe-area-inset-bottom)); }
+  }
 
   &.canvasUnselected :deep(.vue-flow__viewport) {
     visibility: hidden;

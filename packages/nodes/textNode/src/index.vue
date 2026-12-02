@@ -6,6 +6,7 @@
     topWidth="max-content"
     :downloadUrl="downloadUrl"
     :downloadName="`${(nodeProps.label || 'Văn bản').replace(/\.md$/i, '')}.md`"
+    dockBottom
     :bottomWidth="660"
     @fullscreen="fullscreen = true; editing = true">
     <div class="textContent" :class="{ empty: !outputs.text.value.trim(), resized }">
