@@ -119,7 +119,11 @@ bun run build:server
 bun run start:server
 ```
 
-Trên macOS và Linux, mở MacFlow bằng `bun run start:managed` từ bản cài Git trên nhánh này để dùng nút cập nhật. Sau đó, vào **Cài đặt → Giới thiệu → Kiểm tra cập nhật → Cài bản mới nhất** trên trình duyệt của máy đang chạy MacFlow. Có thể bật **Tự động cài bản mới** để MacFlow kiểm tra GitHub mỗi 5 phút, chuẩn bị bản mới và khởi động lại sau khi các tác vụ đang chạy hoàn tất. MacFlow dùng lại thư mục dữ liệu hiện tại và tự tải lại trang.
+Trên macOS và Linux, mở MacFlow bằng `bun run start:managed` từ bản cài Git để dùng **Cài đặt → Giới thiệu → Cập nhật bản tùy chỉnh**. Nguồn cập nhật là `mktminhqpbga-glitch/ToonFlow-App`. Chọn **Nhánh theo dõi**, bấm **Kiểm tra thay đổi**, xem mã commit và danh sách tối đa 20 thay đổi gần nhất, rồi bấm **Tải và cập nhật**. Commit mới vẫn được nhận diện khi số phiên bản giữ nguyên, chẳng hạn hai bản cùng là 2.0.6.
+
+Mặc định bộ cập nhật theo nhánh đang cài nếu đó là `main`, `001-huobao-task-context`, `feat/macflow-media-studios` hoặc `release/macflow`. Với nhánh làm việc khác, mặc định là `001-huobao-task-context`. Lựa chọn trong giao diện được lưu riêng ở `data/macFlowUpdate/state.json`. Có thể đặt `MACFLOW_UPDATE_BRANCH` khi khởi động để cố định nhánh. Bản sửa phải nối tiếp lịch sử mã đang chạy và có số phiên bản bằng hoặc cao hơn.
+
+Có thể bật **Tự động cài bản mới** để MacFlow kiểm tra GitHub mỗi 5 phút. Bộ cập nhật dựng bản mới trong Git worktree riêng, chờ tác vụ hoàn tất, dùng lại thư mục dữ liệu rồi khởi động lại. Khi khởi động lỗi, launcher mở lại bộ mã trước. Khi thư mục nguồn có thay đổi chưa commit, giao diện hiển thị lý do chưa thể cập nhật.
 
 Để cài nút cập nhật lần đầu, mở thư mục MacFlow và chạy `git pull --ff-only origin feat/macflow-media-studios`, `bun install --frozen-lockfile` và `bun run build:server`. Dừng tiến trình MacFlow cũ rồi mở lại bằng `bun run start:managed`. Bản Docker, bản tải ZIP và máy chủ nhiều người dùng cập nhật theo cách triển khai của bản đó. Trong **Cài đặt → Giới thiệu**, đối chiếu **Mã bản dựng** với commit GitHub để biết trình duyệt đang mở bản nào.
 

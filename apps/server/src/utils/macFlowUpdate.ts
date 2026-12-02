@@ -1,5 +1,5 @@
 import { Router, type Request, type RequestHandler } from "express";
-import { updateChannel, type UpdateAction, type UpdateFromServer, type UpdateFromLauncher, type UpdateSnapshot } from "../../../../scripts/macFlowUpdateProtocol";
+import { updateChannel, isValidUpdateBranch, type UpdateAction, type UpdateFromServer, type UpdateFromLauncher, type UpdateSnapshot } from "../../../../scripts/macFlowUpdateProtocol";
 import { success, error } from "@/lib/responseFormat";
 import { isEnabled } from "@/utils/multiTenant/mode";
 import { hasActiveMac2ApiTextRequests } from "@/utils/mac2Api/text";
@@ -76,10 +76,16 @@ router.get("/", (req, res) => {
 router.post("/", (req, res) => {
   if (!localRequest(req) || !snapshot || req.headers.origin !== `http://${req.headers.host}`
     || req.headers["sec-fetch-site"] !== "same-origin") return res.status(403).json(error("Chỉ cập nhật từ MacFlow trên máy đang chạy.", null, 403));
+  if (snapshot.disabledReason) return res.status(409).json(error(snapshot.disabledReason, null, 409));
+  if (["checking", "building", "waiting"].includes(snapshot.phase))
+    return res.status(409).json(error("Đang xử lý bản cập nhật. Hãy chờ tác vụ hiện tại hoàn tất.", null, 409));
   if (Date.now() < restartingUntil || snapshot.phase === "restarting")
     return res.status(409).json(error("MacFlow đang khởi động lại. Hãy chờ cập nhật hoàn tất.", null, 409));
   const action = req.body as Partial<UpdateAction> | null;
-  if (action?.type === "automatic" && typeof action.enabled === "boolean") {
+  if (action?.type === "branch" && isValidUpdateBranch(action.branch)) {
+    if (snapshot.sourceLocked) return res.status(409).json(error("Nhánh cập nhật đã được đặt bằng MACFLOW_UPDATE_BRANCH trong cấu hình khởi động.", null, 409));
+    send({ type: "branch", branch: action.branch });
+  } else if (action?.type === "automatic" && typeof action.enabled === "boolean") {
     send({ type: "automatic", enabled: action.enabled });
   } else if (action?.type === "check" || action?.type === "install" || action?.type === "checkInstall") {
     send({ type: action.type });

@@ -4,7 +4,7 @@ import { delimiter, dirname, resolve } from "node:path";
 import { setTimeout } from "node:timers/promises";
 import { activeHuobaoBundle, huobaoBundleState, parseHuobaoBundleState } from "./huobaoBundle";
 import { parseMacFlowRelease, isNewerMacFlowRelease } from "./macFlowRelease";
-import { macFlowBranch, macFlowReleaseBranch, macFlowRepository, updateChannel, type UpdateFromLauncher, type UpdateFromServer, type UpdateSnapshot } from "./macFlowUpdateProtocol";
+import { macFlowBranch, macFlowReleaseBranch, macFlowCustomizationBranch, macFlowRepository, isValidUpdateBranch, updateChannel, type UpdateFromLauncher, type UpdateFromServer, type UpdateSnapshot } from "./macFlowUpdateProtocol";
 
 const root = resolve(import.meta.dirname, "..");
 const sourceServer = resolve(root, "apps/server");
@@ -30,12 +30,15 @@ function localGit(...args: string[]) {
 }
 
 const base = localGit("rev-parse", "HEAD") || "";
+const currentBranch = localGit("branch", "--show-current") || "";
+let sourceBranch = process.env.MACFLOW_UPDATE_BRANCH || (["main", macFlowBranch, macFlowReleaseBranch, macFlowCustomizationBranch].includes(currentBranch) ? currentBranch : macFlowCustomizationBranch);
+if (!isValidUpdateBranch(sourceBranch)) throw new Error("Nhánh cập nhật MacFlow không hợp lệ.");
 const remote = localGit("config", "--get", "remote.origin.url");
 const correctOrigin = [macFlowRepository, macFlowRepository + ".git",
   "git@github.com:mktminhqpbga-glitch/ToonFlow-App.git"].includes(remote || "");
 const updateUnavailable = !["darwin", "linux"].includes(process.platform) ? "chế độ cập nhật hỗ trợ macOS và Linux"
   : !correctOrigin || !revisionPattern.test(base) ? "cần mở từ thư mục cài Git của MacFlow"
-  : ![macFlowBranch, "main", macFlowReleaseBranch].includes(localGit("branch", "--show-current") || "") ? `cần chuyển sang nhánh ${macFlowBranch}`
+  : !currentBranch ? `cần chuyển sang nhánh ${macFlowBranch}`
   : localGit("status", "--porcelain", "--untracked-files=no", "--ignore-submodules=dirty") !== "" ? "thư mục Git có thay đổi chưa lưu hoặc không đọc được trạng thái"
   : "";
 
@@ -150,6 +153,12 @@ if (updateUnavailable) {
   run = Bun.spawn([process.execPath, builtServer(root)], {
     cwd: sourceServer, stdin: "inherit", stdout: "inherit", stderr: "inherit",
     env: { ...process.env, TOONFLOW_DATA_DIR: data, MACFLOW_INSTALL_ROOT: root },
+    ipc(message: UpdateFromServer & { channel?: string }, child) {
+      if (message?.channel === updateChannel && message.type === "ready") child.send({ channel: updateChannel, type: "snapshot", snapshot: {
+        current: base, automatic: false, phase: "idle", disabledReason: updateUnavailable,
+        sourceRepository: macFlowRepository, sourceBranch,
+      } satisfies UpdateSnapshot });
+    },
   });
   const code = await run.exited;
   await stopHuobao();
@@ -162,8 +171,9 @@ if (!built(root)) {
 
 await mkdir(storage, { recursive: true, mode: 0o700 });
 if (!(await lstat(storage)).isDirectory()) throw new Error("Thư mục cập nhật MacFlow không hợp lệ.");
-type Saved = { base?: string; installed?: string; automatic?: boolean; huobaoBundle?: string; baseHuobaoBundle?: string };
+type Saved = { base?: string; installed?: string; automatic?: boolean; huobaoBundle?: string; baseHuobaoBundle?: string; sourceBranch?: string };
 const saved: Saved = await readFile(statePath, "utf8").then(text => JSON.parse(text)).catch(() => ({})) ?? {};
+if (!process.env.MACFLOW_UPDATE_BRANCH && isValidUpdateBranch(saved.sourceBranch)) sourceBranch = saved.sourceBranch;
 const installed = saved.base === base && typeof saved.installed === "string" && revisionPattern.test(saved.installed)
   && built(release(saved.installed)) ? saved.installed : base;
 const baseHuobaoBundle = saved.base === base && saved.baseHuobaoBundle
@@ -183,7 +193,7 @@ function releaseInfo(revision: string) {
   if (raw) return parseMacFlowRelease(raw);
   return { version: "2.0.0", notes: "" };
 }
-let snapshot: UpdateSnapshot = { current: installed, currentVersion: releaseInfo(installed).version, automatic: saved.automatic === true, phase: "idle" };
+let snapshot: UpdateSnapshot = { sourceRepository: macFlowRepository, sourceBranch, sourceLocked: !!process.env.MACFLOW_UPDATE_BRANCH, current: installed, currentVersion: releaseInfo(installed).version, automatic: saved.automatic === true, phase: "idle" };
 let prepared: string | undefined;
 let rejected: string | undefined;
 let manual = false;
@@ -223,34 +233,36 @@ async function persist(current: string, automatic: boolean) {
     if (error.code !== "ENOENT") throw error;
     return undefined;
   }) : undefined;
-  await writeAtomic(statePath, JSON.stringify({ base, installed: current, automatic, huobaoBundle, baseHuobaoBundle }));
+  await writeAtomic(statePath, JSON.stringify({ base, installed: current, automatic, huobaoBundle, baseHuobaoBundle, sourceBranch }));
 }
 
 async function check() {
   nextCheck = Date.now() + checkInterval;
-  publish({ phase: "checking", latest: undefined, latestVersion: undefined, releaseNotes: undefined, message: undefined });
-  await stageCommand(["git", "fetch", "--no-tags", "--no-recurse-submodules", macFlowRepository, `+refs/heads/${macFlowReleaseBranch}:${updateRef}`], root);
+  publish({ phase: "checking", latest: undefined, latestVersion: undefined, releaseNotes: undefined, commitsBehind: undefined, changes: undefined, message: undefined });
+  await stageCommand(["git", "fetch", "--no-tags", "--no-recurse-submodules", macFlowRepository, `+refs/heads/${sourceBranch}:${updateRef}`], root);
   const latest = localGit("rev-parse", updateRef) || "";
   if (!revisionPattern.test(latest)) throw new Error("Không đọc được phiên bản trên GitHub.");
   if (latest !== snapshot.current && localGit("merge-base", "--is-ancestor", snapshot.current, latest) === undefined) {
     if (localGit("merge-base", "--is-ancestor", latest, snapshot.current) === "") {
-      publish({ phase: "idle", latest: undefined, latestVersion: undefined, releaseNotes: undefined });
+      publish({ phase: "idle", latest: undefined, latestVersion: undefined, releaseNotes: undefined, commitsBehind: 0, changes: [], message: "Bản đang chạy đã chứa toàn bộ thay đổi trên nhánh đã chọn." });
       return;
     }
     publish({
       phase: "idle",
-      latest: undefined, latestVersion: undefined, releaseNotes: undefined,
+      latest: undefined, latestVersion: undefined, releaseNotes: undefined, commitsBehind: undefined, changes: undefined,
       message: "Nhánh MacFlow trên máy đã có thay đổi riêng. Cần đối chiếu mã nguồn trước khi cập nhật để giữ nguyên các chức năng hiện có.",
     });
     return;
   }
   const release = parseMacFlowRelease(localGit("show", latest + ":macFlowRelease.json") || "");
-  if (latest !== snapshot.current && !isNewerMacFlowRelease(releaseInfo(snapshot.current).version, release.version)) {
-    publish({ latest: undefined, latestVersion: undefined, releaseNotes: undefined, phase: "idle", message: "Chưa có phiên bản phát hành mới hơn." });
+  if (latest !== snapshot.current && isNewerMacFlowRelease(release.version, releaseInfo(snapshot.current).version)) {
+    publish({ latest: undefined, latestVersion: undefined, releaseNotes: undefined, commitsBehind: undefined, changes: undefined, phase: "idle", message: "Nhánh đã chọn có số phiên bản thấp hơn bản đang chạy. Hãy kiểm tra nguồn cập nhật." });
     return;
   }
   if (prepared !== latest) prepared = undefined;
-  publish({ latest, latestVersion: release.version, releaseNotes: release.notes, phase: latest === snapshot.current ? "idle" : "available" });
+  const count = Number(localGit("rev-list", "--count", `${snapshot.current}..${latest}`));
+  const changes = (localGit("log", "--format=%h %s", "-n", "20", `${snapshot.current}..${latest}`) || "").split("\n").filter(Boolean);
+  publish({ commitsBehind: Number.isSafeInteger(count) ? count : undefined, changes, latest, latestVersion: release.version, releaseNotes: release.notes, phase: latest === snapshot.current ? "idle" : "available" });
 }
 
 async function removeRelease(revision: string) {
@@ -317,15 +329,29 @@ async function launch(revision: string) {
       if (message.type === "ready") ready.resolve(true);
       else if (message.type === "drain" && message.id === drain?.id) drain.resolve(message.ready);
       else if (message.type === "automatic") {
+        if (busy || handoff) return;
         void persist(snapshot.current, message.enabled).then(() => publish({ automatic: message.enabled }), report);
+      } else if (message.type === "branch") {
+        if (busy || handoff || prepared || !isValidUpdateBranch(message.branch) || process.env.MACFLOW_UPDATE_BRANCH) return;
+        busy = true;
+        publish({ phase: "checking", message: "Đang lưu nhánh cập nhật…" });
+        const previousBranch = sourceBranch;
+        sourceBranch = message.branch;
+        void persist(snapshot.current, snapshot.automatic).then(() => {
+          rejected = undefined;
+          nextCheck = 0;
+          publish({ sourceBranch, latest: undefined, latestVersion: undefined, releaseNotes: undefined, commitsBehind: undefined, changes: undefined, phase: "idle", message: undefined });
+        }, cause => { sourceBranch = previousBranch; report(cause); }).finally(() => { busy = false; });
       } else if (message.type === "check") schedule(true);
       else if (message.type === "checkInstall") {
+        if (busy || handoff) return;
         manual = true;
         rejected = undefined;
         nextCheck = 0;
         schedule(true);
       }
       else if (message.type === "install") {
+        if (busy || handoff) return;
         if (!snapshot.latest || snapshot.latest === snapshot.current) return;
         manual = true;
         rejected = undefined;
@@ -402,7 +428,7 @@ async function activate(revision: string) {
   }
   prepared = undefined;
   manual = false;
-  publish({ current: revision, currentVersion: releaseInfo(revision).version, phase: "idle", message: undefined });
+  publish({ current: revision, currentVersion: releaseInfo(revision).version, phase: "idle", commitsBehind: 0, changes: [], message: undefined });
   try {
     for (const name of await readdir(storage)) {
       if (name !== revision && name !== previous && revisionPattern.test(name)) await removeRelease(name);
