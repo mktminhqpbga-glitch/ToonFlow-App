@@ -35,7 +35,8 @@
     "./useNodeGeneration": "./src/useNodeGeneration.ts",
     "./useModelForm": "./src/useModelForm.ts",
     "./useAudioTranscription": "./src/useAudioTranscription.ts",
-    "./groupNodeModels": "./src/groupNodeModels.ts"
+    "./groupNodeModels": "./src/groupNodeModels.ts",
+    "./studioQueue": "./src/studioQueue.ts"
   },
   "scripts": {
     "typecheck": "vue-tsc --noEmit"
@@ -53,7 +54,8 @@
     "@toonflow/providers": "workspace:*",
     "eventsource-parser": "3.1.1",
     "vue-draggable-plus": "^0.6.1",
-    "x-sender": "1.4.6"
+    "x-sender": "1.4.6",
+    "@toonflow/file": "workspace:*"
   },
   "devDependencies": {
     "@toonflow/nodes-scaffold": "workspace:*",

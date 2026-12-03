@@ -23,7 +23,7 @@ for (const [name, label] of plugins) {
     const link = resolve(modules, dependency!);
     try { await realpath(link); } catch (cause) { if ((cause as NodeJS.ErrnoException).code !== "ENOENT") throw cause; await symlink(resolve(root, "packages", target!), link, "dir"); }
   }
-  if (name === "promptLibrary") {
+  if (name === "promptLibrary" || name === "videoStudio") {
     for (const dependency of ["zod", "vue", "element-plus", "@tabler/icons-vue"]) {
       const link = resolve(directory, "node_modules", dependency);
       await mkdir(dirname(link), { recursive: true });
@@ -36,7 +36,7 @@ for (const [name, label] of plugins) {
   }
   const config = createNodeConfig({ name: name!, page: true, requiresWorkspace: name !== "promptLibrary", canvas: name === "imageStudio" || name === "videoStudio", displayName: label!, author: "Toonflow Addons", github: "https://github.com/mktminhqpbga-glitch/ToonFlow-App" }, pathToFileURL(resolve(directory, "build.ts")).href, { outDir: output, syncToData: false });
   config.resolve = { alias: aliases };
-  if (name === "huobaoDrama" || name === "promptLibrary") {
+  if (["huobaoDrama", "promptLibrary", "videoStudio", "imageStudio"].includes(name!)) {
     const revision = createHash("sha256");
     if (name === "huobaoDrama") {
       revision.update(await readFile(resolve(root, "packages/assets/fonts/vietnameseFonts.json")));
@@ -50,9 +50,9 @@ for (const [name, label] of plugins) {
     if (!server.success) throw new AggregateError(server.logs, `Không biên dịch được dịch vụ ${label}.`);
     const metadata = { name, version: JSON.parse(await readFile(resolve(directory, "package.json"), "utf8")).version, displayName: label, description: `Dịch vụ ${label}`, author: "Toonflow Addons", github: "https://github.com/mktminhqpbga-glitch/ToonFlow-App", configRules: [], components: [] };
     const service = `/*! toonflowTool:${JSON.stringify(metadata)} */\n${await server.outputs[0]!.text()}`;
-    config.plugins!.push({ name: "huobaoService", enforce: "post", generateBundle(_options, bundle) {
+    config.plugins!.push({ name: "pluginService", enforce: "post", generateBundle(_options, bundle) {
       const chunk = bundle[`${name}.umd.js`];
-      if (!chunk || chunk.type !== "chunk") throw new Error("Thiếu tệp plugin Huobao.");
+      if (!chunk || chunk.type !== "chunk") throw new Error(`Thiếu tệp plugin ${label}.`);
       const header = chunk.code.match(/^\/\*! toonflowNode:([^\r\n]*) \*\//);
       if (!header) throw new Error("Thiếu siêu dữ liệu plugin.");
       chunk.code = chunk.code.replace(header[0], () => `/*! toonflowNode:${JSON.stringify({ ...JSON.parse(header[1]!), serverTool: service }).replaceAll("/", "\\u002f")} */`);

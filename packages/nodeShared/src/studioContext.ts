@@ -17,4 +17,6 @@ export interface StudioContext {
   action(name: string, action: string, args?: Record<string, unknown>): Promise<unknown>;
   openStudio?(kind: "image" | "video", draft: PromptDraft): Promise<void>;
   createPromptCanvas?(draft: PromptDraft): Promise<void>;
+  openSettings?(panel: string): void;
+  openPromptLibrary?(): Promise<void>;
 }

@@ -1,15 +1,16 @@
 <template>
-  <div ref="element" class="studioPreview">
+  <div ref="element" class="studioPreview" :class="{ compact, large }">
     <p v-if="error" role="alert">{{ error }}</p>
     <img v-else-if="url && media.mimeType.startsWith('image/')" :src="url" :alt="label" loading="lazy" />
-    <video v-else-if="url" :src="url" :aria-label="label" controls preload="metadata" />
-    <a v-if="url" :href="url" :download="media.path.split('/').at(-1)">Tải bản gốc</a>
+    <video v-else-if="url && media.mimeType.startsWith('video/')" :src="url" :aria-label="label" :controls="!compact" preload="metadata" />
+    <span v-else-if="!error" class="filePlaceholder">{{ media.mimeType.startsWith('text/') ? 'TXT' : 'Đang mở…' }}</span>
+    <a v-if="url && !compact" :href="url" :download="media.path.split('/').at(-1)">Tải bản gốc</a>
   </div>
 </template>
 <script setup lang="ts">
 import { onMounted, onScopeDispose, ref, watch } from "vue";
 import type { StudioContext, StudioReference } from "../studioContext";
-const props = defineProps<{ context: StudioContext; media: Pick<StudioReference, "path" | "mimeType">; label: string }>();
+const props = defineProps<{ context: StudioContext; media: Pick<StudioReference, "path" | "mimeType">; label: string; compact?: boolean; large?: boolean }>();
 const url = ref("");
 const error = ref("");
 const element = ref<HTMLElement>();
@@ -34,5 +35,8 @@ watch(() => [props.context.directory, props.media.path, props.media.mimeType, vi
   min-height: 80px;
   img, video { width: 100%; max-height: 300px; object-fit: contain; border-radius: 10px; background: var(--el-fill-color-light); }
   a { display: inline-block; margin-top: 8px; color: var(--el-color-primary); }
+  .filePlaceholder { display: grid; place-content: center; min-height: 80px; background: var(--el-fill-color-light); border-radius: 10px; color: var(--el-text-color-secondary); }
+  &.compact { width: 94px; height: 94px; min-height: 94px; overflow: hidden; border-radius: 10px; img,video { width: 94px; height: 94px; object-fit: cover; } .filePlaceholder { height: 94px; } p { font-size: 11px; overflow-wrap: anywhere; } }
+  &.large { img,video { max-height: 520px; min-height: 230px; } }
 }
 </style>

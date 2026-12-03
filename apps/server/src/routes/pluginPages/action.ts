@@ -7,6 +7,7 @@ import type { AssistantMessage, Context } from "@earendil-works/pi-ai";
 import { validateFields } from "@/lib/middleware";
 import { success } from "@/lib/responseFormat";
 import u from "@/utils";
+import { jsonFile } from "@/utils/appUpdates/shared";
 
 export default Router().post("/", validateFields({ name: u.nodePlugins.nodeNameSchema, action: z.string().regex(/^[a-z][a-zA-Z0-9]{0,63}$/), directory: z.string().max(4096).optional(), args: z.record(z.string(), z.json()).optional() }), async (req, res) => {
   if (!u.workspace.isLocalWorkspaceRequest(req)) throw Object.assign(new Error("Chức năng plugin này chỉ dành cho ứng dụng Toonflow cục bộ."), { status: 403 });
@@ -24,16 +25,31 @@ export default Router().post("/", validateFields({ name: u.nodePlugins.nodeNameS
   const pluginDirectory = resolve(dirname(u.conf.path), "pluginData", name);
   const dataDirectory = resolve(pluginDirectory, createHash("sha256").update(directory).digest("hex").slice(0, 24));
   await mkdir(dataDirectory, { recursive: true });
+  async function withMediaStart<T>(action: () => Promise<T>) {
+    req.app.locals.updateActiveRequests = (req.app.locals.updateActiveRequests || 0) + 1;
+    try {
+      const root = process.env.TOONFLOW_UPDATE_ROOT;
+      if (root) { const job = await jsonFile<{ running?: boolean; switching?: boolean } | null>(resolve(root, "job.json"), null); if (job?.running && job.switching) throw Object.assign(new Error("Đang chuyển phiên bản. Hàng chờ sẽ tiếp tục sau khi khởi động lại."), { status: 503 }); }
+      return await action();
+    } finally { req.app.locals.updateActiveRequests--; }
+  }
   const context = {
     directory, dataDirectory, pluginDirectory,
+    parseMedia(type: "image" | "video", input: unknown) { return (type === "image" ? u.mediaSchemas.imageGenerationSchema : u.mediaSchemas.videoGenerationSchema).parse(input); },
+    cancelStudioMedia(id: string) { return u.mediaTasks.cancel(workspaceDirectory(), [z.uuid().parse(id)], owner); },
+    statusStudioMedia(ids: string[]) { return u.mediaTasks.status(workspaceDirectory(), z.array(z.uuid()).max(100).parse(ids), false, owner); },
+    resumeStudioMedia(id: string) { return withMediaStart(() => u.mediaTasks.status(workspaceDirectory(), [z.uuid().parse(id)], true, owner)); },
     downloadFile(url: string, options?: { accept?: string; signal?: AbortSignal }) { return u.workspaceDownload.downloadPublicFile(url, { signal: options?.signal ? AbortSignal.any([AbortSignal.timeout(25000), options.signal]) : AbortSignal.timeout(25000), maxBytes: 12 * 1024 * 1024, label: "Tài nguyên plugin", httpsOnly: true, accept: options?.accept }); },
     async models() { return [...(await u.ai.listAiModels()).map(item => ({ ...item, type: "text" })), ...await u.mediaGeneration.listMediaModels()]; },
     async startMedia(type: "image" | "video", input: unknown, id: string) {
       z.uuid().parse(id);
       const schema = type === "image" ? u.mediaSchemas.imageGenerationSchema : u.mediaSchemas.videoGenerationSchema;
       const request = schema.parse(input);
-      await u.mediaTasks.start(workspaceDirectory(), id, type, request, { nodeId: `plugin:${name}` }, owner);
-      return { taskId: id };
+      // Background plugin queues participate in the updater's drain barrier too.
+      return withMediaStart(async () => {
+        await u.mediaTasks.start(workspaceDirectory(), id, type, request, { nodeId: `plugin:${name}` }, owner);
+        return { taskId: id };
+      });
     },
     statusMedia(ids: string[]) { return u.mediaTasks.status(workspaceDirectory(), z.array(z.uuid()).max(100).parse(ids), true, owner); },
     async writeReference(content: Uint8Array, mimeType: string) {

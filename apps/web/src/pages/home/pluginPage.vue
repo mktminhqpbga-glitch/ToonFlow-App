@@ -54,6 +54,12 @@ const context = computed<StudioContext | undefined>(() => {
   const files = useWorkspaceFiles(() => directory);
   return {
     directory, files, ai,
+    openSettings(panel) { openSettings?.(panel); },
+    async openPromptLibrary() {
+      const { data } = await axios.get("/api/nodes/get", { headers: { "x-toonflow-workspace": "1" } });
+      if (!data.data?.some((item: { name: string; enabled: boolean }) => item.name === "promptLibrary" && item.enabled)) throw new Error("Hãy cài và bật plugin Thư viện prompt trong Chợ plugin.");
+      await router.push({ path: "/home", query: { section: "plugin:promptLibrary" } });
+    },
     async openStudio(kind, draft) {
       if (!directory) throw new Error("Hãy chọn dự án trước khi dùng prompt trong xưởng.");
       const { data } = await axios.get("/api/nodes/get", { headers: { "x-toonflow-workspace": "1" } });

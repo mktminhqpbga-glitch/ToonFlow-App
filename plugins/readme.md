@@ -52,6 +52,12 @@ Chọn dự án ngay trên đầu mỗi trang plugin. Cấu hình nhà cung cấ
 
 Kết quả có thể tải bản gốc, lưu vào thư viện chung hoặc đưa lên Canvas. Hai xưởng cũng hoạt động như node Canvas: nhận ảnh, video, tệp và văn bản ngữ cảnh qua cổng vào; cổng ra được cập nhật khi tạo xong.
 
+Hai plugin xưởng phiên bản 1.1.0 khôi phục bố cục tạo trực tiếp từ MacFlow cũ (`e572b4d7`): cột nhập ý tưởng/thông số/tham chiếu bên trái, cột xem sản phẩm lớn và lịch sử chọn được bên phải; tự xếp một cột khi vùng hiển thị hẹp. Có thumbnail ảnh/video và tài liệu TXT, lịch sử năm bản nháp, viết lại prompt bằng mô hình văn bản đã chọn, ước tính giá khi bấm nút, lấy lại prompt/thông số từ tác vụ cũ, lọc lịch sử và tải bản gốc. Khôi phục trong đợt này chỉ gồm hai xưởng tạo trực tiếp; ba chế độ video mở rộng của bản cũ không nằm trong bản bổ sung này.
+
+Hàng chờ tạo trực tiếp chạy trong dịch vụ của từng plugin, tối đa 1–10 yêu cầu cùng lúc theo cài đặt. Biên nhận nằm trong `pluginData/<tên-plugin>/<mã-workspace>/mediaQueue.json`, dùng tác vụ media bền vững của Toonflow. Đóng bảng xưởng vẫn tiếp tục các tác vụ đã được server nhận; mở lại sẽ đọc cùng mã để lấy trạng thái/kết quả. Tác vụ chưa xác nhận có nút Kiểm tra lại; Chạy lại một tác vụ thất bại tạo mã mới. Tắt/gỡ plugin dừng bộ điều phối, giữ biên nhận; các yêu cầu đã gửi vẫn thuộc cơ chế tác vụ media của host. Khi ứng dụng chuyển phiên bản, bộ điều phối tham gia khóa chờ tác vụ để không phát sinh yêu cầu mới trong lúc sao lưu.
+
+Cần cập nhật mã nguồn Toonflow cùng đợt trước khi cài hai tệp plugin 1.1.0, vì host bổ sung các khả năng hàng chờ dùng chung. Bản ứng dụng vẫn là 2.0.12. Không cần cài thêm ứng dụng hoặc dịch vụ trung gian cho hai xưởng tạo trực tiếp.
+
 Lịch sử và bản nháp được lưu tại `studioHistory/imageStudio.json` hoặc `studioHistory/videoStudio.json` trong dự án. Mỗi yêu cầu được lưu ID trước khi gửi. Mất kết nối sẽ giữ ID để khôi phục; tạo lại một tác vụ đã thất bại là thao tác riêng. Việc lưu dùng kiểm tra phiên bản tệp để tránh ghi đè lịch sử từ cửa sổ khác.
 
 Tệp `.txt` và nội dung phong cách được chèn đầy đủ trước prompt cho các giao thức chưa nhận tệp văn bản riêng. Giới hạn mỗi tài liệu là 100 KB; tài liệu vượt giới hạn được báo lỗi thay vì cắt bớt. Mỗi tác vụ có danh sách tham chiếu được đánh số. Prompt, mô hình, tỷ lệ, kích thước, thời lượng và tham chiếu được chụp lại theo từng tác vụ.

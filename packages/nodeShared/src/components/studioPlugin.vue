@@ -31,7 +31,12 @@ onMounted(async () => {
     await node.nodeEvent.emit("save");
   },
   async onResult(results) { await this.sendCanvas(results); },
-  async action() { throw new Error("Hãy mở chức năng này từ menu chính."); },
+  async action(name, action, args = {}) {
+    const response = await fetch("/api/pluginPages/action", { method: "POST", headers: { "Content-Type": "application/json", "X-Toonflow-Workspace": "1" }, body: JSON.stringify({ name, action, args, directory }) });
+    const result = await response.json() as { code: number; message?: string; data: unknown };
+    if (!response.ok || result.code !== 200) throw new Error(result.message || "Chưa thực hiện được thao tác của xưởng.");
+    return result.data;
+  },
   };
 });
 </script>
