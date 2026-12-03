@@ -33,9 +33,25 @@ export default Router().post("/", validateFields({ name: u.nodePlugins.nodeNameS
       return await action();
     } finally { req.app.locals.updateActiveRequests--; }
   }
+  function parseMedia(type: "image" | "video", input: unknown) {
+    const { directory: requestedDirectory, ...payload } = z.object({ directory: z.string().optional() }).passthrough().parse(input);
+    if (requestedDirectory && resolve(requestedDirectory) !== workspaceDirectory()) throw Object.assign(new Error("Dự án của tác vụ không khớp với dự án đang mở."), { status: 403 });
+    const result = (type === "image" ? u.mediaSchemas.imageGenerationSchema : u.mediaSchemas.videoGenerationSchema).safeParse(payload);
+    if (!result.success) {
+      const fields: Record<string, string> = { prompt: "prompt và tài liệu ngữ cảnh", providerId: "nhà cung cấp", modelId: "mô hình", ratio: "tỷ lệ", size: "kích thước", resolution: "độ phân giải", duration: "thời lượng", mode: "chế độ tham chiếu", images: "ảnh tham chiếu", videos: "video tham chiếu", other: "cấu hình bổ sung" };
+      const details = result.error.issues.map(issue => {
+        const field = fields[String(issue.path[0])] ?? String(issue.path[0] || "yêu cầu");
+        if (issue.code === "unrecognized_keys") return `Trường không được hỗ trợ: ${issue.keys.join(", ")}.`;
+        if (issue.code === "too_big" && issue.path[0] === "prompt") return "Tổng prompt và tài liệu ngữ cảnh vượt quá 100.000 ký tự.";
+        return `Thông số ${field} không hợp lệ. Hãy kiểm tra giá trị và định dạng.`;
+      });
+      throw Object.assign(new Error([...new Set(details)].join("\n")), { status: 400 });
+    }
+    return result.data;
+  }
   const context = {
-    directory, dataDirectory, pluginDirectory,
-    parseMedia(type: "image" | "video", input: unknown) { return (type === "image" ? u.mediaSchemas.imageGenerationSchema : u.mediaSchemas.videoGenerationSchema).parse(input); },
+    directory, dataDirectory, pluginDirectory, studioRequestVersion: 2,
+    parseMedia,
     cancelStudioMedia(id: string) { return u.mediaTasks.cancel(workspaceDirectory(), [z.uuid().parse(id)], owner); },
     statusStudioMedia(ids: string[]) { return u.mediaTasks.status(workspaceDirectory(), z.array(z.uuid()).max(100).parse(ids), false, owner); },
     resumeStudioMedia(id: string) { return withMediaStart(() => u.mediaTasks.status(workspaceDirectory(), [z.uuid().parse(id)], true, owner)); },
@@ -43,8 +59,7 @@ export default Router().post("/", validateFields({ name: u.nodePlugins.nodeNameS
     async models() { return [...(await u.ai.listAiModels()).map(item => ({ ...item, type: "text" })), ...await u.mediaGeneration.listMediaModels()]; },
     async startMedia(type: "image" | "video", input: unknown, id: string) {
       z.uuid().parse(id);
-      const schema = type === "image" ? u.mediaSchemas.imageGenerationSchema : u.mediaSchemas.videoGenerationSchema;
-      const request = schema.parse(input);
+      const request = parseMedia(type, input);
       // Background plugin queues participate in the updater's drain barrier too.
       return withMediaStart(async () => {
         await u.mediaTasks.start(workspaceDirectory(), id, type, request, { nodeId: `plugin:${name}` }, owner);

@@ -9,7 +9,9 @@ export function describeStudioError(message?: string, status?: number) {
   }
   if (status === 413) return "Tệp quá lớn. Hãy chọn tệp nhỏ hơn rồi thử lại.";
   if (status === 415) return "Định dạng tệp chưa được hỗ trợ. Hãy chọn tệp khác.";
-  if (status === 404 || /生成任务不存在|ENOENT/.test(text)) return "Chưa tìm thấy kết quả đã lưu. Hãy kiểm tra lại sau.";
+  if (/thêm nhà cung cấp|找不到供应商|供应商不存在/i.test(text)) return "Chưa có nhà cung cấp cho mô hình này. Hãy thêm hoặc bật lại nhà cung cấp trong Cài đặt → Mô hình đa phương tiện.";
+  if (/chưa có biên nhận gửi tới AI/i.test(text)) return text;
+  if (status === 404 || /生成任务不存在|ENOENT/.test(text)) return "Chưa tìm thấy biên nhận tác vụ. Hãy làm mới trạng thái trước khi gửi lại.";
   if (status === 408 || /timed? ?out|quá thời gian|timeout|network.?error|failed to fetch/i.test(text)) return "Kết nối phản hồi chậm. Hãy kiểm tra mạng rồi thử lại.";
   if (/参数错误|Invalid input|invalid argument|invalid request/i.test(text)) {
     return "Nội dung hoặc định dạng chưa phù hợp. Hãy kiểm tra ý tưởng và tư liệu rồi thử lại.";

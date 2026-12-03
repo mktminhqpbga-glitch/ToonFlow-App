@@ -1,1 +1,9 @@
-{"name": "toonflowImageStudioPlugin", "version": "1.1.0", "type": "module", "dependencies": {"@toonflow/nodes-scaffold": "workspace:*", "@toonflow/node-shared": "workspace:*"}}
+{
+  "name": "toonflowImageStudioPlugin",
+  "version": "1.2.0",
+  "type": "module",
+  "dependencies": {
+    "@toonflow/nodes-scaffold": "workspace:*",
+    "@toonflow/node-shared": "workspace:*"
+  }
+}

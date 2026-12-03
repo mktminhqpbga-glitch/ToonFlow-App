@@ -1,7 +1,7 @@
 <template>
   <studioPanel v-if="pageContext" :kind="kind" :context="pageContext" />
   <nodeSkeleton v-else-if="canvasContext" v-bind="node!.nodeProps.value" :width="760">
-    <studioPanel :kind="kind" :context="canvasContext!" />
+    <studioPanel :kind="kind" :context="canvasContext!" embedded />
   </nodeSkeleton>
 </template>
 <script setup lang="ts">

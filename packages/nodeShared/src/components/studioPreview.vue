@@ -36,7 +36,7 @@ watch(() => [props.context.directory, props.media.path, props.media.mimeType, vi
   img, video { width: 100%; max-height: 300px; object-fit: contain; border-radius: 10px; background: var(--el-fill-color-light); }
   a { display: inline-block; margin-top: 8px; color: var(--el-color-primary); }
   .filePlaceholder { display: grid; place-content: center; min-height: 80px; background: var(--el-fill-color-light); border-radius: 10px; color: var(--el-text-color-secondary); }
-  &.compact { width: 94px; height: 94px; min-height: 94px; overflow: hidden; border-radius: 10px; img,video { width: 94px; height: 94px; object-fit: cover; } .filePlaceholder { height: 94px; } p { font-size: 11px; overflow-wrap: anywhere; } }
+  &.compact { width: 76px; height: 76px; min-height: 76px; overflow: hidden; border-radius: 10px; img,video { width: 76px; height: 76px; object-fit: cover; } .filePlaceholder { height: 76px; } p { font-size: 11px; overflow-wrap: anywhere; } }
   &.large { img,video { max-height: 520px; min-height: 230px; } }
 }
 </style>

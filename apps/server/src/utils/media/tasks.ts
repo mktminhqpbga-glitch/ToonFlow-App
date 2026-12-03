@@ -515,7 +515,7 @@ export async function status(cwd: string, taskIds: string[], resume = false, own
     const key = taskPath(cwd, taskId);
     return locked(key, async () => {
       const task = await load(cwd, taskId, key, owner);
-      if (!task) return { taskId, state: "interrupted" as const, resumable: false, result: error<GeneratedMedia[]>("生成任务不存在", null, 404) };
+      if (!task) return { taskId, state: "interrupted" as const, resumable: false, receiptMissing: true, result: error<GeneratedMedia[]>("生成任务不存在", null, 404) };
       if (task.persistenceError) await persist(task);
       await reconcileCharge(task);
       if (!task.active && task.record.state === "running" && await prepareCharge(task, true)) await launch(task, false);
