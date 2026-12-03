@@ -7,30 +7,30 @@
     :bottomVisible="node.selected && (lightingVisible || multiAngleVisible || editor?.mode === 'inpaint')"
     :bottomWidth="660"
     topWidth="max-content"
+    compactTop
     :downloadUrl="outputFile ? previewUrl : ''"
     :downloadName="outputFile?.url.split(/[\\/]/).at(-1)"
     @fullscreen="previewVisible = true"
     :mediaAspect="previewUrl ? imageAspect : 0">
     <template v-if="editor?.mode" #top><div ref="paintToolbar" /></template>
-    <template #topActions>
-      <el-button v-if="comparison" :icon="IconColumns2" text @click.stop="compareVisible = true">对比原图</el-button>
-      <el-button class="panoramaButton" :icon="IconPanoramaHorizontal" :disabled="toolDialog?.busy || uploading || editor?.busy || lighting?.generating || multiAngle?.generating || gridSplit?.splitting || inpaintPrompt?.creating || panorama?.busy || !previewUrl" text title="全景图" aria-label="全景图" @click.stop="panorama?.open($event)">全景图<icon-chevron-down class="menuChevron" :size="14" /></el-button>
-      <el-button :icon="IconBrush" :disabled="toolDialog?.busy || uploading || lighting?.generating || multiAngle?.generating || panorama?.busy || !previewUrl || gridSplit?.splitting" text title="涂抹重画" aria-label="涂抹重画" @click.stop="startEditor('inpaint')">涂抹重画</el-button>
-      <el-button :icon="IconSun" :disabled="toolDialog?.busy || uploading || lighting?.generating || multiAngle?.generating || panorama?.busy || !previewUrl || gridSplit?.splitting" text title="调整光线" aria-label="调整光线" @click.stop="openLighting">调整光线</el-button>
-      <el-button :icon="IconCameraRotate" :disabled="toolDialog?.busy || uploading || lighting?.generating || multiAngle?.generating || panorama?.busy || !previewUrl || gridSplit?.splitting" text title="更换视角" aria-label="更换视角" @click.stop="openMultiAngle">更换视角</el-button>
-      <el-button :icon="IconLayoutGrid" :disabled="toolDialog?.busy || uploading || lighting?.generating || multiAngle?.generating || panorama?.busy || !previewUrl" :loading="gridSplit?.splitting" text title="分格切图" aria-label="分格切图" @click.stop="gridSplit?.open($event)">分格切图</el-button>
+<template #topActions>
+      <el-button v-if="comparison" :icon="IconColumns2" text aria-label="对比原图" @click.stop="compareVisible = true">对比原图</el-button>
+      <el-button class="panoramaButton" :icon="IconPanoramaHorizontal" :disabled="toolDialog?.busy || uploading || editor?.busy || lighting?.generating || multiAngle?.generating || gridSplit?.splitting || inpaintPrompt?.creating || panorama?.busy || !previewUrl" text aria-label="全景图" @click.stop="panorama?.open($event)">全景图<icon-chevron-down class="menuChevron" :size="14" /></el-button>
+      <el-button :icon="IconBrush" :disabled="toolDialog?.busy || uploading || lighting?.generating || multiAngle?.generating || panorama?.busy || !previewUrl || gridSplit?.splitting" text aria-label="涂抹重画" @click.stop="startEditor('inpaint')">涂抹重画</el-button>
+      <el-button :icon="IconSun" :disabled="toolDialog?.busy || uploading || lighting?.generating || multiAngle?.generating || panorama?.busy || !previewUrl || gridSplit?.splitting" text aria-label="调整光线" @click.stop="openLighting">调整光线</el-button>
+      <el-button :icon="IconCameraRotate" :disabled="toolDialog?.busy || uploading || lighting?.generating || multiAngle?.generating || panorama?.busy || !previewUrl || gridSplit?.splitting" text aria-label="更换视角" @click.stop="openMultiAngle">更换视角</el-button>
+      <el-button :icon="IconLayoutGrid" :disabled="toolDialog?.busy || uploading || lighting?.generating || multiAngle?.generating || panorama?.busy || !previewUrl" :loading="gridSplit?.splitting" text aria-label="分格切图" @click.stop="gridSplit?.open($event)">分格切图</el-button>
       <el-button
         :icon="IconTransfer"
         :loading="uploading"
         :disabled="toolDialog?.busy || lighting?.generating || multiAngle?.generating || panorama?.busy"
         text
-        title="替换图片"
         aria-label="替换图片"
         @click.stop="toolMenu?.replaceSource('替换图片')">替换图片</el-button>
-      <mediaToolMenu ref="toolMenu" :tools="imageFormat && editor?.previewError ? [] : imageTools" :source="outputFile" sourceKind="image" :importSource="setImageFile" :disabled="toolsDisabled || toolDialog?.busy || (!!imageFormat && editor?.preparingPreview)" @select="openTool($event)" />
+      <mediaToolMenu iconOnly ref="toolMenu" :tools="imageFormat && editor?.previewError ? [] : imageTools" :source="outputFile" sourceKind="image" :importSource="setImageFile" :disabled="toolsDisabled || toolDialog?.busy || (!!imageFormat && editor?.preparingPreview)" @select="openTool($event)" />
     </template>
     <template #topRightActions>
-      <el-button :icon="IconPencil" :disabled="toolDialog?.busy || uploading || lighting?.generating || multiAngle?.generating || panorama?.busy || !previewUrl || gridSplit?.splitting" text title="标记" aria-label="标记" @click.stop="startEditor('mark')" />
+      <el-button :icon="IconPencil" :disabled="toolDialog?.busy || uploading || lighting?.generating || multiAngle?.generating || panorama?.busy || !previewUrl || gridSplit?.splitting" text aria-label="标记" @click.stop="startEditor('mark')" />
     </template>
     <mediaNodePreview v-model:resolution="resolution" :src="previewUrl" class="imageContent nopan" :class="{ empty: !previewFile }" :inert="!!task">
       <imageEditor

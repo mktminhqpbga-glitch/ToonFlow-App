@@ -4,7 +4,7 @@
     :popperStyle="{ padding: '5px 0', minWidth: 0, '--cascade-column-width': columnWidth }"
     @beforeEnter="openMenu" @afterEnter="focusMenu" @beforeLeave="expanded = false">
     <template #reference>
-      <el-button ref="trigger" text class="moreButton" :class="{ expanded }" :disabled="disabled" aria-haspopup="menu"
+      <el-button ref="trigger" text class="moreButton" :class="{ expanded }" :icon="iconOnly ? IconDots : undefined" :disabled="disabled" aria-haspopup="menu"
         :aria-expanded="expanded" aria-label="更多处理工具" @click.stop @keydown.down.stop.prevent="openFromKeyboard">
         更多<icon-chevron-down class="moreChevron" :size="14" aria-hidden="true" />
       </el-button>
@@ -31,7 +31,7 @@ import { computed, inject, nextTick, onBeforeUnmount, ref, shallowRef, watch } f
 import { useNode, useVueFlow } from "@vue-flow/core";
 import { translate } from "@toonflow/i18n/vue";
 import { ElButton, ElMessage, ElPopover, type PopoverProps } from "element-plus";
-import { IconChevronDown, IconSearch } from "@tabler/icons-vue";
+import { IconChevronDown, IconSearch, IconDots } from "@tabler/icons-vue";
 import cascadeMenuItems, { type CascadeMenuItem } from "./cascadeMenuItems.vue";
 import mediaSourcePicker from "./mediaSourcePicker.vue";
 import type { MediaTool, MediaToolSelection } from "../mediaTools";
@@ -47,6 +47,7 @@ const props = defineProps<{
   importSource?: (file: File, canCommit: () => boolean) => Promise<string | void>;
   mimeType?: string;
   disabled?: boolean;
+  iconOnly?: boolean;
 }>();
 const emit = defineEmits<{ select: [selection: MediaToolSelection] }>();
 const { node } = useNode();

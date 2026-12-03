@@ -37,12 +37,12 @@
       @keydown.stop
       @contextmenu.stop>
       <slot name="top">
-        <el-card class="mediaToolbar" shadow="never" :bodyStyle="{ padding: '6px' }">
+        <el-card class="mediaToolbar" :class="{ compactToolbar: compactTop }" shadow="never" :bodyStyle="{ padding: '6px' }">
           <el-button
             :icon="IconFolderPlus"
             :disabled="!assetOutputs.length || !saveNodeToAssets"
             text
-            title="添加到素材库"
+            :title="compactTop ? undefined : '添加到素材库'"
             aria-label="添加到素材库"
             @click.stop="handleCommand('saveAsset')">添加到素材库</el-button>
           <slot name="topActions" />
@@ -57,8 +57,8 @@
             :loading="downloading"
             :aria-busy="downloading"
             text
-            :title="downloading ? '正在保存…' : '下载'"
-            aria-label="下载"
+            :title="compactTop ? undefined : downloading ? '正在保存…' : '下载'"
+            :aria-label="downloading ? '正在保存…' : '下载'"
             @downloadstate="downloading = $event.detail"
             @click.stop />
           <el-button
@@ -66,7 +66,7 @@
             :icon="IconMaximize"
             :disabled="!downloadUrl"
             text
-            title="全屏"
+            :title="compactTop ? undefined : '全屏'"
             aria-label="全屏"
             @click.stop="emit('fullscreen')" />
         </el-card>
@@ -241,6 +241,7 @@ const props = withDefaults(
       readOnly?: boolean;
       previewReady?: boolean;
       topWidth?: string | number;
+      compactTop?: boolean;
       bottomWidth?: string | number;
       downloadUrl?: string;
       downloadName?: string;
@@ -822,6 +823,44 @@ watch(
         margin: 0;
         padding: 0 8px;
         text-decoration: none;
+      }
+      &.compactToolbar {
+        overflow: visible;
+        :deep(.el-card__body) { display: flex; align-items: center; gap: 2px; }
+        :deep(.el-button) {
+          position: relative;
+          width: 34px;
+          min-width: 34px;
+          padding: 0;
+          > span { display: none; }
+          .el-icon { margin: 0; font-size: 16px; }
+          &[aria-label]::after {
+            content: attr(aria-label);
+            position: absolute;
+            top: calc(100% + 10px);
+            left: 50%;
+            z-index: 10;
+            width: max-content;
+            max-width: 240px;
+            padding: 7px 10px;
+            border: 1px solid var(--el-border-color-light);
+            border-radius: 6px;
+            background: var(--el-bg-color-overlay);
+            color: var(--el-text-color-primary);
+            box-shadow: var(--el-box-shadow-light);
+            font-size: 12px;
+            font-weight: 400;
+            line-height: 1.5;
+            white-space: normal;
+            text-align: center;
+            pointer-events: none;
+            opacity: 0;
+            visibility: hidden;
+            transform: translateX(-50%);
+          }
+          &:hover::after, &:focus-visible::after { opacity: 1; visibility: visible; }
+          &[aria-expanded="true"]::after { opacity: 0; visibility: hidden; }
+        }
       }
     }
   }

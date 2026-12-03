@@ -40,7 +40,7 @@
   </section>
 </template>
 <script setup lang="ts">
-import { computed, onMounted, onScopeDispose, reactive, ref } from "vue";
+import { computed, onMounted, onScopeDispose, reactive, ref, shallowRef } from "vue";
 import type { NodeAiModel, NodeMediaModel, NodeMediaResult, NodeVideoRequest } from "@toonflow/nodes-scaffold/nodeAi";
 import type { StudioContext, StudioReference } from "../studioContext";
 import modelForm from "./modelForm.vue";
@@ -53,7 +53,7 @@ const stateLabels = { pending: "Đang chờ", running: "Đang tạo", interrupte
 const defaultInstructions = "Viết prompt tạo sản phẩm hoàn chỉnh, chi tiết và nhất quán. Đọc toàn bộ tài liệu phong cách và các tham chiếu trước. Mỗi tác vụ là cuộc trò chuyện độc lập; không được giả định có trí nhớ. Giữ đúng đối tượng, bố cục, tỷ lệ, thời lượng và yêu cầu gốc. Chỉ trả prompt hoàn chỉnh.";
 const draft = reactive({ prompt: "", style: "", instructions: defaultInstructions, model: "", textModel: "", ratio: "", size: "", duration: "" as number | "", mode: "text" as NonNullable<NodeVideoRequest["mode"]>, count: 1, batch: false, references: [] as StudioReference[], other: {} as Record<string, unknown> });
 const references = computed(() => [...new Map([...(props.context.references?.() ?? []), ...draft.references].map(item => [item.path, item])).values()]);
-const models = ref<NodeMediaModel[]>([]);
+const models = shallowRef<NodeMediaModel[]>([]);
 const textModels = ref<NodeAiModel[]>([]);
 const jobs = ref<Job[]>([]);
 const selected = computed(() => models.value.find(item => modelKey(item) === draft.model));
@@ -186,7 +186,7 @@ async function run(job: Job, resume: boolean) {
     const options = { taskId: job.id, nodeId: `${props.kind}Studio`, isCancelled: () => job.state === "cancelled", onStatus: (status: { state?: string; result?: { code: number } }) => { failed = status.state === "failed" || status.result?.code === 404; if (status.state === "cancelled") job.state = "cancelled"; } };
     const result = resume ? await props.context.ai.resumeMedia(props.context.directory, job.id, lifetime.signal, options)
       : props.kind === "image" ? await props.context.ai.generateImage(job.request, lifetime.signal, options) : await props.context.ai.generateVideo(job.request, lifetime.signal, options);
-    if (job.state !== "cancelled") { job.results = result; job.state = "succeeded"; try { await props.context.onResult?.(result); } catch (cause) { job.error = `Sản phẩm đã tạo, nhưng chưa cập nhật được nút Canvas: ${message(cause)}`; } }
+    if ((job.state as Job["state"]) !== "cancelled") { job.results = result; job.state = "succeeded"; try { await props.context.onResult?.(result); } catch (cause) { job.error = `Sản phẩm đã tạo, nhưng chưa cập nhật được nút Canvas: ${message(cause)}`; } }
   } catch (cause) {
     if (disposed) return;
     if (job.state !== "cancelled") { job.state = failed || (cause as { mediaTaskRejected?: boolean; status?: number }).mediaTaskRejected || (cause as { status?: number }).status === 404 ? "failed" : "interrupted"; job.error = message(cause); }

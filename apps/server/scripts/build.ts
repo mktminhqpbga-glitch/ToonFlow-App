@@ -1,5 +1,6 @@
 import { $ } from "bun";
-import { cp, mkdir, realpath, rm } from "@toonflow/file";
+import { cp, mkdir, realpath, rm, readdir, readFile } from "@toonflow/file";
+import { createHash } from "node:crypto";
 import { dirname, resolve } from "node:path";
 import config from "../../../electrobun.config";
 import copyDocumentPackages from "./copyDocumentPackages";
@@ -16,7 +17,17 @@ await mkdir(outputDirectory, { recursive: true });
 // ACT: 移除旧版构建遗留的宿主 SDK，避免增量构建继续把它带入发布目录。
 await rm(resolve(outputDirectory, "pluginSdk"), { recursive: true, force: true });
 // ACT: Photon、anydoc 与沙盒依赖保留运行时目录，WASM/Worker 不依赖源码目录或启动位置。
-await $`${process.execPath} build src/index.ts --target=bun --minify --external @silvia-odwyer/photon-node --external @firecrawl/anydoc --external @firecrawl/anydoc-wasm --external just-bash --define ${`process.env.appVersion:${JSON.stringify(config.app.version)}`} --outdir ${outputDirectory}`.cwd(resolve(projectDir, "apps/server"));
+const pluginHash = createHash("sha256");
+for (const group of ["nodes", "tools", "ext"]) {
+  const directory = resolve(projectDir, "build", group);
+  const entries = await readdir(directory, { withFileTypes: true }).catch((cause: NodeJS.ErrnoException) => { if (cause.code === "ENOENT") return []; throw cause; });
+  for (const entry of entries.filter(entry => entry.isFile() && entry.name.endsWith(".js")).sort((left, right) => left.name.localeCompare(right.name))) {
+    pluginHash.update(`${group}/${entry.name}\0`);
+    pluginHash.update(await readFile(resolve(directory, entry.name)));
+  }
+}
+const pluginRevision = `${config.app.version}:${pluginHash.digest("hex")}`;
+await $`${process.execPath} build src/index.ts --target=bun --minify --external @silvia-odwyer/photon-node --external @firecrawl/anydoc --external @firecrawl/anydoc-wasm --external just-bash --define ${`process.env.appVersion:${JSON.stringify(config.app.version)}`} --define ${`process.env.TOONFLOW_PLUGIN_REVISION:${JSON.stringify(pluginRevision)}`} --outdir ${outputDirectory}`.cwd(resolve(projectDir, "apps/server"));
 await $`${process.execPath} build src/utils/appUpdates/updateProcess.ts --target=bun --minify --outdir ${outputDirectory}`.cwd(resolve(projectDir, "apps/server"));
 await $`${process.execPath} build packages/ffmpeg/src/ffmpegWorker.ts --target=bun --minify --outdir ${outputDirectory}`.cwd(projectDir);
 await $`${process.execPath} build apps/server/src/utils/localModel/onnx/localModelProcess.ts --target=bun --minify --outdir ${outputDirectory}`.cwd(projectDir);
