@@ -70,7 +70,8 @@ async function install() {
     await change(job, "Đang tải mã nguồn");
     await mkdir(dirname(job.stage), { recursive: true, mode: 0o700 });
     await command(["git", "clone", "--no-hardlinks", "--no-checkout", job.previous, job.stage], root);
-    await command(["git", "checkout", "-b", "toonflowManaged", job.candidate.currentCommit], job.stage);
+    // A clone of an already managed version inherits this branch. Reset only the fresh staging clone.
+    await command(["git", "checkout", "-B", "toonflowManaged", job.candidate.currentCommit], job.stage);
     if (job.localChanges) { await change(job, "Đang giữ các sửa đổi cục bộ trong bản cập nhật riêng"); await applySourceSnapshot(job.stage, sourceSnapshot); }
     const remote = `https://github.com/${job.candidate.repository}.git`;
     await command(["git", "fetch", "--no-tags", remote, `${job.candidate.ref}:refs/toonflow/incoming`], job.stage);
