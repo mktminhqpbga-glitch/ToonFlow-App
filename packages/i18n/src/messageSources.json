@@ -14597,5 +14597,9 @@
   ],
   "请填写接口地址": [
     "packages/providerWeb/providerEditor.vue"
+  ],
+  "画布{0}": [
+    "apps/web/src/pages/home/index.vue",
+    "apps/web/src/pages/workspace/panels/canvas/components/canvasMenu.vue"
   ]
 }

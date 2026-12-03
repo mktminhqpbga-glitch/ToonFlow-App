@@ -1,5 +1,6 @@
 import { h } from "vue";
 import { ElNotification } from "element-plus";
+import { translate } from "@toonflow/i18n/vue";
 import nodeError from "./components/nodeError.vue";
 
 export function showNodeError(error: unknown, title: string) {
@@ -11,13 +12,14 @@ export function showNodeError(error: unknown, title: string) {
   const detail = response?.message;
   const message = typeof detail === "string" && detail.trim() ? detail
     : error instanceof Error ? error.message : typeof error === "string" ? error : title;
+  const translatedTitle = translate(title);
   const controller = new AbortController();
   ElNotification({
-    title,
+    title: translatedTitle,
     type: "error",
     duration: missingFfmpeg ? 5000 : 0,
     customClass: "nodeErrorNotification",
-    message: h(nodeError, { message: message || title, context: title, signal: controller.signal }),
+    message: h(nodeError, { message: translate(message || title), context: translatedTitle, signal: controller.signal }),
     onClose: () => controller.abort(),
   });
 }

@@ -4687,5 +4687,6 @@
   "在本机独立浏览器中搜索、浏览和操作网页，并查看浏览器画面。": "Tìm kiếm, xem và thao tác trang web trong trình duyệt trên máy.",
   "查询、读取和维护全局素材库，将素材导入工作区或将生成结果归档入库。": "Quản lý thư viện tài nguyên chung; đưa tài nguyên vào dự án và lưu kết quả tạo vào thư viện.",
   "在独立内存文件系统中执行 Bash、JavaScript 和 Python，并按需保存输出文件。": "Chạy Bash, JavaScript và Python trong môi trường tệp biệt lập; lưu kết quả khi cần.",
-  "新增、切换、重命名和自动整理画布，操作节点、连线和视口，并调用节点注册的函数。": "Tạo, chuyển, đổi tên và sắp xếp Canvas; thao tác nút, kết nối, khung nhìn và các chức năng của nút."
+  "新增、切换、重命名和自动整理画布，操作节点、连线和视口，并调用节点注册的函数。": "Tạo, chuyển, đổi tên và sắp xếp Canvas; thao tác nút, kết nối, khung nhìn và các chức năng của nút.",
+  "画布{0}": "Bảng vẽ {0}"
 }

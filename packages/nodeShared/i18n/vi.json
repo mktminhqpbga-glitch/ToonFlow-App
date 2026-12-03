@@ -208,5 +208,7 @@
   "Negative prompt": "Nội dung cần loại trừ",
   "Watermark": "Dấu bản quyền",
   "Generate audio": "Tạo âm thanh",
-  "Output format": "Định dạng đầu ra"
+  "Output format": "Định dạng đầu ra",
+  "参考 {0}": "Tham chiếu {0}",
+  "参考 {0}：{1}": "Tham chiếu {0}: {1}"
 }

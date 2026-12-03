@@ -77,7 +77,8 @@
           v-model="shownReferences"
           @preview="setReferencePreview"
           @remove="removeReference" />
-        <div v-if="frameMode" class="referenceHint">
+        <div v-if="referenceError" class="referenceHint referenceError" role="alert">{{ referenceError }}</div>
+        <div v-else-if="frameMode" class="referenceHint">
           {{ selectedMode === "startFrameOptional" ? "仅一张图片时作为尾帧；两张图片按顺序作为首帧、尾帧" : "图片引用按顺序作为首帧、尾帧" }}
         </div>
         <promptInput v-if="!data.retake || (sourceFile && trackClips.length)" v-model="editorModel" :text="data.retake ? combinedPromptText : data.prompt" @update:text="value => { if (!data.retake) data.prompt = value; }" :references="promptReferences" :materials="materialMentions" :selectMaterial="selectMaterialReference" :selectAsset="selectAssetReference" expandable />
@@ -117,13 +118,14 @@
             :ratios="ratioOptions"
             :retake="data.retake"
             :model="selectedModel"
+            :availableModes="matchingModes.map(mode => JSON.stringify(mode))"
             :disabled="generating || deleting || !selectedModel" />
           <div class="generationActions">
             <mediaPrice v-if="priceInput" :quote="mediaQuote" />
             <el-button
               class="sendButton"
               :icon="running ? IconPlayerStop : IconArrowUp"
-              :disabled="costBlocked || actions?.processing || cancelling || deleting || uploading || (!generating && !pendingRecovery && (!selectedModel || (data.retake ? !retakeReady : !generationPrompt)))"
+              :disabled="costBlocked || actions?.processing || cancelling || deleting || uploading || (!generating && !pendingRecovery && (!selectedModel || !!referenceError || (data.retake ? !retakeReady : !generationPrompt)))"
               :title="running ? '停止生成' : pendingRecovery ? '复查任务' : data.retake ? '重拍所选片段' : '生成视频'"
               :aria-label="running ? '停止生成' : pendingRecovery ? '复查任务' : data.retake ? '重拍所选片段' : '生成视频'"
               @click="running ? generationState.cancel().catch(error => showNodeError(error, '停止生成失败')) : startGeneration().catch((error) => showNodeError(error, '视频生成失败'))" />
@@ -144,6 +146,8 @@ import { IconCameraAi, IconSparkles, IconArrowUp, IconPlayerStop, IconPlayerPlay
 import { findNodeModel, getNodeModelIdentity, getNodeModelKey, nodeSkeleton, nodeTools, useNode, useNodeModelMemory, useNodeModelSelection, z, type NodeMediaModel, type NodeMediaResult, type NodeVideoRequest, type NodeHandle } from "@toonflow/nodes-scaffold/runtime";
 import { groupNodeModels } from "@toonflow/node-shared/groupNodeModels";
 import { getVideoRatios } from "@toonflow/providers";
+import { t, translate } from "@toonflow/i18n/vue";
+import { matchesVideoMode, videoModeLabel } from "./videoModes";
 import modelLabel from "@toonflow/node-shared/modelLabel";
 import modelSelect from "@toonflow/node-shared/modelSelect";
 import { showNodeError } from "@toonflow/node-shared/showNodeError";
@@ -386,7 +390,7 @@ function clipTime(seconds: number) {
   const minutes = Math.floor(seconds / 60);
   return `${String(minutes).padStart(2, "0")}:${(seconds % 60).toFixed(1).padStart(4, "0").replace(/\.0$/, "")}`;
 }
-const promptReferences = computed(() => data.value.retake ? referenceMentions.value.map(item => item.dataType === "VIDEO" ? { ...item, label: "视频1" } : item) : referenceMentions.value);
+const promptReferences = computed(() => data.value.retake ? referenceMentions.value.map(item => item.dataType === "VIDEO" ? { ...item, label: translate("视频1") } : item) : referenceMentions.value);
 watch([clipReady, trackClips], ([ready, clips]) => {
   if (!ready) return;
   for (const { saved, start, length } of clips) {
@@ -428,19 +432,16 @@ const mediaCounts = computed(() => ({
   audio: refList.value.filter((item) => item.dataType === "AUDIO").length,
 }));
 const matchingModes = computed(() => getMatchingModes(selectedModel.value));
+const referenceError = computed(() => {
+  const choice = selectedModel.value;
+  if (!choice?.mode?.length || matchingModes.value.length) return "";
+  const { image, video, audio } = mediaCounts.value;
+  const supported = choice.mode.map(videoModeLabel).join("; ");
+  return t`模型“${choice.label}”无法接收当前的 ${image} 张图片、${video} 个视频、${audio} 个音频。支持：${supported}。请调整引用或选择支持这些素材的模型；不会自动移除素材或更改参数。`;
+});
 
 function getMatchingModes(choice?: NodeMediaModel) {
-  return (choice?.mode ?? []).filter((mode) => {
-    const { image, video, audio } = mediaCounts.value;
-    if (Array.isArray(mode)) return image + video + audio > 0 && Object.entries(mediaCounts.value).every(([type, count]) =>
-      count <= Number(mode.find((item) => item.startsWith(`${type}Reference:`))?.split(":")[1] ?? 0)
-    );
-    if (mode === "text") return image + video + audio === 0;
-    if (video || audio) return false;
-    if (mode === "singleImage") return image === 1;
-    if (mode === "startEndRequired") return image === 2;
-    return ["endFrameOptional", "startFrameOptional"].includes(mode) && image >= 1 && image <= 2;
-  });
+  return (choice?.mode ?? []).filter(mode => matchesVideoMode(mode, mediaCounts.value));
 }
 
 function getDurations(choice: NodeMediaModel) {
@@ -530,7 +531,7 @@ const retakeInputs = computed(() => trackClips.value.map((clip, index) => {
   return prompt === undefined ? undefined : getGenerationInput(prompt, duration);
 }));
 // 提交时原片换成拉伸到整秒的片段：报价按各段四舍五入后的时长计算参考视频，合计为各段之和。
-const priceInput = computed(() => !data.value.retake ? generationInput.value
+const priceInput = computed(() => referenceError.value ? undefined : !data.value.retake ? generationInput.value
   : retakeInputs.value.length && retakeInputs.value.every(Boolean)
     ? retakeInputs.value.map(input => ({ ...input!, videoDurations: input!.videos?.map(() => input!.duration!) })) : undefined);
 const mediaQuote = useMediaPrice(ai, "video", () => priceInput.value, () => selectedModel.value?.supportsPrice === true);
@@ -730,7 +731,7 @@ async function startGeneration() {
     const reference = refList.value[Number(match[1]) - 1];
     if (reference?.dataType === "STRING" && !reference.value?.trim()) throw new Error(`参考 ${match[1]} 的文本为空，请补充内容或移除提示词中的引用`);
   }
-  if (choice.mode?.length && !matchingModes.value.length) throw new Error("当前模型没有适合这些参考素材的生成模式，请更换模型或调整引用");
+  if (referenceError.value) throw new Error(referenceError.value);
   const controller = new AbortController();
   const retake = data.value.retake ? { source: sourceFile.value!.url, clips: trackClips.value.map(clip => ({ start: clip.start, end: clip.start + clip.length })) } : undefined;
   generationController = controller;
@@ -1030,6 +1031,7 @@ nodeTools.register({
     margin: 8px 0;
     color: var(--el-text-color-secondary);
     font-size: 12px;
+    &.referenceError { color: var(--el-color-danger); overflow-wrap: anywhere; }
   }
 
   .promptFooter {

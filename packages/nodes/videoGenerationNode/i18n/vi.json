@@ -4,7 +4,7 @@
   "单图参考": "Tham khảo một hình ảnh",
   "当前模型不支持切换声音，请查看 getConfig 返回的 audio 能力": "Model hiện tại không hỗ trợ thay đổi giọng nói. Kiểm tra khả năng audio được trả về bởi getConfig",
   "当前模型不支持时长 {0}，可选：{1}": "Model hiện tại không hỗ trợ thời lượng {0}. Tùy chọn: {1}",
-  "当前模型没有适合这些参考素材的生成模式，请更换模型或调整引用": "Mô hình hiện tại không có chế độ tạo phù hợp với các tài liệu tham khảo này. Chuyển đổi mô hình hoặc điều chỉnh tài liệu tham khảo",
+  "当前模型没有适合这些参考素材的生成模式，请更换模型或调整引用": "Tài liệu tham chiếu không khớp với chế độ tạo của mô hình. Kiểm tra số lượng và loại ảnh/video/âm thanh, hoặc chọn mô hình hỗ trợ chúng.",
   "当前时长不支持分辨率 {0}，可选：{1}": "Thời lượng hiện tại không hỗ trợ độ phân giải {0}. Tùy chọn: {1}",
   "复查任务": "Kiểm tra lại tác vụ",
   "供应商未返回视频": "Nhà cung cấp không trả lại video",
@@ -47,5 +47,13 @@
   "选择模型": "Chọn mô hình",
   "选择替换视频": "Chọn video thay thế",
   "引用节点暂无内容，请先补充引用内容": "Nút được tham chiếu chưa có nội dung, vui lòng bổ sung nội dung trước",
-  "暂无生成视频": "Chưa có video được tạo"
+  "暂无生成视频": "Chưa có video được tạo",
+  "视频1": "Video 1",
+  "混合参考（最多 {0} 张图片、{1} 个视频、{2} 个音频）": "Tham chiếu hỗn hợp (tối đa {0} ảnh, {1} video, {2} âm thanh)",
+  "文生视频（不接收图片、视频或音频）": "Từ văn bản (không nhận ảnh, video hoặc âm thanh)",
+  "单图参考（恰好 1 张图片）": "Một ảnh tham chiếu (cần đúng 1 ảnh)",
+  "首尾帧（恰好 2 张图片）": "Khung đầu và cuối (cần đúng 2 ảnh)",
+  "首帧必填、尾帧可选（1–2 张图片）": "Cần ảnh đầu, ảnh cuối tùy chọn (1–2 ảnh)",
+  "尾帧必填、首帧可选（1–2 张图片）": "Cần ảnh cuối, ảnh đầu tùy chọn (1–2 ảnh)",
+  "模型“{0}”无法接收当前的 {1} 张图片、{2} 个视频、{3} 个音频。支持：{4}。请调整引用或选择支持这些素材的模型；不会自动移除素材或更改参数。": "Mô hình “{0}” không nhận được tổ hợp đang nối: {1} ảnh, {2} video, {3} âm thanh. Chế độ hỗ trợ: {4}. Hãy điều chỉnh tham chiếu hoặc chọn mô hình phù hợp. Ứng dụng giữ nguyên tài liệu và thông số bạn chọn."
 }
