@@ -82,11 +82,15 @@ Dữ liệu riêng của plugin ở `pluginData/promptLibrary/library.json`, dù
 
 ## Huobao tích hợp
 
-Mở **Huobao Drama → Cài tài nguyên Huobao**. Lần đầu plugin tải đúng mã nguồn v5.0.4, kiểm tra SHA-256, bổ sung tiếng Việt và kết nối Toonflow, rồi cài thư viện và biên dịch. Cần Internet để tải mã nguồn và thư viện. Plugin dùng Node.js 22 LTS và npm; trên macOS/Linux sẽ tải runtime riêng nếu cần. Node.js tải tự động được kiểm tra SHA-256 theo bản phát hành chính thức.
+Mở **Huobao Drama** từ menu MacFlow. Plugin tự chuẩn bị tài nguyên và khởi động; nút **Mở Huobao** kết nối lại nếu đã dừng. Lần đầu plugin tải đúng mã nguồn v5.0.4, kiểm tra SHA-256, bổ sung tiếng Việt và kết nối Toonflow, rồi cài thư viện và biên dịch. Cần Internet để tải mã nguồn và thư viện. Plugin dùng Node.js 22 LTS và npm; trên macOS/Linux sẽ tải runtime riêng nếu cần. Node.js tải tự động được kiểm tra SHA-256 theo bản phát hành chính thức.
 
 Nguồn được chốt tại commit `9c08538cc380f0c397cc8a793573cacdf35dcb44`; SHA-256 gói mã nguồn: `d41ae0bf6ae773484607a19fcc5b444182fe2394c627131af92b22d3c870c3b1`.
 
-Sau khi cài xong, chọn **Khởi động**. Huobao chạy nội bộ và mở trong trang plugin. Cấu hình từng bước, tài liệu phong cách và mô hình được lưu bằng nút **Lưu và đồng bộ cấu hình**. Khi chọn tải ảnh/tệp trong Huobao, bộ chọn cho phép lấy từ máy hoặc kho Toonflow; luồng lưu nhân vật, bối cảnh và đạo cụ vẫn sử dụng API gốc của Huobao.
+Huobao mở ngay trong MacFlow qua `/api/pluginPages/proxy/huobaoDrama/<mã-workspace>/`, cùng địa chỉ/cổng của ứng dụng. Bộ xử lý Node chạy bằng cổng loopback riêng có khóa ngẫu nhiên, chỉ proxy được cấp quyền bởi MacFlow mới truy cập API/media; trình duyệt không chuyển sang cổng đó. Proxy kiểm tra plugin được bật, nguồn trang và quyền workspace trước khi chuyển API, tệp multipart, luồng SSE và video Range. Cần cập nhật cả server và tệp plugin để có điểm mở rộng proxy/kho chung.
+
+Cấu hình từng bước, tài liệu phong cách và mô hình được lưu bằng nút **Lưu và đồng bộ cấu hình**. Huobao chỉ thực thi bằng các mô hình hiện có của MacFlow; cấu hình Huobao độc lập cũ vẫn được giữ trong SQLite. Khóa nhà cung cấp ở lại MacFlow. Khi chọn tải ảnh/tệp, bộ chọn cho phép lấy từ máy hoặc kho Toonflow.
+
+Ảnh, video, âm thanh tải lên và sản phẩm Huobao được lưu trực tiếp trong kho tài nguyên MacFlow, mục `plugins/huobaoDrama/<mã-workspace>/`. Thư mục `static` của Huobao liên kết đến kho chung để các đường dẫn trong dự án cũ tiếp tục hoạt động. Lần chuyển đầu sao chép không ghi đè, kiểm tra nội dung tệp cùng tên và giữ nguyên thư mục gốc dưới tên `staticBeforeMacflow…`; nếu lỗi sẽ dừng và giữ dữ liệu. Việc dọn tệp dựa trên tham chiếu riêng của Huobao bị chặn để không xóa nhầm tài nguyên MacFlow đang dùng. Dự án và cấu hình Huobao vẫn có định dạng riêng, không biến thành tệp Canvas.
 
 Huobao gọi AI qua cầu nối nội bộ có mã truy cập riêng. Khóa của nhà cung cấp vẫn do Toonflow quản lý. Tác vụ ảnh/video dùng cùng cơ chế ID bền vững của Toonflow. Trước khi tạo, lớp tích hợp gom mô tả dự án, phong cách, các nhân vật gắn với cảnh, tạo hình đã chọn, bối cảnh, đạo cụ và ảnh phân cảnh hiện có. Tham chiếu thiếu tệp hoặc không hợp lệ được báo lỗi.
 

@@ -3,20 +3,22 @@ import { dirname, extname, relative, resolve, join } from "node:path";
 import { access, cp, mkdir, readFile, realpath, writeAtomic, open } from "@toonflow/file";
 import type { Context, AssistantMessage, Message } from "@earendil-works/pi-ai";
 import { patchResource } from "./resourcePatch";
+import { connectSharedStorage } from "./sharedStorage";
 
 type Model = { providerId: string; modelId: string; routeId?: string; type: string; label: string; providerLabel: string; bridgeId?: string };
 type Media = { path: string; mimeType: string; mediaType: string };
 interface Host {
-  directory: string; dataDirectory: string;
+  directory: string; dataDirectory: string; pageProxyBase: string;
+  sharedAssetsDirectory(): Promise<string>;
   models(): Promise<Model[]>;
   startMedia(type: "image" | "video", request: unknown, id: string): Promise<{ taskId: string }>;
-  statusMedia(ids: string[]): Promise<{ taskId: string; state?: string; result?: { code: number; message: string; data: Media[] | null } }[]>;
+  statusMedia(ids: string[]): Promise<{ taskId: string; state?: string; receiptMissing?: boolean; result?: { code: number; message: string; data: Media[] | null } }[]>;
   writeReference(bytes: Uint8Array, mimeType: string): Promise<{ path: string; mimeType: string }>;
   readMedia(path: string): Promise<Buffer>;
   complete(providerId: string, modelId: string, context: Context, signal: AbortSignal): Promise<AssistantMessage>;
 }
 type Settings = { style?: string; imageInstructions?: string; videoInstructions?: string; rewriteInstructions?: string; selected?: Record<string, string> };
-type State = { host: Host; phase: string; error: string; initializing?: Promise<void>; starting?: Promise<void>; setupAbort?: AbortController; setupChild?: Bun.Subprocess; installing?: Promise<void>; child?: Bun.Subprocess; bridge?: Bun.Server<undefined>; origin?: string; settings: Settings; models: Model[]; node?: string; npm?: string; runtimeMajor?: number; installed?: boolean };
+type State = { host: Host; phase: string; error: string; initializing?: Promise<void>; starting?: Promise<void>; setupAbort?: AbortController; setupChild?: Bun.Subprocess; installing?: Promise<void>; child?: Bun.Subprocess; bridge?: Bun.Server<undefined>; origin?: string; proxyToken?: string; settings: Settings; models: Model[]; node?: string; npm?: string; runtimeMajor?: number; installed?: boolean };
 const key = Symbol.for("toonflow.huobaoDrama504");
 const global = globalThis as typeof globalThis & { [key]?: Map<string, State> };
 const states = global[key] ??= new Map<string, State>();
@@ -130,8 +132,8 @@ async function reference(value: string, state: State) {
   if (/^https?:/i.test(path)) { const url = new URL(path); if (url.origin !== state.origin) throw new Error("Hãy tải tệp tham chiếu vào kho Huobao trước khi tạo."); path = url.pathname; }
   path = path.replace(/^\/+/, "");
   if (!path.startsWith("static/")) throw new Error("Đường dẫn tham chiếu Huobao không hợp lệ.");
-  const root = await realpath(resolve(state.host.dataDirectory, "huobao"));
-  const source = await realpath(resolve(root, path));
+  const root = await realpath(resolve(state.host.dataDirectory, "huobao", "static"));
+  const source = await realpath(resolve(root, path.slice("static/".length)));
   const relativePath = relative(root, source);
   if (relativePath.startsWith("..") || relativePath.startsWith("/")) throw new Error("Tệp tham chiếu nằm ngoài dữ liệu Huobao.");
   const mimeType = mimeTypes[extname(source).toLowerCase()];
@@ -196,7 +198,7 @@ async function handleBridge(request: Request, state: State, token: string): Prom
       const type = start[1] as "image" | "video";
       if (!Number.isSafeInteger(input.id) || input.id < 1) throw new Error("Mã tác vụ Huobao không hợp lệ.");
       const id = uuid(`${state.host.directory}:${type}:${input.id}`);
-      try { const existing = (await state.host.statusMedia([id]))[0]; if (existing && !(existing.state === "interrupted" && existing.result?.code === 404)) return Response.json({ taskId: id }); }
+      try { const existing = (await state.host.statusMedia([id]))[0]; if (existing && !existing.receiptMissing) return Response.json({ taskId: id }); }
       catch (cause) { if ((cause as { status?: number; code?: string }).status !== 404 && (cause as { code?: string }).code !== "ENOENT") throw cause; }
       const model = decodeModel(input.model, state);
       if (model.type !== type) throw new Error("Loại mô hình không khớp tác vụ.");
@@ -205,6 +207,7 @@ async function handleBridge(request: Request, state: State, token: string): Prom
       const payload: Record<string, unknown> = { providerId: model.providerId, modelId: model.routeId ?? model.modelId, prompt: input.prompt, outputDirectory: `assets/huobao${type === "image" ? "Images" : "Videos"}` };
       if (images.length) payload.images = images;
       if (type === "image" && input.size) payload.size = input.size;
+      if (type === "image" && input.aspectRatio) payload.ratio = input.aspectRatio;
       if (type === "video") {
         if (input.duration != null) payload.duration = input.duration;
         if (input.aspectRatio) payload.ratio = input.aspectRatio;
@@ -246,11 +249,15 @@ async function start(state: State) {
   const reservation = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() });
   const port = reservation.port; reservation.stop(true);
   state.origin = `http://127.0.0.1:${port}`;
+  state.proxyToken = randomBytes(32).toString("hex");
   const data = resolve(state.host.dataDirectory, "huobao");
   await mkdir(data, { recursive: true });
+  if (!state.host.pageProxyBase || typeof state.host.sharedAssetsDirectory !== "function") throw new Error("Hãy cập nhật và khởi động lại MacFlow trước khi dùng plugin Huobao mới.");
+  state.phase = "Kết nối kho tài nguyên MacFlow";
+  await connectSharedStorage(data, await state.host.sharedAssetsDirectory());
   await cp(resolve(resourceRoot, "backend/workspace"), resolve(data, "workspace"), { recursive: true, force: false });
   const log = await open(resolve(state.host.dataDirectory, "huobao.log"), "a");
-  try { state.child = Bun.spawn([state.node!, resolve(resourceRoot, "backend/dist/entry/server.mjs")], { cwd: resourceRoot, env: { ...process.env, ...mediaEnvironment(), HUOBAO_VERSION: "5.0.4", HUOBAO_DATA_DIR: data, SQLITE_PATH: resolve(data, "huobao.sqlite3"), WORKSPACE_PATH: resolve(data, "workspace"), FRONTEND_DIST: resolve(resourceRoot, "frontend/.output/public"), PORT: String(port), TOONFLOW_BRIDGE_ORIGIN: `http://127.0.0.1:${state.bridge.port}`, TOONFLOW_BRIDGE_TOKEN: token }, stdout: log.fd, stderr: log.fd }); }
+  try { state.child = Bun.spawn([state.node!, resolve(resourceRoot, "backend/dist/entry/server.mjs")], { cwd: resourceRoot, env: { ...process.env, ...mediaEnvironment(), HUOBAO_VERSION: "5.0.4", HUOBAO_DATA_DIR: data, STORAGE_PATH: resolve(data, "static"), HUOBAO_DESKTOP: "0", HUOBAO_ACCESS_TOKEN: state.proxyToken, SQLITE_PATH: resolve(data, "huobao.sqlite3"), WORKSPACE_PATH: resolve(data, "workspace"), FRONTEND_DIST: resolve(resourceRoot, "frontend/.output/public"), PORT: String(port), TOONFLOW_BRIDGE_ORIGIN: `http://127.0.0.1:${state.bridge.port}`, TOONFLOW_BRIDGE_TOKEN: token }, stdout: log.fd, stderr: log.fd }); }
   finally { await log.close(); }
   for (let index = 0; index < 60; index++) {
     if (state.child.exitCode !== null) throw new Error("Huobao dừng khi khởi động. Xem huobao.log trong thư mục dữ liệu plugin.");
@@ -293,10 +300,45 @@ export async function pageAction(action: string, args: Record<string, unknown>, 
     const settings = { style: String(args.style || ""), imageInstructions: String(args.imageInstructions || ""), videoInstructions: String(args.videoInstructions || ""), rewriteInstructions: String(args.rewriteInstructions || ""), selected };
     await writeAtomic(resolve(host.dataDirectory, "settings.json"), JSON.stringify(settings));
     state.settings = settings;
-    if (state.child && state.child.exitCode === null) { stop(state); await start(state); }
+    if (state.child && state.child.exitCode === null) { await stopAndWait(state); await start(state); }
   }
   if (action === "install" && !state.installing) { const current = state; current.error = ""; current.installing = install(current).catch(cause => { current.error = cause instanceof Error ? cause.message : "Không cài được Huobao."; current.phase = "Cài đặt chưa hoàn tất"; }).finally(() => { current.installing = undefined; }); }
   if (action === "start") { state.error = ""; try { const current = state; current.starting ??= start(current).finally(() => { current.starting = undefined; }); await current.starting; } catch (cause) { stop(state); state.error = cause instanceof Error ? cause.message : "Không khởi động được Huobao."; throw cause; } }
-  return { version: "5.0.4", phase: state.phase, error: state.error, installing: !!state.installing, installed: state.installed, running: !!state.child && state.child.exitCode === null, url: state.origin, dataDirectory: host.dataDirectory, settings: state.settings };
+  if (action === "open" && !state.starting && (!state.child || state.child.exitCode !== null)) {
+    const current = state; current.error = "";
+    current.starting = start(current).catch(async cause => { const cancelled = current.setupAbort?.signal.aborted; await stopAndWait(current); if (!cancelled) { current.error = cause instanceof Error ? cause.message : "Không mở được Huobao."; current.phase = "Chưa mở được Huobao"; } }).finally(() => { current.starting = undefined; });
+  }
+  return { version: "5.0.4", phase: state.phase, error: state.error, installing: !!state.installing, starting: !!state.starting, installed: state.installed, running: !!state.child && state.child.exitCode === null && state.phase === "Đang chạy", url: host.pageProxyBase, dataDirectory: host.dataDirectory, sharedLibrary: `plugins/huobaoDrama/${createHash("sha256").update(host.directory).digest("hex").slice(0, 24)}`, settings: state.settings };
+}
+
+function proxyState(scope: string) {
+  return [...states.values()].find(state => createHash("sha256").update(state.host.directory).digest("hex").slice(0, 24) === scope);
+}
+export function pageProxyDirectory(scope: string) { return proxyState(scope)?.host.directory; }
+export async function pageProxy(request: Request, scope: string): Promise<Response> {
+  const state = proxyState(scope);
+  if (!state?.origin || !state.child || state.child.exitCode !== null) return new Response("Huobao chưa chạy. Hãy quay lại MacFlow và chọn Khởi động.", { status: 503 });
+  const url = new URL(request.url);
+  const base = state.host.pageProxyBase;
+  if (!url.pathname.startsWith(base)) return new Response("Đường dẫn Huobao không hợp lệ.", { status: 400 });
+  const target = new URL(url.pathname.slice(base.length) + url.search, `${state.origin}/`);
+  if (target.origin !== state.origin) return new Response("Đường dẫn Huobao không hợp lệ.", { status: 400 });
+  if (target.pathname === "/api/v1/auth/status" && request.method === "GET") return Response.json({ code: 200, data: { required: false, authenticated: true } });
+  const requestHeaders = new Headers(request.headers);
+  requestHeaders.set("authorization", `Bearer ${state.proxyToken}`);
+  const response = await fetch(target, { method: request.method, headers: requestHeaders, body: request.body, signal: request.signal, redirect: "manual", duplex: "half" });
+  const headers = new Headers(response.headers);
+  const location = headers.get("location");
+  if (location) {
+    const next = new URL(location, target);
+    if (next.origin !== state.origin) return new Response("Huobao trả về đường dẫn ngoài ứng dụng.", { status: 502 });
+    headers.set("location", `${base}${next.pathname.slice(1)}${next.search}${next.hash}`);
+  }
+  if (headers.get("content-type")?.includes("text/html") && request.method !== "HEAD") {
+    const html = (await response.text()).replace(/\b(src|href)="\/(?!\/)/g, `$1="${base}`).replace('baseURL:"/"', `baseURL:${JSON.stringify(base)}`);
+    headers.delete("content-length"); headers.delete("content-encoding"); headers.delete("etag");
+    return new Response(html, { status: response.status, headers });
+  }
+  return new Response(response.body, { status: response.status, headers });
 }
 export default { validateConfig: (config: Record<string, unknown>) => config, createTools: () => [] };

@@ -51,6 +51,15 @@ export default Router().post("/", validateFields({ name: u.nodePlugins.nodeNameS
   }
   const context = {
     directory, dataDirectory, pluginDirectory, studioRequestVersion: 2,
+    pageProxyBase: `/api/pluginPages/proxy/${name}/${createHash("sha256").update(directory).digest("hex").slice(0, 24)}/`,
+    async sharedAssetsDirectory() {
+      workspaceDirectory();
+      const root = await u.assets.getAssetsDirectory();
+      const path = `plugins/${name}/${createHash("sha256").update(directory).digest("hex").slice(0, 24)}`;
+      const target = await u.workspaceFile.resolveWorkspacePath(root, path, true);
+      await mkdir(target.path, { recursive: true });
+      return target.path;
+    },
     parseMedia,
     cancelStudioMedia(id: string) { return u.mediaTasks.cancel(workspaceDirectory(), [z.uuid().parse(id)], owner); },
     statusStudioMedia(ids: string[]) { return u.mediaTasks.status(workspaceDirectory(), z.array(z.uuid()).max(100).parse(ids), false, owner); },

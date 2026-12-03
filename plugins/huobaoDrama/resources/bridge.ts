@@ -14,16 +14,17 @@ export async function seedToonflowModels() {
   const { models, selected } = await call('/models')
   for (const type of ['text', 'image', 'video']) {
     const group = models.filter((item: any) => item.type === type)
-    if (selected[type]) for (const row of db.select().from(schema.aiServiceConfigs).where(eq(schema.aiServiceConfigs.serviceType, type)).all()) {
-      if (row.name.startsWith('[Toonflow] ')) await db.update(schema.aiServiceConfigs).set({ priority: 0 }).where(eq(schema.aiServiceConfigs.id, row.id))
+    for (const row of db.select().from(schema.aiServiceConfigs).where(eq(schema.aiServiceConfigs.serviceType, type)).all()) {
+      if (row.name.startsWith('[Toonflow] ')) await db.update(schema.aiServiceConfigs).set({ priority: 0, isActive: false }).where(eq(schema.aiServiceConfigs.id, row.id))
     }
     for (const item of group) {
       const stamp = new Date().toISOString()
       const name = `[Toonflow] ${item.providerLabel} · ${item.label}`
-      const existing = db.select().from(schema.aiServiceConfigs).where(and(eq(schema.aiServiceConfigs.serviceType, type), eq(schema.aiServiceConfigs.name, name))).get()
-      const values = { provider: type === 'text' ? 'openai' : 'toonflow', name, baseUrl: origin, apiKey: token, model: JSON.stringify([item.bridgeId]), updatedAt: stamp }
-      if (existing) await db.update(schema.aiServiceConfigs).set({ ...values, priority: selected[type] === item.bridgeId ? 100 : 0 }).where(eq(schema.aiServiceConfigs.id, existing.id))
-      else await db.insert(schema.aiServiceConfigs).values({ ...values, serviceType: type, isActive: true, priority: selected[type] === item.bridgeId ? 100 : 0, createdAt: stamp })
+      const existing = db.select().from(schema.aiServiceConfigs).where(and(eq(schema.aiServiceConfigs.serviceType, type), eq(schema.aiServiceConfigs.model, JSON.stringify([item.bridgeId])))).all().find(row => row.name.startsWith('[Toonflow] '))
+      const preferred = (selected[type] || group[0]?.bridgeId) === item.bridgeId
+      const values = { provider: type === 'text' ? 'openai' : 'toonflow', name, baseUrl: origin, apiKey: token, model: JSON.stringify([item.bridgeId]), isActive: true, priority: preferred ? 100 : 0, updatedAt: stamp }
+      if (existing) await db.update(schema.aiServiceConfigs).set(values).where(eq(schema.aiServiceConfigs.id, existing.id))
+      else await db.insert(schema.aiServiceConfigs).values({ ...values, serviceType: type, createdAt: stamp })
     }
   }
 }

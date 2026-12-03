@@ -6,6 +6,7 @@ import bridgeSource from "../resources/bridge.ts" with { type: "text" };
 import errorSource from "../resources/vietnameseErrors.ts" with { type: "text" };
 import pickerSource from "../resources/toonflowAssetPicker.vue" with { type: "text" };
 import pickerState from "../resources/useToonflowAssetPicker.ts" with { type: "text" };
+import urlHelper from "../resources/toonflowUrls.ts" with { type: "text" };
 import inlineMessages from "../resources/inlineVietnamese.json";
 import inlineHelper from "../resources/inlineVietnamese.ts" with { type: "text" };
 import vietnameseFonts from "@toonflow/assets/fonts/vietnameseFonts.json";
@@ -49,6 +50,7 @@ export async function patchResource(root: string) {
   }
   for (const [sources, text] of inlineMessages as [string[], string][]) for (const source of sources) inlineDictionary[source] = text;
   await writeAtomic(resolve(root, "frontend/app/composables/useToonflowAssetPicker.ts"), pickerState);
+  await writeAtomic(resolve(root, "frontend/app/composables/toonflowUrls.ts"), urlHelper);
   await writeAtomic(resolve(root, "frontend/app/components/toonflowAssetPicker.vue"), pickerSource);
   await replace("frontend/app/app.vue", "  <MigrateOverlay />", "  <MigrateOverlay />\n  <toonflowAssetPicker />");
   await replace("frontend/app/app.vue", "import { onMounted } from 'vue'", "import { onMounted } from 'vue'\nimport toonflowAssetPicker from '~/components/toonflowAssetPicker.vue'");
@@ -64,7 +66,16 @@ export async function patchResource(root: string) {
     .replace("  }\n  input.click()\n}", "}"));
   detail = detail.replace(/<script setup(?: lang="ts")?>/, tag => `${tag}\nimport { chooseToonflowFile } from '~/composables/useToonflowAssetPicker'`);
   await writeAtomic(detailPath, detail);
-  await replace("frontend/app/composables/useApi.ts", "const BASE = '/api/v1'", "import { vietnameseError } from './vietnameseErrors'\nconst BASE = '/api/v1'");
+  await replace("frontend/app/composables/useApi.ts", "const BASE = '/api/v1'", "import { vietnameseError } from './vietnameseErrors'\nimport { toonflowBase } from './toonflowUrls'\nconst BASE = `${toonflowBase()}api/v1`");
+  await replace("frontend/app/composables/useAgent.ts", "fetch(`/api/v1/agent/", "fetch(`${toonflowBase()}api/v1/agent/");
+  await replace("frontend/app/composables/useTour.ts", "fetch('/api/v1/settings/tours-seen'", "fetch(`${toonflowBase()}api/v1/settings/tours-seen`");
+  for (const file of ["useAgent.ts", "useTour.ts"]) {
+    const path = resolve(root, "frontend/app/composables", file);
+    await writeAtomic(path, `import { toonflowBase } from './toonflowUrls'\n${await readFile(path, "utf8")}`);
+  }
+  await replace("frontend/app/composables/useMedia.ts", "  el.src = orig", "  el.src = toonflowUrl(orig)");
+  const mediaPath = resolve(root, "frontend/app/composables/useMedia.ts");
+  await writeAtomic(mediaPath, `import { toonflowUrl } from './toonflowUrls'\n${await readFile(mediaPath, "utf8")}`);
   await replace("frontend/app/composables/useApi.ts", "json.message || `${resp.status}`", "vietnameseError(json.message || '') || json.message || `Lỗi HTTP ${resp.status}`");
   await replace("frontend/app/composables/useToast.ts", "export function parseErrorDetail(", "function parseOriginalErrorDetail(");
   const toastPath = resolve(root, "frontend/app/composables/useToast.ts");
@@ -79,6 +90,18 @@ export async function patchResource(root: string) {
   const settingsPath = resolve(root, "frontend/app/pages/settings.vue");
   let settings = await readFile(settingsPath, "utf8");
   settings = settings.replace(/const contentLangOptions = \[[\s\S]*?\]/, "const contentLangOptions = [{ value: 'vi', label: 'Tiếng Việt', shortLabel: 'Tiếng Việt' }]").replace("const contentLanguage = ref('zh')", "const contentLanguage = ref('vi')");
+  const aiPanel = /        <!-- ===== AI 服务配置 ===== -->[\s\S]*?(?=        <!-- ===== 风格预设 ===== -->)/;
+  if (!aiPanel.test(settings)) throw new Error("Không xác định được phần cấu hình AI Huobao để tích hợp MacFlow.");
+  settings = settings.replace(aiPanel, `        <div v-if="tab === 'ai'" class="settings-scroll">
+          <div class="settings-head"><h2 class="settings-title">AI dùng chung với MacFlow</h2><p class="settings-desc">Mô hình và khóa API được quản lý trong MacFlow. Chọn mô hình sử dụng ở bảng cài đặt kết nối phía trên Huobao rồi lưu và đồng bộ.</p></div>
+          <section class="card svc-group" style="padding:20px;display:flex;gap:12px;flex-wrap:wrap">
+            <button class="btn btn-primary" @click="openMacflowSettings('languageModel')">Mô hình văn bản</button>
+            <button class="btn btn-primary" @click="openMacflowSettings('mediaModel')">Mô hình ảnh và video</button>
+          </section>
+        </div>
+
+`);
+  settings = settings.replace(/<script setup(?: lang="ts")?>/, tag => `${tag}\nfunction openMacflowSettings(panel) { if (window.parent !== window) window.parent.postMessage({ type: 'toonflow:open-settings', panel }, window.location.origin) }`);
   await writeAtomic(settingsPath, settings);
   await replace("frontend/nuxt.config.ts", "title: '火宝短剧'", "title: 'Huobao Drama'");
   for (const path of ["backend/src/services/app-settings.ts", "backend/src/routes/skills.ts", "backend/src/routes/prompts.ts"]) await replace(path, "['zh', 'en', 'ja', 'ko']", "['zh', 'en', 'ja', 'ko', 'vi']");
@@ -89,6 +112,12 @@ export async function patchResource(root: string) {
   await replace("backend/src/index.ts", "serve({ fetch: app.fetch, port })", "serve({ fetch: app.fetch, port, hostname: '127.0.0.1' })");
   await replace("backend/src/services/ai.ts", "image: ['openai', 'gemini', 'volcengine']", "image: ['toonflow', 'openai', 'gemini', 'volcengine']");
   await replace("backend/src/services/ai.ts", "video: ['volcengine', 'minimax', 'aliyun']", "video: ['toonflow', 'volcengine', 'minimax', 'aliyun']");
+  // Retain independent Huobao configs in SQLite, but route this integration only
+  // through currently available MacFlow models (including explicit config IDs).
+  await replace("backend/src/services/ai.ts", "r.isActive && isOfficialProvider(serviceType, r.provider)", "r.isActive && r.name.startsWith('[Toonflow] ') && r.baseUrl === process.env.TOONFLOW_BRIDGE_ORIGIN && isOfficialProvider(serviceType, r.provider)");
+  await replace("backend/src/services/ai.ts", "if (!row || !row.isActive)", "if (!row || !row.isActive || !row.name.startsWith('[Toonflow] ') || row.baseUrl !== process.env.TOONFLOW_BRIDGE_ORIGIN)");
+  await replace("backend/src/routes/aiConfigs.ts", "if (serviceType) rows = rows.filter(r => r.serviceType === serviceType)", "rows = rows.filter(r => r.isActive && r.name.startsWith('[Toonflow] ') && r.baseUrl === process.env.TOONFLOW_BRIDGE_ORIGIN)\n  if (serviceType) rows = rows.filter(r => r.serviceType === serviceType)");
+  await replace("backend/src/index.ts", "api.route('/ai-configs', aiConfigs)", "api.use('/ai-configs/*', async (c, next) => c.req.method === 'GET' ? next() : c.json({ code: 409, message: 'Hãy cấu hình mô hình trong MacFlow rồi lưu và đồng bộ kết nối Huobao.' }, 409))\napi.route('/ai-configs', aiConfigs)");
   await replace("backend/src/services/adapters/registry.ts", "export const imageAdapters", "import { toonflowImage, toonflowVideo } from '../toonflowBridge.js'\nexport const imageAdapters");
   await replace("backend/src/services/adapters/registry.ts", "  openai: new OpenAIImageAdapter(),", "  toonflow: toonflowImage,\n  openai: new OpenAIImageAdapter(),");
   await replace("backend/src/services/adapters/registry.ts", "  minimax: new MiniMaxVideoAdapter(),", "  toonflow: toonflowVideo,\n  minimax: new MiniMaxVideoAdapter(),");
@@ -118,6 +147,7 @@ export async function patchResource(root: string) {
   for (const [description, translated] of Object.entries(presetDescriptions)) schema = schema.replace(`description: '${description}'`, `description: '${translated}'`);
   await writeAtomic(schemaPath, schema);
   await replace("backend/src/index.ts", "api.route('/server-update', serverUpdate)", "api.use('/server-update/*', async (c, next) => c.req.method === 'GET' ? next() : c.json({ code: 409, message: 'Hãy cập nhật Huobao bằng tệp plugin trong Toonflow.' }, 409))\napi.route('/server-update', serverUpdate)");
+  await replace("backend/src/index.ts", "api.route('/storage', storage)", "api.use('/storage/gc', c => c.json({ code: 409, message: 'Đây là kho tài nguyên dùng chung của MacFlow. Không dọn theo tham chiếu riêng của Huobao.' }, 409))\napi.route('/storage', storage)");
   for (const directory of ["backend", "frontend"]) {
     const path = resolve(root, directory, "package-lock.json");
     const lock = JSON.parse(await readFile(path, "utf8"));
@@ -130,6 +160,14 @@ export async function patchResource(root: string) {
       if (entry.isDirectory()) { if (entry.name !== "locales") await localize(path); continue; }
       if (!/\.(vue|ts)$/.test(entry.name) || ["vietnameseErrors.ts", "i18n.ts"].includes(entry.name)) continue;
       let source = await readFile(path, "utf8");
+      if (entry.name.endsWith(".vue")) {
+        // Scope display URLs at their binding boundary. Do not rewrite API JSON:
+        // those paths are also saved back into projects and sent to generation.
+        let scoped = false;
+        source = source.replace(/:(src|href|poster)="([^"]+)"/g, (_all, name: string, value: string) => { scoped = true; return `:${name}="toonflowUrl(${value})"`; });
+        if (scoped) source = source.replace(/<script setup(?: lang="ts")?>/, tag => `${tag}\nimport { toonflowUrl } from '~/composables/toonflowUrls'`);
+        source = source.replaceAll('referrerpolicy="no-referrer"', 'referrerpolicy="same-origin"');
+      }
       if (entry.name === "useAgent.ts") for (const [message, translated] of Object.entries(inlineDictionary)) {
         if (!/[…]|Agent 执行失败/.test(message)) continue;
         source = source.replaceAll(JSON.stringify(message), JSON.stringify(translated)).replaceAll(`'${message.replaceAll("'", "\\'")}'`, JSON.stringify(translated));

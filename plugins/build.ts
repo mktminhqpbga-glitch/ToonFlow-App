@@ -41,7 +41,7 @@ for (const [name, label] of plugins) {
     if (name === "huobaoDrama") {
       revision.update(await readFile(resolve(root, "packages/assets/fonts/vietnameseFonts.json")));
       revision.update(await readFile(resolve(root, "packages/assets/fonts/vietnamese.css")));
-      for (const file of ["src/resourcePatch.ts", "resources/bridge.ts", "resources/vietnamese.json", "resources/vietnameseErrors.ts", "resources/useToonflowAssetPicker.ts", "resources/toonflowAssetPicker.vue", "resources/inlineVietnamese.ts", "resources/inlineVietnamese.json", "../../packages/i18n/src/transform.ts"]) revision.update(await readFile(resolve(directory, file)));
+      for (const file of ["src/resourcePatch.ts", "resources/bridge.ts", "resources/vietnamese.json", "resources/vietnameseErrors.ts", "resources/useToonflowAssetPicker.ts", "resources/toonflowAssetPicker.vue", "resources/toonflowUrls.ts", "resources/inlineVietnamese.ts", "resources/inlineVietnamese.json", "../../packages/i18n/src/transform.ts"]) revision.update(await readFile(resolve(directory, file)));
     }
     const server = await Bun.build({ entrypoints: [resolve(directory, "src/service.ts")], target: "bun", minify: true, packages: "bundle", plugins: [{ name: "parserOnlySfc", setup(builder) {
       // Only parse SFC source; the browser distribution avoids optional template engines used by compileStyle/preprocessors.
