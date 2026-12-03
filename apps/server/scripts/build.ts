@@ -1,5 +1,5 @@
 import { $ } from "bun";
-import { cp, mkdir, realpath, rm, readdir, readFile } from "@toonflow/file";
+import { cp, mkdir, realpath, rm, readdir, readFile, writeAtomic } from "@toonflow/file";
 import { createHash } from "node:crypto";
 import { dirname, resolve } from "node:path";
 import config from "../../../electrobun.config";
@@ -29,6 +29,10 @@ for (const group of ["nodes", "tools", "ext"]) {
 const pluginRevision = `${config.app.version}:${pluginHash.digest("hex")}`;
 await $`${process.execPath} build src/index.ts --target=bun --minify --external @silvia-odwyer/photon-node --external @firecrawl/anydoc --external @firecrawl/anydoc-wasm --external just-bash --define ${`process.env.appVersion:${JSON.stringify(config.app.version)}`} --define ${`process.env.TOONFLOW_PLUGIN_REVISION:${JSON.stringify(pluginRevision)}`} --outdir ${outputDirectory}`.cwd(resolve(projectDir, "apps/server"));
 await $`${process.execPath} build src/utils/appUpdates/updateProcess.ts --target=bun --minify --outdir ${outputDirectory}`.cwd(resolve(projectDir, "apps/server"));
+const bootstrap = await Bun.build({ entrypoints: [resolve(projectDir, "apps/server/scripts/updateLocal.ts")], target: "bun", minify: true, define: { "process.env.TOONFLOW_BOOTSTRAP_WORKER": JSON.stringify(await readFile(resolve(outputDirectory, "updateProcess.js"), "utf8")) } });
+if (!bootstrap.success) throw new AggregateError(bootstrap.logs, "Không đóng gói được công cụ nâng cấp cục bộ.");
+await mkdir(resolve(projectDir, "plugins/dist"), { recursive: true });
+await writeAtomic(resolve(projectDir, "plugins/dist/updateLocal.js"), await bootstrap.outputs[0]!.text());
 await $`${process.execPath} build packages/ffmpeg/src/ffmpegWorker.ts --target=bun --minify --outdir ${outputDirectory}`.cwd(projectDir);
 await $`${process.execPath} build apps/server/src/utils/localModel/onnx/localModelProcess.ts --target=bun --minify --outdir ${outputDirectory}`.cwd(projectDir);
 await $`${process.execPath} build packages/tools/sandbox/src/sandboxProcess.ts --target=bun --minify --external just-bash --outdir ${outputDirectory}`.cwd(projectDir);

@@ -16,7 +16,8 @@ export async function updateStatus(dataDirectory: string, desktop: boolean) {
   const job = await jsonFile<UpdateJob | null>(resolve(root, "job.json"), null);
   const active = await jsonFile<ActiveVersion | null>(resolve(root, "active.json"), null);
   const manager = await jsonFile<{ pid?: number }>(resolve(root, "manager.json"), {});
-  return { supported, managed: process.env.TOONFLOW_UPDATE_MANAGED === "1" && alive(manager.pid), reason: supported ? "" : "Cập nhật mã nguồn cần bản server chạy từ Git và có Git/Bun trên máy. Bản desktop đóng gói dùng trình cập nhật gói cài đặt bên dưới.", currentCommit, branch: options.branch, directory, dataDirectory, active, job, sources: { official: await jsonFile<Candidate | null>(resolve(root, "official.json"), null), custom: await jsonFile<Candidate | null>(resolve(root, "custom.json"), null) } };
+  const localChanges = supported && !!(await command(["git", "status", "--porcelain"], directory));
+  return { supported, managed: process.env.TOONFLOW_UPDATE_MANAGED === "1" && alive(manager.pid), reason: supported ? "" : "Cập nhật mã nguồn cần bản server chạy từ Git và có Git/Bun trên máy. Bản desktop đóng gói dùng trình cập nhật gói cài đặt bên dưới.", currentCommit, localChanges, branch: options.branch, directory, dataDirectory, updateDirectory: root, active, job, sources: { official: await jsonFile<Candidate | null>(resolve(root, "official.json"), null), custom: await jsonFile<Candidate | null>(resolve(root, "custom.json"), null) } };
 }
 export async function checkSource(dataDirectory: string, source: UpdateSource, branch?: string) {
   const { directory, root } = paths(dataDirectory);
@@ -49,21 +50,22 @@ export async function checkSource(dataDirectory: string, source: UpdateSource, b
   await saveJson(resolve(root, "options.json"), { branch: selectedBranch });
   return candidate;
 }
-export async function beginUpdate(dataDirectory: string, source: UpdateSource, commit: string, version: string) {
+export async function beginUpdate(dataDirectory: string, source: UpdateSource, commit: string, version: string, workerOverride?: string) {
   const { directory, root } = paths(dataDirectory);
   if (process.env.TOONFLOW_UPDATE_MANAGED !== "1") throw new Error("Hãy khởi động server bằng bun run start:server để bật tự khởi động lại và khôi phục.");
+  const manager = await jsonFile<{ pid?: number }>(resolve(root, "manager.json"), {});
+  if (!alive(manager.pid)) throw new Error("Trình quản lý server đã dừng. Hãy khởi động lại bằng bun run start:server trước khi cập nhật.");
   if ((await jsonFile<UpdateJob | null>(resolve(root, "job.json"), null))?.running) throw new Error("Một bản cập nhật vẫn đang được xử lý hoặc khôi phục.");
   const candidate = await jsonFile<Candidate | null>(resolve(root, `${source}.json`), null);
   if (!candidate?.available || candidate.commit !== commit || Date.now() - candidate.checkedAt > 3600000) throw new Error("Kết quả kiểm tra đã thay đổi hoặc hết hạn. Hãy kiểm tra lại trước khi cập nhật.");
   if (await command(["git", "rev-parse", "HEAD"], directory) !== candidate.currentCommit) throw new Error("Mã đang chạy đã thay đổi. Hãy kiểm tra cập nhật lại.");
-  if (await command(["git", "status", "--porcelain"], directory)) throw new Error("Mã nguồn có thay đổi hoặc tệp mới chưa commit. Hãy commit trước để bản cập nhật giữ đầy đủ thay đổi.");
   await mkdir(root, { recursive: true, mode: 0o700 });
   const lock = await operationLock(root);
   await lock.close();
   const id = crypto.randomUUID();
   const job: UpdateJob = { id, source, candidate, phase: "Đang chuẩn bị tải mã nguồn", running: true, previous: directory, stage: resolve(root, "versions", id), dataDirectory, root, port: Number(process.env.TOONFLOW_SERVER_PORT || 3000), version: candidate.version || version, updatedAt: Date.now() };
   try {
-    const worker = resolve(directory, "build/server/updateProcess.js"); await access(worker);
+    const worker = workerOverride || resolve(directory, "build/server/updateProcess.js"); await access(worker);
     await saveJson(resolve(root, "job.json"), job);
     const log = await open(resolve(root, `${id}.log`), "a", 0o600);
     try {
@@ -72,7 +74,12 @@ export async function beginUpdate(dataDirectory: string, source: UpdateSource, c
       await saveJson(resolve(root, "operation.lock"), { pid: child.pid });
       child.unref();
     } finally { await log.close(); }
-  } catch (cause) { await rm(resolve(root, "operation.lock"), { force: true }); throw cause; }
+  } catch (cause) {
+    job.running = false; job.phase = "Chưa khởi động được tiến trình cập nhật"; job.error = cause instanceof Error ? cause.message : String(cause);
+    await saveJson(resolve(root, "job.json"), job);
+    await rm(resolve(root, "operation.lock"), { force: true });
+    throw cause;
+  }
   return job;
 }
 export async function cleanupEntries(dataDirectory: string) {

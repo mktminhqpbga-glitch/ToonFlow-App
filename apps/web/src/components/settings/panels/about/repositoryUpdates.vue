@@ -3,6 +3,7 @@
     <header><h3>Cập nhật ứng dụng</h3><span v-if="status?.currentCommit">Commit đang chạy: <code>{{ status.currentCommit.slice(0, 10) }}</code></span></header>
     <p v-if="status && !status.supported" role="status">{{ status.reason }}</p>
     <p v-else-if="status && !status.managed" role="status">Khởi động bằng <code>bun run start:server</code> để bật tự chạy lại server và khôi phục khi cập nhật lỗi.</p>
+    <p v-if="status?.localChanges" role="status">Có sửa đổi cục bộ chưa commit. Ứng dụng sẽ tự sao lưu và ghép lại mã nguồn; các tệp đóng gói được biên dịch lại. Không cần Git stash.</p>
     <div class="sourceGrid">
       <article v-for="source in sources" :key="source.id">
         <h4>{{ source.label }}</h4><a :href="`https://github.com/${source.repository}`" target="_blank" rel="noopener noreferrer">{{ source.repository }}</a>
@@ -18,7 +19,7 @@
         </div>
       </article>
     </div>
-    <div v-if="status?.job" class="jobStatus" aria-live="polite"><strong>{{ status.job.phase }}</strong><p v-if="status.job.error" role="alert">{{ status.job.error }}</p><p v-if="status.job.running">Có thể đóng bảng này. Tiến trình cập nhật vẫn tiếp tục; server sẽ tạm ngắt kết nối lúc chuyển phiên bản.</p></div>
+    <div v-if="status?.job" class="jobStatus" aria-live="polite"><strong>{{ status.job.phase }}</strong><p v-if="status.job.sourceBackup">Bản sao mã nguồn cục bộ: {{ status.job.sourceBackup }}</p><p v-if="status.job.error" role="alert">{{ status.job.error }}</p><p v-if="status.job.running">Có thể đóng bảng này. Tiến trình cập nhật vẫn tiếp tục; server sẽ tạm ngắt kết nối lúc chuyển phiên bản.</p></div>
     <p v-if="error" role="alert">{{ error }}</p>
     <div class="cleanupActions"><el-button :loading="listing" :disabled="working || !!status?.job?.running" @click="listEntries">Dọn bản chương trình và bản sao dữ liệu cũ</el-button></div>
     <template v-if="entries">
@@ -37,7 +38,7 @@ import { onMounted, onScopeDispose, ref } from "vue";
 import http from "@/lib/http";
 type Source = "official" | "custom";
 type Candidate = { available: boolean; version: string; commit: string; branch: string; changes: string[] };
-type Status = { supported: boolean; managed: boolean; reason: string; currentCommit: string; branch: string; sources: Record<Source, Candidate | null>; job: { id: string; phase: string; running: boolean; error?: string } | null };
+type Status = { supported: boolean; managed: boolean; reason: string; currentCommit: string; localChanges: boolean; branch: string; sources: Record<Source, Candidate | null>; job: { id: string; phase: string; running: boolean; error?: string; sourceBackup?: string } | null };
 type Entry = { id: string; type: string; path: string; bytes: number; protected: boolean };
 const sources: { id: Source; label: string; repository: string }[] = [{ id: "official", label: "Bản từ tác giả gốc", repository: "HBAI-Ltd/Toonflow-app" }, { id: "custom", label: "Bản ứng dụng tùy chỉnh", repository: "mktminhqpbga-glitch/ToonFlow-App" }];
 const status = ref<Status>(); const branch = ref(""); const checking = ref<Source>(); const working = ref(false); const error = ref("");

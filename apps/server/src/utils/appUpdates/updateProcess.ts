@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { cp, mkdir, open, rename, rm, statfs, stat, access } from "@toonflow/file";
 import { alive, command, directoryBytes, jsonFile, saveJson, within } from "./shared";
 import type { ActiveVersion, UpdateJob } from "./shared";
+import { snapshotSource, applySourceSnapshot, sourceUnchanged } from "./sourceSnapshot";
 
 const mode = process.argv[2];
 const root = resolve(process.argv[3]!);
@@ -62,16 +63,28 @@ async function install() {
   job.workerPid = process.pid;
   let switching = false;
   try {
+    await change(job, "Đang sao lưu mã nguồn và thay đổi cục bộ");
+    const sourceSnapshot = await snapshotSource(job.previous, resolve(root, "sources", job.id), job.candidate.currentCommit);
+    job.localChanges = sourceSnapshot.localChanges;
+    if (job.localChanges) job.sourceBackup = sourceSnapshot.directory;
     await change(job, "Đang tải mã nguồn");
     await mkdir(dirname(job.stage), { recursive: true, mode: 0o700 });
     await command(["git", "clone", "--no-hardlinks", "--no-checkout", job.previous, job.stage], root);
     await command(["git", "checkout", "-b", "toonflowManaged", job.candidate.currentCommit], job.stage);
+    if (job.localChanges) { await change(job, "Đang giữ các sửa đổi cục bộ trong bản cập nhật riêng"); await applySourceSnapshot(job.stage, sourceSnapshot); }
     const remote = `https://github.com/${job.candidate.repository}.git`;
     await command(["git", "fetch", "--no-tags", remote, `${job.candidate.ref}:refs/toonflow/incoming`], job.stage);
     if (await command(["git", "rev-parse", "refs/toonflow/incoming^{commit}"], job.stage) !== job.candidate.commit) throw new Error("Nguồn cập nhật đã đổi sau khi kiểm tra. Hãy kiểm tra lại.");
     await change(job, job.source === "official" ? "Đang kiểm tra tương thích với bản tác giả" : "Đang ghép các thay đổi từ repo tùy chỉnh");
-    try { await command(["git", "-c", "user.name=Toonflow Updater", "-c", "user.email=updater@localhost", "merge", "--no-edit", "--no-ff", "refs/toonflow/incoming"], job.stage); }
-    catch { throw new Error("Bản cập nhật có xung đột với phần tùy chỉnh. Bản đang dùng được giữ nguyên; cần xử lý xung đột trước khi cập nhật."); }
+    try { await command(["git", "-c", "core.hooksPath=/dev/null", "-c", "user.name=Toonflow Updater", "-c", "user.email=updater@localhost", "merge", "--no-edit", "--no-ff", "refs/toonflow/incoming"], job.stage); }
+    catch {
+      const conflicts = await command(["git", "diff", "--name-only", "--diff-filter=U"], job.stage);
+      throw new Error(`Bản cập nhật xung đột tại: ${conflicts || 'mã nguồn'}. Bản đang dùng và bản sao thay đổi cục bộ được giữ nguyên; chưa áp dụng cập nhật.`);
+    }
+    if (job.source === "custom") {
+      const metadata = await jsonFile<{ version?: string }>(resolve(job.stage, "appVersion.json"), {});
+      if (metadata.version && /^\d+\.\d+\.\d+(?:[-+][a-zA-Z0-9.-]+)?$/.test(metadata.version)) job.version = metadata.version;
+    }
     await command(["git", "remote", "set-url", "origin", "https://github.com/mktminhqpbga-glitch/ToonFlow-App.git"], job.stage);
     console.log(await command(["git", "log", "--oneline", `${job.candidate.currentCommit}..HEAD`], job.stage));
     const env = { ...process.env, PATH: `${dirname(process.execPath)}${delimiter}${process.env.PATH || ""}`, appVersion: job.version };
@@ -94,6 +107,7 @@ async function install() {
     job.switching = true;
     await change(job, "Đang khóa thao tác mới và chờ tác vụ cuối hoàn tất");
     await waitIdle(job);
+    if (!await sourceUnchanged(job.previous, sourceSnapshot)) throw new Error("Có chỉnh sửa cục bộ mới trong lúc biên dịch. Bản đang chạy được giữ nguyên; hãy kiểm tra và cập nhật lại để sao lưu thay đổi mới nhất.");
     switching = true; job.handoff = true;
     await change(job, "Đang dừng server để sao lưu dữ liệu nhất quán");
     await saveJson(resolve(root, "hold.json"), { hold: true });
