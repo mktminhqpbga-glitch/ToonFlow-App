@@ -2,6 +2,8 @@ import { resolve } from "node:path";
 import { access, mkdir, open, readdir, realpath, rm } from "@toonflow/file";
 import { alive, command, directoryBytes, jsonFile, repositories, saveJson, updateRoot, within, operationLock } from "./shared";
 import type { ActiveVersion, Candidate, UpdateJob, UpdateSource } from "./shared";
+import { getRunningBuild } from "./buildInfo";
+import { readUpdateLog } from "./log";
 
 function paths(dataDirectory: string) {
   const directory = process.env.TOONFLOW_APP_DIRECTORY || resolve(import.meta.dirname, "../../../../..");
@@ -17,7 +19,20 @@ export async function updateStatus(dataDirectory: string, desktop: boolean) {
   const active = await jsonFile<ActiveVersion | null>(resolve(root, "active.json"), null);
   const manager = await jsonFile<{ pid?: number }>(resolve(root, "manager.json"), {});
   const localChanges = supported && !!(await command(["git", "status", "--porcelain"], directory));
-  return { supported, managed: process.env.TOONFLOW_UPDATE_MANAGED === "1" && alive(manager.pid), reason: supported ? "" : "Cập nhật mã nguồn cần bản server chạy từ Git và có Git/Bun trên máy. Bản desktop đóng gói dùng trình cập nhật gói cài đặt bên dưới.", currentCommit, localChanges, branch: options.branch, directory, dataDirectory, updateDirectory: root, active, job, sources: { official: await jsonFile<Candidate | null>(resolve(root, "official.json"), null), custom: await jsonFile<Candidate | null>(resolve(root, "custom.json"), null) } };
+  const runningBuild = getRunningBuild();
+  const appliedCommit = runningBuild?.commit || currentCommit;
+  const sources = { official: await jsonFile<Candidate | null>(resolve(root, "official.json"), null), custom: await jsonFile<Candidate | null>(resolve(root, "custom.json"), null) };
+  for (const source of Object.values(sources)) {
+    if (!source) continue;
+    source.available = source.commit !== appliedCommit;
+    if (source.available && supported) try { await command(["git", "merge-base", "--is-ancestor", source.commit, appliedCommit], directory); source.available = false; } catch { /* Not included in this running build. */ }
+  }
+  return { supported, managed: process.env.TOONFLOW_UPDATE_MANAGED === "1" && alive(manager.pid), reason: supported ? "" : "Cập nhật mã nguồn cần bản server chạy từ Git và có Git/Bun trên máy. Bản desktop đóng gói dùng trình cập nhật gói cài đặt bên dưới.", currentCommit, runningBuild, localChanges, branch: options.branch, directory, dataDirectory, updateDirectory: root, active, job, sources };
+}
+export async function updateLog(dataDirectory: string) {
+  const { root } = paths(dataDirectory);
+  const job = await jsonFile<UpdateJob | null>(resolve(root, "job.json"), null);
+  return { id: job?.id, ...await readUpdateLog(root, job?.id) };
 }
 export async function checkSource(dataDirectory: string, source: UpdateSource, branch?: string) {
   const { directory, root } = paths(dataDirectory);
@@ -41,8 +56,9 @@ export async function checkSource(dataDirectory: string, source: UpdateSource, b
   const match = lines.find(line => line.endsWith(`${ref}^{}`)) || lines.find(line => line.endsWith(`\t${ref}`));
   const commit = match?.split(/\s/)[0];
   if (!commit || !/^[a-f0-9]{40}$/.test(commit)) throw new Error("Không tìm thấy nhánh hoặc phiên bản đã chọn trên GitHub.");
-  let available = commit !== currentCommit;
-  if (available) try { await command(["git", "merge-base", "--is-ancestor", commit, "HEAD"], directory); available = false; } catch { /* A remote commit may not have been downloaded yet. */ }
+  const appliedCommit = getRunningBuild()?.commit || currentCommit;
+  let available = commit !== appliedCommit;
+  if (available) try { await command(["git", "merge-base", "--is-ancestor", commit, appliedCommit], directory); available = false; } catch { /* A remote commit may not have been downloaded yet. */ }
   let changes: string[] = [];
   try { changes = (await command(["git", "log", "--format=%h %s", "-12", `HEAD..${commit}`], directory)).split("\n").filter(Boolean); } catch { /* Full changes are written to the installation log after fetch. */ }
   const candidate: Candidate = { source, repository, ref, version, branch: selectedBranch, commit, currentCommit, available, checkedAt: Date.now(), changes };
@@ -63,7 +79,8 @@ export async function beginUpdate(dataDirectory: string, source: UpdateSource, c
   const lock = await operationLock(root);
   await lock.close();
   const id = crypto.randomUUID();
-  const job: UpdateJob = { id, source, candidate, phase: "Đang chuẩn bị tải mã nguồn", running: true, previous: directory, stage: resolve(root, "versions", id), dataDirectory, root, port: Number(process.env.TOONFLOW_SERVER_PORT || 3000), version: candidate.version || version, updatedAt: Date.now() };
+  const now = Date.now();
+  const job: UpdateJob = { id, source, candidate, phase: "Đang chuẩn bị tải mã nguồn", step: "backupSource", running: true, previous: directory, stage: resolve(root, "versions", id), dataDirectory, root, port: Number(process.env.TOONFLOW_SERVER_PORT || 3000), version: candidate.version || version, startedAt: now, phaseStartedAt: now, updatedAt: now };
   try {
     const worker = workerOverride || resolve(directory, "build/server/updateProcess.js"); await access(worker);
     await saveJson(resolve(root, "job.json"), job);
@@ -75,7 +92,7 @@ export async function beginUpdate(dataDirectory: string, source: UpdateSource, c
       child.unref();
     } finally { await log.close(); }
   } catch (cause) {
-    job.running = false; job.phase = "Chưa khởi động được tiến trình cập nhật"; job.error = cause instanceof Error ? cause.message : String(cause);
+    job.running = false; job.finishedAt = Date.now(); job.phase = "Chưa khởi động được tiến trình cập nhật"; job.error = cause instanceof Error ? cause.message : String(cause);
     await saveJson(resolve(root, "job.json"), job);
     await rm(resolve(root, "operation.lock"), { force: true });
     throw cause;

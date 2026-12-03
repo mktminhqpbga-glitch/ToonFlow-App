@@ -1,6 +1,16 @@
 <template>
   <section class="repositoryUpdates" aria-label="Cập nhật ứng dụng">
-    <header><h3>Cập nhật ứng dụng</h3><span v-if="status?.currentCommit">Commit đang chạy: <code>{{ status.currentCommit.slice(0, 10) }}</code></span></header>
+    <header><h3>Cập nhật ứng dụng</h3><span v-if="status?.runningBuild?.commit">Server đang chạy: <code :title="status.runningBuild.commit">{{ shortCommit(status.runningBuild.commit) }}</code></span></header>
+    <dl v-if="status?.runningBuild" class="buildIdentity">
+      <dt>Commit nguồn đã áp dụng</dt><dd><code :title="status.runningBuild.sourceCommit">{{ shortCommit(status.runningBuild.sourceCommit) }}</code></dd>
+      <dt>Commit của bản build đang chạy</dt><dd><code :title="status.runningBuild.commit">{{ shortCommit(status.runningBuild.commit) }}</code></dd>
+      <dt>Mã bản build</dt><dd><code :title="status.runningBuild.id">{{ status.runningBuild.id }}</code></dd>
+      <dt>Biên dịch lúc</dt><dd>{{ dateTime(status.runningBuild.builtAt) }}</dd>
+      <dt>Git trong thư mục mã nguồn</dt><dd><code :title="status.currentCommit">{{ shortCommit(status.currentCommit) }}</code></dd>
+    </dl>
+    <p v-else-if="status">Bản server này chưa có thông tin build được đóng gói. Git trong thư mục: <code>{{ shortCommit(status.currentCommit) }}</code>. Cập nhật để xác nhận chính xác bản đang chạy.</p>
+    <p v-if="status?.runningBuild?.commit && status.currentCommit !== status.runningBuild.commit" role="status">Git trong thư mục đã khác bản build đang chạy. Thông tin server ở trên lấy từ chính chương trình đã khởi động.</p>
+    <p v-if="status?.runningBuild?.localChanges" role="status">Thư mục mã nguồn có tệp chưa commit tại thời điểm biên dịch bản này.</p>
     <p v-if="status && !status.supported" role="status">{{ status.reason }}</p>
     <p v-else-if="status && !status.managed" role="status">Khởi động bằng <code>bun run start:server</code> để bật tự chạy lại server và khôi phục khi cập nhật lỗi.</p>
     <p v-if="status?.localChanges" role="status">Có sửa đổi cục bộ chưa commit. Ứng dụng sẽ tự sao lưu và ghép lại mã nguồn; các tệp đóng gói được biên dịch lại. Không cần Git stash.</p>
@@ -19,7 +29,22 @@
         </div>
       </article>
     </div>
-    <div v-if="status?.job" class="jobStatus" aria-live="polite"><strong>{{ status.job.phase }}</strong><p v-if="status.job.sourceBackup">Bản sao mã nguồn cục bộ: {{ status.job.sourceBackup }}</p><p v-if="status.job.error" role="alert">{{ status.job.error }}</p><p v-if="status.job.running">Có thể đóng bảng này. Tiến trình cập nhật vẫn tiếp tục; server sẽ tạm ngắt kết nối lúc chuyển phiên bản.</p></div>
+    <div v-if="status?.job" class="jobStatus">
+      <strong aria-live="polite">{{ status.job.phase }}</strong>
+      <p>Commit đang cập nhật: <code :title="status.job.candidate?.commit">{{ shortCommit(status.job.candidate?.commit) }}</code><template v-if="status.job.mergedCommit"> · Sau khi ghép: <code :title="status.job.mergedCommit">{{ shortCommit(status.job.mergedCommit) }}</code></template></p>
+      <p v-if="status.job.startedAt">Tổng thời gian: {{ duration((status.job.finishedAt || now) - status.job.startedAt) }}<template v-if="status.job.running && status.job.phaseStartedAt"> · Giai đoạn hiện tại: {{ duration(now - status.job.phaseStartedAt) }}</template></p>
+      <ol v-if="stepIndex >= 0" class="updateSteps" aria-label="Các bước cập nhật"><li v-for="(step, index) in steps" :key="step.id" :class="{ done: index < stepIndex || status.job.step === 'complete', active: index === stepIndex && status.job.running, failed: index === stepIndex && !!status.job.error }" :aria-current="index === stepIndex ? 'step' : undefined">{{ step.label }}</li></ol>
+      <p v-if="status.job.sourceBackup">Bản sao mã nguồn cục bộ: {{ status.job.sourceBackup }}</p>
+      <p v-if="status.job.error" role="alert">{{ status.job.error }}</p>
+      <p v-if="status.job.running">Có thể đóng bảng này. Tiến trình cập nhật vẫn tiếp tục; server sẽ tạm ngắt kết nối lúc chuyển phiên bản.</p>
+      <details @toggle="toggleLog"><summary>Nhật ký cập nhật</summary>
+        <p v-if="status.job.currentCommand">Lệnh đang chạy: <code>{{ status.job.currentCommand }}</code></p>
+        <p v-if="log?.lastOutputAt">Đầu ra mới nhất: {{ dateTime(log.lastOutputAt) }}<template v-if="status.job.running"> · {{ duration(now - log.lastOutputAt) }} trước</template></p>
+        <p v-if="log?.truncated">Đang hiển thị phần cuối nhật ký, tối đa 64 KB.</p>
+        <p v-if="logError" role="alert">{{ logError }}</p>
+        <pre tabindex="0" aria-label="Nội dung nhật ký cập nhật">{{ log?.text || 'Chưa có dòng nhật ký. Nội dung sẽ tự làm mới khi bảng này đang mở.' }}</pre>
+      </details>
+    </div>
     <p v-if="error" role="alert">{{ error }}</p>
     <div class="cleanupActions"><el-button :loading="listing" :disabled="working || !!status?.job?.running" @click="listEntries">Dọn bản chương trình và bản sao dữ liệu cũ</el-button></div>
     <template v-if="entries">
@@ -34,31 +59,54 @@
   </section>
 </template>
 <script setup lang="ts">
-import { onMounted, onScopeDispose, ref } from "vue";
+import { computed, onMounted, onScopeDispose, ref } from "vue";
 import http from "@/lib/http";
 type Source = "official" | "custom";
 type Candidate = { available: boolean; version: string; commit: string; branch: string; changes: string[] };
-type Status = { supported: boolean; managed: boolean; reason: string; currentCommit: string; localChanges: boolean; branch: string; sources: Record<Source, Candidate | null>; job: { id: string; phase: string; running: boolean; error?: string; sourceBackup?: string } | null };
+type BuildInfo = { id: string; commit: string; sourceCommit?: string; builtAt: number; localChanges: boolean };
+type Status = { supported: boolean; managed: boolean; reason: string; currentCommit: string; runningBuild?: BuildInfo | null; localChanges: boolean; branch: string; sources: Record<Source, Candidate | null>; job: { id: string; phase: string; running: boolean; error?: string; sourceBackup?: string; candidate?: { commit: string }; mergedCommit?: string; startedAt?: number; phaseStartedAt?: number; finishedAt?: number; step?: string; currentCommand?: string } | null };
+type UpdateLog = { id?: string; text: string; truncated: boolean; lastOutputAt: number | null };
 type Entry = { id: string; type: string; path: string; bytes: number; protected: boolean };
 const sources: { id: Source; label: string; repository: string }[] = [{ id: "official", label: "Bản từ tác giả gốc", repository: "HBAI-Ltd/Toonflow-app" }, { id: "custom", label: "Bản ứng dụng tùy chỉnh", repository: "mktminhqpbga-glitch/ToonFlow-App" }];
 const status = ref<Status>(); const branch = ref(""); const checking = ref<Source>(); const working = ref(false); const error = ref("");
 const listing = ref(false); const entries = ref<Entry[]>(); const selected = ref<Entry>(); const confirmation = ref(""); const deleteVisible = ref(false);
-let disposed = false; let timer: ReturnType<typeof setTimeout> | undefined; let waitingId = "";
-onScopeDispose(() => { disposed = true; clearTimeout(timer); });
+const steps = [{ id: "backupSource", label: "Sao lưu mã nguồn" }, { id: "downloadSource", label: "Tải bản mới" }, { id: "mergeSource", label: "Ghép sửa đổi" }, { id: "dependencies", label: "Cài thư viện" }, { id: "buildApplication", label: "Biên dịch ứng dụng" }, { id: "buildPlugins", label: "Biên dịch plugin" }, { id: "prepareSwitch", label: "Chờ tác vụ" }, { id: "backupData", label: "Sao lưu dữ liệu" }, { id: "activate", label: "Áp dụng plugin" }, { id: "verify", label: "Khởi động và xác nhận" }, { id: "complete", label: "Hoàn tất" }];
+const stepIndex = computed(() => steps.findIndex(step => step.id === status.value?.job?.step));
+const now = ref(Date.now()); const log = ref<UpdateLog>(); const logError = ref("");
+let showLog = false; let logLoading = false;
+let disposed = false; let timer: ReturnType<typeof setTimeout> | undefined; let clock: ReturnType<typeof setInterval> | undefined; let waitingId = "";
+const waitingKey = "toonflow:updateWaiting";
+function rememberWaiting(id: string) { waitingId = id; try { if (id) sessionStorage.setItem(waitingKey, id); else sessionStorage.removeItem(waitingKey); } catch { /* State remains available in the open panel. */ } }
+onScopeDispose(() => { disposed = true; clearTimeout(timer); clearInterval(clock); });
+function shortCommit(value?: string) { return value ? value.slice(0, 10) : "Chưa ghi nhận"; }
+function dateTime(value: number) { return new Date(value).toLocaleString("vi-VN"); }
+function duration(value: number) { const seconds = Math.max(0, Math.floor(value / 1000)); return seconds >= 3600 ? `${Math.floor(seconds / 3600)} giờ ${Math.floor(seconds % 3600 / 60)} phút` : `${Math.floor(seconds / 60)} phút ${seconds % 60} giây`; }
+async function readLog() {
+  if (!showLog || logLoading || !status.value?.job) return;
+  logLoading = true;
+  try { const value = await http<UpdateLog>({ method: "GET", url: "/api/appUpdates/log", timeout: 10000 }); if (!disposed && value.id === status.value?.job?.id) { log.value = value; logError.value = ""; } }
+  catch (cause) { if (!disposed) logError.value = message(cause); }
+  finally { logLoading = false; }
+}
+function toggleLog(event: Event) { showLog = (event.target as HTMLDetailsElement).open; if (showLog) void readLog(); }
 function message(cause: unknown) { return cause instanceof Error ? cause.message : "Không hoàn thành thao tác."; }
 async function refresh() {
   try {
     const value = await http<Status>({ method: "GET", url: "/api/appUpdates/status", timeout: 10000 });
     if (disposed) return;
     status.value = value; if (!branch.value) branch.value = value.branch;
-    if (waitingId && value.job?.id === waitingId && !value.job.running) { waitingId = ""; if (!value.job.error) window.location.reload(); }
-    if (error.value === "Đang chờ server khởi động lại…") error.value = "";
-  } catch (cause) { if (!disposed) error.value = status.value?.job?.running ? "Đang chờ server khởi động lại…" : message(cause); }
+    if (value.job?.running && waitingId !== value.job.id) rememberWaiting(value.job.id);
+    if (waitingId && value.job?.id === waitingId && !value.job.running) { rememberWaiting(""); if (!value.job.error) window.location.reload(); }
+    else if (waitingId && value.job?.id !== waitingId) rememberWaiting("");
+    if (error.value === "Chưa kết nối được server; đang thử lại…") error.value = "";
+    if (log.value?.id !== value.job?.id) log.value = undefined;
+    await readLog();
+  } catch (cause) { if (!disposed) error.value = status.value?.job?.running ? "Chưa kết nối được server; đang thử lại…" : message(cause); }
 }
 async function poll() { await refresh(); if (!disposed) timer = setTimeout(poll, status.value?.job?.running ? 2000 : 10000); }
-onMounted(poll);
+onMounted(() => { try { waitingId = sessionStorage.getItem(waitingKey) || ""; } catch { /* Continue without persisted browser state. */ } clock = setInterval(() => { now.value = Date.now(); }, 1000); void poll(); });
 async function check(source: Source) { working.value = true; checking.value = source; error.value = ""; try { await http({ method: "POST", url: "/api/appUpdates/check", data: { source, ...(source === "custom" ? { branch: branch.value } : {}) }, timeout: 60000 }); await refresh(); } catch (cause) { error.value = message(cause); } finally { working.value = false; checking.value = undefined; } }
-async function apply(source: Source) { const candidate = status.value?.sources[source]; if (!candidate?.available || working.value) return; working.value = true; error.value = ""; try { const job = await http<{ id: string }>({ method: "POST", url: "/api/appUpdates/apply", data: { source, commit: candidate.commit } }); waitingId = job.id; await refresh(); } catch (cause) { error.value = message(cause); } finally { working.value = false; } }
+async function apply(source: Source) { const candidate = status.value?.sources[source]; if (!candidate?.available || working.value) return; working.value = true; error.value = ""; try { const job = await http<{ id: string }>({ method: "POST", url: "/api/appUpdates/apply", data: { source, commit: candidate.commit } }); rememberWaiting(job.id); await refresh(); } catch (cause) { error.value = message(cause); } finally { working.value = false; } }
 async function listEntries() { listing.value = true; error.value = ""; try { entries.value = await http<Entry[]>({ method: "GET", url: "/api/appUpdates/entries", timeout: 120000 }); } catch (cause) { error.value = message(cause); } finally { listing.value = false; } }
 function chooseDelete(entry: Entry) { selected.value = entry; confirmation.value = ""; deleteVisible.value = true; }
 async function removeSelected() { if (!selected.value) return; working.value = true; error.value = ""; try { await http({ method: "POST", url: "/api/appUpdates/cleanup", data: { id: selected.value.id, confirmation: confirmation.value }, timeout: 120000 }); deleteVisible.value = false; await listEntries(); } catch (cause) { error.value = message(cause); } finally { working.value = false; } }
@@ -66,5 +114,11 @@ function bytes(value: number) { return value < 1048576 ? `${(value / 1024).toFix
 </script>
 <style scoped lang="scss">
 .repositoryUpdates { display: grid; gap: 14px; margin: 20px 0; padding: 18px; border: 1px solid var(--el-border-color); border-radius: 12px; header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; } h3,h4,p { margin: 0; } p { margin-block: 10px; line-height: 1.65; overflow-wrap: anywhere; } a { color: var(--el-color-primary); overflow-wrap: anywhere; } label { display: grid; gap: 8px; margin-top: 12px; } input { width: 100%; padding: 8px 10px; color: var(--el-text-color-primary); border: 1px solid var(--el-border-color); border-radius: 6px; background: var(--el-bg-color); } .sourceGrid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,280px),1fr)); gap: 14px; article { padding: 14px; border: 1px solid var(--el-border-color-light); border-radius: 10px; h4 { margin-bottom: 8px; } } } .sourceActions,.cleanupActions { display: flex; flex-wrap: wrap; gap: 8px; .el-button { margin: 0; height: auto; min-height: 32px; white-space: normal; } } .jobStatus { padding: 12px; background: var(--el-fill-color-light); border-radius: 8px; } .cleanupEntry { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-top: 1px solid var(--el-border-color-light); padding-top: 10px; div { min-width: 0; } } [role="alert"] { color: var(--el-color-danger); } }
+.repositoryUpdates {
+  .buildIdentity { display: grid; grid-template-columns: minmax(160px, auto) minmax(0, 1fr); gap: 8px 16px; margin: 0; padding: 12px; border-radius: 8px; background: var(--el-fill-color-light); dt { color: var(--el-text-color-secondary); } dd { margin: 0; overflow-wrap: anywhere; } }
+  .updateSteps { display: flex; flex-wrap: wrap; gap: 8px 22px; padding-inline-start: 22px; margin-block: 16px; li { padding: 4px 6px; color: var(--el-text-color-secondary); border-radius: 5px; &.done { color: var(--el-color-success); } &.active { background: var(--el-color-primary-light-9); color: var(--el-color-primary); font-weight: 600; } &.failed { color: var(--el-color-danger); } } }
+  .jobStatus { details { margin-top: 12px; summary { cursor: pointer; font-weight: 500; } pre { max-height: 320px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; padding: 12px; font-size: 12px; line-height: 1.5; background: var(--el-bg-color); border: 1px solid var(--el-border-color); border-radius: 6px; } } }
+}
+@media (max-width: 600px) { .repositoryUpdates .buildIdentity { grid-template-columns: minmax(0, 1fr); gap: 4px; dd { margin-bottom: 8px; } } }
 .deletePath { overflow-wrap: anywhere; }
 </style>

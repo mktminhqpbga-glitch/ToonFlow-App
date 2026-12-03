@@ -5,6 +5,7 @@ import { dirname, resolve } from "node:path";
 import config from "../../../electrobun.config";
 import copyDocumentPackages from "./copyDocumentPackages";
 import copySandboxPackages from "./copySandboxPackages";
+import { command } from "../src/utils/appUpdates/shared";
 
 const projectDir = resolve(import.meta.dirname, "../../..");
 const outputDirectory = resolve(projectDir, "build/server");
@@ -27,7 +28,16 @@ for (const group of ["nodes", "tools", "ext"]) {
   }
 }
 const pluginRevision = `${config.app.version}:${pluginHash.digest("hex")}`;
-await $`${process.execPath} build src/index.ts --target=bun --minify --external @silvia-odwyer/photon-node --external @firecrawl/anydoc --external @firecrawl/anydoc-wasm --external just-bash --define ${`process.env.appVersion:${JSON.stringify(config.app.version)}`} --define ${`process.env.TOONFLOW_PLUGIN_REVISION:${JSON.stringify(pluginRevision)}`} --outdir ${outputDirectory}`.cwd(resolve(projectDir, "apps/server"));
+const sourceCommit = process.env.TOONFLOW_UPDATE_SOURCE_COMMIT;
+const buildInfo = {
+  id: crypto.randomUUID(), builtAt: Date.now(),
+  commit: await command(["git", "rev-parse", "HEAD"], projectDir).catch(() => ""),
+  branch: await command(["git", "branch", "--show-current"], projectDir).catch(() => ""),
+  sourceCommit: sourceCommit && /^[a-f0-9]{40}$/.test(sourceCommit) ? sourceCommit : undefined,
+  localChanges: !!await command(["git", "status", "--porcelain"], projectDir).catch(() => ""),
+};
+await $`${process.execPath} build src/index.ts --target=bun --minify --external @silvia-odwyer/photon-node --external @firecrawl/anydoc --external @firecrawl/anydoc-wasm --external just-bash --define ${`process.env.appVersion:${JSON.stringify(config.app.version)}`} --define ${`process.env.TOONFLOW_PLUGIN_REVISION:${JSON.stringify(pluginRevision)}`} --define ${`process.env.TOONFLOW_BUILD_INFO:${JSON.stringify(JSON.stringify(buildInfo))}`} --outdir ${outputDirectory}`.cwd(resolve(projectDir, "apps/server"));
+await writeAtomic(resolve(outputDirectory, "buildInfo.json"), JSON.stringify(buildInfo, null, 2));
 await $`${process.execPath} build src/utils/appUpdates/updateProcess.ts --target=bun --minify --outdir ${outputDirectory}`.cwd(resolve(projectDir, "apps/server"));
 const bootstrap = await Bun.build({ entrypoints: [resolve(projectDir, "apps/server/scripts/updateLocal.ts")], target: "bun", minify: true, define: { "process.env.TOONFLOW_BOOTSTRAP_WORKER": JSON.stringify(await readFile(resolve(outputDirectory, "updateProcess.js"), "utf8")) } });
 if (!bootstrap.success) throw new AggregateError(bootstrap.logs, "Không đóng gói được công cụ nâng cấp cục bộ.");
