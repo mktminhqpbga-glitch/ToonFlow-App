@@ -10,7 +10,7 @@ import * as threeRuntime from "three";
 import * as modelIcons from "@toonflow/model-icons";
 import { runAgentLoop } from "@earendil-works/pi-agent-core";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
-import { createTranslator } from "@toonflow/i18n/vue";
+import * as i18nRuntime from "@toonflow/i18n/vue";
 
 type NodeComponent = Exclude<NodeTypesObject[string], string>;
 
@@ -19,7 +19,7 @@ const requests = new Map<string, Promise<NodeComponent>>();
 // 节点 UMD 脚本从这里取宿主共享的运行时；画布与白模预演都经此加载节点。
 (window as typeof window & { toonflowNodeHost?: unknown }).toonflowNodeHost = {
   vue: vueRuntime, vueFlow: vueFlowRuntime, elementPlus: elementPlusRuntime, three: threeRuntime, modelIcons, ai: { runAgentLoop, createAssistantMessageEventStream },
-  i18n: { createTranslator },
+  i18n: i18nRuntime,
 };
 
 export function getNodeIcon(type?: string): Component | undefined {
