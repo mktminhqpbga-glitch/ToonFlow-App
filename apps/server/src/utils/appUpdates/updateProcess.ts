@@ -115,7 +115,7 @@ async function install() {
     await change(job, "Đang sao lưu dữ liệu và cấu hình");
     await cp(job.dataDirectory, resolve(snapshot, "data"), { recursive: true, dereference: false, force: false, errorOnExist: true });
     job.snapshotComplete = true; await change(job, "Đang cài các plugin đã có");
-    for (const name of ["imageStudio", "videoStudio", "huobaoDrama"]) {
+    for (const name of ["imageStudio", "videoStudio", "huobaoDrama", "promptLibrary"]) {
       const target = resolve(job.dataDirectory, "nodes", `${name}.umd.js`);
       try { await access(target); } catch (cause) { if ((cause as NodeJS.ErrnoException).code === "ENOENT") continue; throw cause; }
       const { readFile, writeAtomic } = await import("@toonflow/file");

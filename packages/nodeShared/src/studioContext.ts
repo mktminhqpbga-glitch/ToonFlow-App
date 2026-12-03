@@ -1,5 +1,6 @@
 import type { useNodeAi, NodeMediaResult } from "@toonflow/nodes-scaffold/nodeAi";
 import type { WorkspaceFiles } from "@toonflow/nodes-scaffold/workspaceFiles";
+import type { PromptDraft } from "./promptTransfer";
 
 export type StudioReference = { path: string; mimeType: string; label: string };
 export interface StudioContext {
@@ -14,4 +15,6 @@ export interface StudioContext {
   saveAsset(result: NodeMediaResult): void;
   sendCanvas(results: NodeMediaResult[]): Promise<void>;
   action(name: string, action: string, args?: Record<string, unknown>): Promise<unknown>;
+  openStudio?(kind: "image" | "video", draft: PromptDraft): Promise<void>;
+  createPromptCanvas?(draft: PromptDraft): Promise<void>;
 }

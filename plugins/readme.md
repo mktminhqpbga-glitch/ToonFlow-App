@@ -9,8 +9,9 @@ Sau khi biên dịch, thư mục `plugins/dist/` chứa:
 - `imageStudio.umd.js`: Xưởng tạo ảnh.
 - `videoStudio.umd.js`: Xưởng tạo video.
 - `huobaoDrama.umd.js`: Huobao Drama v5.0.4, kèm dịch vụ quản lý tài nguyên và kết nối AI.
+- `promptLibrary.umd.js`: Thư viện prompt cộng đồng và cá nhân, mở thành mục riêng trong menu chính.
 
-Cài từng tệp qua **Chợ plugin → Cài từ tệp → Node**. Ba mục tương ứng xuất hiện trong menu trang chủ. Mỗi plugin được bật, tắt, gỡ và cập nhật bằng trình quản lý plugin hiện có. Bản vá menu và API trong phiên bản Toonflow này là điều kiện để mở plugin thành trang riêng.
+Cài từng tệp qua **Chợ plugin → Cài từ tệp → Node**. Bốn mục tương ứng xuất hiện trong menu trang chủ. Mỗi plugin được bật, tắt, gỡ và cập nhật bằng trình quản lý plugin hiện có. Bản vá menu và API trong phiên bản Toonflow này là điều kiện để mở plugin thành trang riêng.
 
 Ứng dụng chỉ hiển thị tiếng Việt, bao gồm giao diện khởi động, cài đặt, biểu mẫu cấu hình động, thông báo và lỗi API. Các từ điển ngôn ngữ gốc được giữ lại để thuận tiện đồng bộ mã nguồn. Tên mô hình, khóa giao thức, mã nguồn và nội dung do người dùng nhập giữ nguyên ý nghĩa kỹ thuật.
 
@@ -31,7 +32,7 @@ Lệnh khởi động mở trình quản lý server tích hợp; các lần kh�
 
 Khi bấm **Cập nhật và chạy lại**, ứng dụng tự sao lưu thay đổi mã nguồn cục bộ, kể cả tệp mới chưa commit, sau đó tải đúng commit đã kiểm tra vào thư mục riêng. Các thay đổi được áp dụng và tạo commit riêng trong thư mục cập nhật, rồi ghép với bản mới; thư mục mã nguồn ban đầu và Git index của nó không bị thay đổi. Không cần tự commit hoặc dùng Git stash. Bản sao có bản vá working tree, bản vá staged, các tệp chưa theo dõi và dấu SHA-256. Tệp bị Git bỏ qua như dữ liệu, node_modules, .env không bị tự thêm vào commit. Bản sao nằm tại `sources/<mã-giao-dịch>` trong thư mục quản lý cập nhật; giao diện hiện đường dẫn để khôi phục, không tự xóa bản sao này.
 
-Ứng dụng cài dependencies và biên dịch cả ứng dụng/plugin trước khi dừng server. Bốn tệp đóng gói do dự án tạo trong `plugins/dist` (ba plugin và công cụ nâng cấp) được sao lưu nhưng biên dịch lại từ mã nguồn mới, tránh xung đột giả do khác bản Bun hoặc công cụ build. Nếu có xung đột mã nguồn, giao diện báo tên tệp và dừng trước bước áp dụng. Nếu có sửa đổi cục bộ mới trong lúc biên dịch, ứng dụng yêu cầu cập nhật lại để thu thập bản mới nhất. Trình cập nhật chờ các yêu cầu và tác vụ media đang chạy hoàn tất, khóa thao tác mới, dừng dịch vụ Huobao đã đăng ký, kiểm tra dung lượng rồi sao lưu thư mục dữ liệu. Dữ liệu và cấu hình dùng cùng đường dẫn tuyệt đối, không chép cấu hình mặc định lên cấu hình cá nhân.
+Ứng dụng cài dependencies và biên dịch cả ứng dụng/plugin trước khi dừng server. Các tệp đóng gói do dự án tạo trong `plugins/dist` (bốn plugin và công cụ nâng cấp) được sao lưu nhưng biên dịch lại từ mã nguồn mới, tránh xung đột giả do khác bản Bun hoặc công cụ build. Nếu có xung đột mã nguồn, giao diện báo tên tệp và dừng trước bước áp dụng. Nếu có sửa đổi cục bộ mới trong lúc biên dịch, ứng dụng yêu cầu cập nhật lại để thu thập bản mới nhất. Trình cập nhật chờ các yêu cầu và tác vụ media đang chạy hoàn tất, khóa thao tác mới, dừng dịch vụ Huobao đã đăng ký, kiểm tra dung lượng rồi sao lưu thư mục dữ liệu. Dữ liệu và cấu hình dùng cùng đường dẫn tuyệt đối, không chép cấu hình mặc định lên cấu hình cá nhân.
 
 Nếu đang chạy bản cũ còn chặn khi có thay đổi chưa commit, tải tệp `plugins/dist/updateLocal.js` từ nhánh phát triển và chạy bằng Bun trên cùng máy với server đang chạy. Ví dụ: `bun /duong/dan/updateLocal.js http://127.0.0.1:3000`. Đây là công cụ nâng cấp một lần, không phải plugin để nhập vào Chợ plugin. Nó dùng đúng nhánh và dữ liệu của server, tự tạo bản sao mã nguồn, rồi sử dụng cùng luồng tải, biên dịch, chạy lại và khôi phục. Có thể xem cách dùng bằng `bun updateLocal.js --help`. Số phiên bản mặc định được đọc từ `appVersion.json`; không còn rơi về 2.0.0 khi thiếu biến môi trường lúc build.
 
@@ -48,6 +49,18 @@ Kết quả có thể tải bản gốc, lưu vào thư viện chung hoặc đư
 Lịch sử và bản nháp được lưu tại `studioHistory/imageStudio.json` hoặc `studioHistory/videoStudio.json` trong dự án. Mỗi yêu cầu được lưu ID trước khi gửi. Mất kết nối sẽ giữ ID để khôi phục; tạo lại một tác vụ đã thất bại là thao tác riêng. Việc lưu dùng kiểm tra phiên bản tệp để tránh ghi đè lịch sử từ cửa sổ khác.
 
 Tệp `.txt` và nội dung phong cách được chèn đầy đủ trước prompt cho các giao thức chưa nhận tệp văn bản riêng. Giới hạn mỗi tài liệu là 100 KB; tài liệu vượt giới hạn được báo lỗi thay vì cắt bớt. Mỗi tác vụ có danh sách tham chiếu được đánh số. Prompt, mô hình, tỷ lệ, kích thước, thời lượng và tham chiếu được chụp lại theo từng tác vụ.
+
+## Thư viện prompt dạng plugin
+
+Cài `promptLibrary.umd.js` bằng trình quản lý Node như các plugin khác. Thư viện có mục riêng trong menu chính, xem được khi chưa chọn dự án. Chọn dự án khi cần đưa prompt hoặc ảnh tham chiếu sang hai xưởng/Canvas. Model, tỷ lệ, độ phân giải và thời lượng hiện có không bị tự thay bằng gợi ý trong mẫu.
+
+Thư viện khôi phục bảy nguồn JSON của bản MacFlow trước: Banana Prompt Quicker, DavidWu GPT Image 2, Freestylefly GPT Image 2, Awesome GPT Image, Awesome GPT-4o, YouMind GPT Image 2 và YouMind Nano Banana Pro. Có 28 mẫu công khai đi kèm để mở ngay khi chưa tải nguồn; dữ liệu lấy nguyên từ các tệp `research/prompt-library-samples` của commit `e572b4d7c9acee5bd9a542395a754c9760d94c84`, giữ tên tác giả, bài nguồn và URL ảnh. Nguồn cập nhật trong nền, tối đa hai lượt tải đồng thời, giữ bộ nhớ đệm nếu lỗi; tự kiểm tra lại dữ liệu cũ hơn sáu giờ.
+
+Có tìm kiếm, lọc nguồn/thẻ, phân trang 24 mẫu, yêu thích, tạo/nhân bản/sửa/xóa prompt cá nhân, bật/tắt và thêm/sửa/xóa nguồn JSON tùy chỉnh. Xóa cần xác nhận đúng mục; cập nhật có kiểm tra revision để tránh ghi đè thay đổi từ cửa sổ khác. Nút dùng prompt có thể đưa sang xưởng ảnh, xưởng video hoặc tạo một tệp Canvas mới với node ảnh tham chiếu được nối sẵn. Chỉ tải ảnh tham chiếu khi người dùng chọn dùng ảnh; trình tải dùng bộ kiểm tra URL công khai và giới hạn kích thước của Toonflow. Chuyển sang xưởng không tự tạo media; nếu có bản nháp thì chờ người dùng chọn áp dụng.
+
+Tiêu đề công khai từ bảy nguồn có sẵn được dịch tiếng Việt bằng dịch vụ Google Translate giống luồng cũ và lưu đệm trên máy; nếu không dịch được thì giữ tên nguồn. Tiêu đề kho cá nhân và nguồn tùy chỉnh không gửi đến dịch vụ này. Dịch đầy đủ prompt là thao tác riêng, chỉ gọi AI văn bản đã chọn khi người dùng bấm nút; bản nguồn được giữ nguyên.
+
+Dữ liệu riêng của plugin ở `pluginData/promptLibrary/library.json`, dùng chung giữa các dự án; cache từng nguồn được lưu riêng. Khi mở lần đầu, plugin đọc và sao chép các tệp nguồn/cá nhân/yêu thích/cache từ thư mục `promptLibrary/` cũ cùng thư mục dữ liệu Toonflow nếu có, không sửa hoặc xóa tệp gốc. Gỡ plugin không xóa các dữ liệu này. Phần thư viện và dịch vụ lưu trữ nằm trong tệp plugin; host chỉ cung cấp điểm mở rộng trang, workspace, AI và tải tài nguyên dùng chung.
 
 ## Huobao tích hợp
 

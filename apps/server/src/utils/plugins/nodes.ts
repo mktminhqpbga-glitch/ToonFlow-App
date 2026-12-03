@@ -47,6 +47,8 @@ function nodeDetails(name: string, metadata: Record<string, unknown>, installedA
   return {
     name,
     page: metadata.page === true,
+    requiresWorkspace: metadata.requiresWorkspace !== false,
+    canvas: metadata.canvas !== false,
     installedAt: conf.get("pluginInstalledAt", {})[`node:${name}`] ?? installedAt,
     displayName: typeof metadata.displayName === "string" && metadata.displayName.trim() ? metadata.displayName : name,
     version: typeof metadata.version === "string" ? metadata.version.trim() : "",

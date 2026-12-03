@@ -1,0 +1,4 @@
+export type PromptItem = { sourceId: string; id: string; title: string; prompt: string; description: string; coverUrl: string; referenceImageUrls: string[]; tags: string[]; author: string; sourceUrl: string; imageModel: string; imageMode: string; createdAt: string; personalId?: string; originalKey?: string };
+export type PromptSource = { id: string; name: string; url: string; homepage: string; enabled: boolean; builtIn: boolean; error?: string; updatedAt?: string; count?: number };
+export type Catalog = { revision: number; sources: PromptSource[]; items: PromptItem[]; favorites: string[]; tags: { tag: string; count: number }[]; total: number; page: number; refreshing: boolean };
+export const promptKey = (item: Pick<PromptItem, "sourceId" | "id">) => JSON.stringify([item.sourceId, item.id]);

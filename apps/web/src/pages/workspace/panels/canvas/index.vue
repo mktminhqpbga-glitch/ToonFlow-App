@@ -1445,7 +1445,7 @@ async function loadRemoteNodes(reloadName?: string, requireReload = false) {
   const signal = canvasController.signal;
   nodeListLoading.value = true;
   try {
-    const { data } = await axios.get<{ code: number; data: { name: string; displayName: string; url: string; enabled?: boolean; config?: Record<string, unknown> }[] }>(
+    const { data } = await axios.get<{ code: number; data: { name: string; displayName: string; url: string; enabled?: boolean; canvas?: boolean; config?: Record<string, unknown> }[] }>(
       "/api/nodes/get",
       { headers: { "Cache-Control": "no-cache", "x-toonflow-workspace": "1" } }
     );
@@ -1462,7 +1462,7 @@ async function loadRemoteNodes(reloadName?: string, requireReload = false) {
       return true;
     });
     nodeConfigs.value = Object.fromEntries(nodes.map(node => [`remote-${node.name}`, node.config ?? {}]));
-    const enabledNodes = nodes.filter(node => node.enabled !== false);
+    const enabledNodes = nodes.filter(node => node.enabled !== false && node.canvas !== false);
     // 节点各自加载完成后即可出现在菜单中，不等待其他节点的脚本。
     nodeOptions.value = enabledNodes.map(node => ({ type: `remote-${node.name}`, label: node.displayName }))
       .sort((left, right) => left.type.localeCompare(right.type));

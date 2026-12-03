@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./promptTransfer": "./src/promptTransfer.ts",
     "./studioContext": "./src/studioContext.ts",
     "./studioPanel": "./src/components/studioPanel.vue",
     "./studioPlugin": "./src/components/studioPlugin.vue",

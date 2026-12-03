@@ -4,7 +4,7 @@ import { cp, mkdir, lstat, readlink, createReadStream, writeAtomic } from "@toon
 import { command, saveJson, within } from "./shared";
 
 type SourceFile = { path: string; hash: string; mode: number };
-const generatedFiles = ["plugins/dist/imageStudio.umd.js", "plugins/dist/videoStudio.umd.js", "plugins/dist/huobaoDrama.umd.js", "plugins/dist/updateLocal.js"];
+const generatedFiles = ["plugins/dist/imageStudio.umd.js", "plugins/dist/videoStudio.umd.js", "plugins/dist/huobaoDrama.umd.js", "plugins/dist/promptLibrary.umd.js", "plugins/dist/updateLocal.js"];
 export type SourceSnapshot = { directory: string; commit: string; patch: string; sourcePatch: string; stagedPatch: string; untracked: string[]; files: SourceFile[]; localChanges: boolean };
 async function workingTree(directory: string) {
   const commit = await command(["git", "rev-parse", "HEAD"], directory);

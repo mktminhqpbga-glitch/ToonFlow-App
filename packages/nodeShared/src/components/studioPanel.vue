@@ -2,6 +2,7 @@
   <section class="studioPanel" :aria-label="title">
     <header class="studioHeader"><div><h1>{{ title }}</h1><p>Dùng chung mô hình AI và tài nguyên với Toonflow.</p></div><button :disabled="busy" @click="loadModels">Làm mới mô hình</button></header>
     <p v-if="error" class="studioError" role="alert">{{ error }}</p>
+    <section v-if="incomingPrompt" class="workflowSettings" aria-label="Prompt từ thư viện"><strong>{{ incomingPrompt.title || 'Prompt từ thư viện' }}</strong><p>Bản nháp hiện tại có nội dung. Áp dụng mẫu sẽ thay prompt{{ incomingPrompt.replaceReferences ? ' và danh sách ảnh tham chiếu' : '' }}; model và thông số được giữ nguyên.</p><button :disabled="busy || !ready" @click="applyIncoming">Áp dụng mẫu</button><button @click="skipIncoming">Bỏ qua mẫu này</button></section>
     <details class="workflowSettings"><summary>Cài đặt từng bước và ngữ cảnh</summary>
       <label>Tài liệu phong cách dùng cho mọi tác vụ<textarea v-model="draft.style" rows="5" @change="save" /></label>
       <label>Yêu cầu viết lại prompt<textarea v-model="draft.instructions" rows="4" @change="save" /></label>
@@ -46,6 +47,7 @@ import type { StudioContext, StudioReference } from "../studioContext";
 import modelForm from "./modelForm.vue";
 import studioPreview from "./studioPreview.vue";
 import { getMediaMimeType } from "../mediaTypes";
+import { pendingPrompt, finishPrompt, type PromptTransfer } from "../promptTransfer";
 const props = defineProps<{ kind: "image" | "video"; context: StudioContext }>();
 type Job = { id: string; createdAt: number; prompt: string; modelLabel: string; state: "pending" | "running" | "interrupted" | "succeeded" | "failed" | "cancelled"; request: NodeVideoRequest & { size?: string }; results: NodeMediaResult[]; error?: string };
 const title = computed(() => props.kind === "image" ? "Xưởng tạo ảnh" : "Xưởng tạo video");
@@ -56,6 +58,7 @@ const references = computed(() => [...new Map([...(props.context.references?.() 
 const models = shallowRef<NodeMediaModel[]>([]);
 const textModels = ref<NodeAiModel[]>([]);
 const jobs = ref<Job[]>([]);
+const incomingPrompt = ref<PromptTransfer>();
 const selected = computed(() => models.value.find(item => modelKey(item) === draft.model));
 const modeLabels: Record<string, string> = { text: "Từ văn bản", singleImage: "Ảnh đầu", startEndRequired: "Ảnh đầu và ảnh cuối", endFrameOptional: "Ảnh đầu, ảnh cuối tùy chọn", startFrameOptional: "Ảnh cuối, ảnh đầu tùy chọn" };
 const modes = computed(() => (selected.value?.mode?.length ? selected.value.mode : ["text"]).map(value => ({ value, label: Array.isArray(value) ? `Tham chiếu đa phương tiện (${value.map(part => part.replace(/^imageReference:(\d+)$/, "tối đa $1 ảnh").replace(/^videoReference:(\d+)$/, "tối đa $1 video").replace(/^audioReference:(\d+)$/, "tối đa $1 tệp âm thanh")).join(", ")})` : modeLabels[value] || value })));
@@ -112,9 +115,18 @@ onMounted(async () => {
     }
     ready.value = true;
     await loadModels();
+    try { incomingPrompt.value = pendingPrompt(props.context.directory, props.kind); if (incomingPrompt.value && !draft.prompt.trim()) await applyIncoming(); }
+    catch (cause) { error.value = message(cause); }
     void processQueue();
   } catch (cause) { error.value = message(cause); }
 });
+async function applyIncoming() {
+  const incoming = incomingPrompt.value;
+  if (!incoming || !ready.value || busy.value) return;
+  try { draft.prompt = incoming.prompt; if (incoming.replaceReferences) draft.references = incoming.references; await save(); finishPrompt(incoming); incomingPrompt.value = undefined; }
+  catch (cause) { error.value = message(cause); }
+}
+function skipIncoming() { if (incomingPrompt.value) finishPrompt(incomingPrompt.value); incomingPrompt.value = undefined; }
 async function documentPrompt(prompt: string) {
   const texts: string[] = [];
   for (const item of references.value.filter(item => item.mimeType === "text/plain" || /\.txt$/i.test(item.path))) {

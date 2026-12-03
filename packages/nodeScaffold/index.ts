@@ -31,6 +31,8 @@ const tiptapGlobals = {
 
 export interface NodeConfig {
   page?: boolean;
+  requiresWorkspace?: boolean;
+  canvas?: boolean;
   localModels?: LocalModelDefinition[];
   name: string;
   displayName: string;
@@ -44,6 +46,8 @@ export function createNodeConfig(config: NodeConfig, configUrl: string, options:
   const { name: nodeName } = config;
   const metadata = {
     page: config.page === true,
+    requiresWorkspace: config.requiresWorkspace !== false,
+    canvas: config.canvas !== false,
     localModels: localModelDefinitionsSchema.optional().parse(config.localModels),
     displayName: config.displayName.trim(),
     author: config.author.trim(),

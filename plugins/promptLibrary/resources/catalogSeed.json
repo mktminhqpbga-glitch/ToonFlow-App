@@ -1,0 +1,615 @@
+{
+  "banana-prompt-quicker": [
+    {
+      "id": "banana-prompt-quicker:c52427c7a1ca20a8",
+      "sourceId": "banana-prompt-quicker",
+      "title": "苹果风格海报",
+      "prompt": "充分参考图片的设计风格，配色等，为如下内容生成苹果风格的海报：\n\nBanana Prompt Quicker v1.6.0 1月6号震撼来袭\n全新参考图功能，去他丫的‘反推’",
+      "description": "",
+      "coverUrl": "https://cdn.jsdelivr.net/gh/glidea/banana-prompt-quicker@main/images/apple.png",
+      "referenceImageUrls": [
+        "https://cdn.jsdelivr.net/gh/glidea/banana-prompt-quicker@main/images/apple_ref1.jpg"
+      ],
+      "tags": [
+        "工作",
+        "海报",
+        "Official"
+      ],
+      "author": "Official",
+      "sourceUrl": "https://glidea.github.io/banana-prompt-quicker/",
+      "createdAt": "2026-01-06T14:40:05+08:00",
+      "imageMode": "generate",
+      "imageModel": ""
+    },
+    {
+      "id": "banana-prompt-quicker:6cef3b069f799949",
+      "sourceId": "banana-prompt-quicker",
+      "title": "疯狂动物城海报",
+      "prompt": "加载并使用 Nano Banana Pro 工具作画，而不是分析或给提示词\n---\n\n充分参考图片画风和人物形象，为如下内容画一幅宣传海报图片（3：2 竖屏风格）\n\nBanana Prompt Quicker v1.6 更新：提示词支持添加参考图\n看到心动的 PPT 风格 → 上传参考图即可复刻\n发现惊艳的滤镜效果 → 一键给照片加同款\n从此告别绞尽脑汁写 Prompt 的日子\n🔗 Chrome Web Store 搜索安装",
+      "description": "",
+      "coverUrl": "https://cdn.jsdelivr.net/gh/glidea/banana-prompt-quicker@main/images/dongwucheng.jpg",
+      "referenceImageUrls": [
+        "https://cdn.jsdelivr.net/gh/glidea/banana-prompt-quicker@main/images/dongwucheng_ref1.jpg"
+      ],
+      "tags": [
+        "工作",
+        "海报",
+        "Official"
+      ],
+      "author": "Official",
+      "sourceUrl": "https://glidea.github.io/banana-prompt-quicker/",
+      "createdAt": "2026-01-09T10:40:05+08:00",
+      "imageMode": "generate",
+      "imageModel": ""
+    },
+    {
+      "id": "banana-prompt-quicker:923453b71273e2ce",
+      "sourceId": "banana-prompt-quicker",
+      "title": "贴吧老哥疯狂吐槽批注",
+      "prompt": "生成图片，把它打印出来，然后用红墨水疯狂地加上手写中文批注、涂鸦、乱画，如果你想的话，检索这个账户内容，涂鸦的内容主要为吐槽他，用贴吧老哥的口语疯狂吐槽。还可以加点小剪贴画。",
+      "description": "",
+      "coverUrl": "https://cdn.jsdelivr.net/gh/glidea/banana-prompt-quicker@main/images/reddit_style_handwrite_annotation.jpg",
+      "referenceImageUrls": [],
+      "tags": [
+        "有趣",
+        "吐槽",
+        "@canghecode"
+      ],
+      "author": "@canghecode",
+      "sourceUrl": "https://glidea.github.io/banana-prompt-quicker/",
+      "createdAt": "2025-12-21T13:08:03+08:00",
+      "imageMode": "edit",
+      "imageModel": ""
+    },
+    {
+      "id": "banana-prompt-quicker:f5749e7788019797",
+      "sourceId": "banana-prompt-quicker",
+      "title": "锐评世间万物",
+      "prompt": "你是一个拥有实时网络搜索能力和顶尖数据可视化设计能力的AI专家。请执行以下两个步骤：\n调研阶段：立刻针对用户指定的【2025 中国新能源汽车】进行全面的网络调研。搜集关于该领域内不同子产品、型号或作品的大众口碑、市场热度、专业评测及用户反馈数据。\n可视化阶段：基于你的调研结果，设计一张专业的信息图表（Infographic）。你需要将调研到的具体项目，精准地分类填入下面定义的五个“从夯到拉”的视觉等级模块中。\n\n【用户指定目标领域/产品】\n[在此处填写你需要调研的内容，例如：2024年热门智能手机、市面上的无糖茶饮料品牌、近十年的漫威电影、程序员常用的代码编辑器]\n\n【图像设计要求】\n整体风格：\n一张结构清晰、现代感强的模块化信息图表，采用“Bento Grid”（便当盒网格）布局。背景干净简洁，聚焦于内容呈现。视觉上必须体现出从高到低的强烈层级落差感。\n等级结构与视觉定义（严格执行以下五级）：\n\n第1级（最高层）：夯 (Hāng)\n调研填充标准：根据调研，该领域内目前公认的“版本之子”、具有统治级热度、无可争议的顶流产品/作品。\n\n视觉表现：占据画面最上方或最大的版面模块。色调为极具爆发力的爆裂红与辉煌金，带有光晕或能量外溢的视觉特效。字体最大、最粗。模块内需展示调研到的代表性产品的名称或高质量图像，并配以极简的赞美短语（如“全网吹爆”、“神作”）。\n\n第2级：顶级\n\n调研填充标准：硬核实力派，虽然热度可能不及“夯”，但口碑极佳，是行家首选的优质项目。\n\n视觉表现：位于第二层。色调为坚实、高级的燃烧橙与金属银。模块设计显得扎实、富有质感。展示代表性实力派产品。\n\n第3级：人上人\n\n调研填充标准：优越之选，品味在线，买了/看了绝对不亏的中坚力量，代表了一定的鉴赏力。\n\n视觉表现：位于中层。色调为明亮、干净的柠檬黄与冷灰。设计风格现代、清爽。展示代表性优质中产产品。\n\n第4级：NPC\n\n调研填充标准：毫无记忆点的大众脸产品，凑数的工业流水线产物，无功无过，容易被遗忘，必须要写上具体的产品或品牌或者人名不要含糊其辞。\n\n视觉表现：位于中下层。色调为平淡乏味的面包色/米色或纸板棕。模块设计显得普通、重复、缺乏个性。展示那些非常平庸的产品。\n\n第5级（最底层）：拉完了\n\n调研填充标准：调研中发现的公认“避雷针”、“智商税”、灾难级失败产品或甚至不如没有的存在，必须要写上具体的产品或品牌或者人名不要含糊其辞。\n\n视觉表现：挤在画面最底部或角落，视觉空间被压缩。色调为绝望黑、惨白，并带有明显的数字故障（Glitch）、破碎或腐烂的视觉效果。展示那些著名的“翻车”产品，并配以警示性短语（如“快逃”、“大冤种”）。",
+      "description": "",
+      "coverUrl": "https://cdn.jsdelivr.net/gh/glidea/banana-prompt-quicker@main/images/nano_banana_pro_rating.jpg",
+      "referenceImageUrls": [],
+      "tags": [
+        "有趣",
+        "信息图",
+        "@op7418"
+      ],
+      "author": "@op7418",
+      "sourceUrl": "https://glidea.github.io/banana-prompt-quicker/",
+      "createdAt": "2025-12-21T20:48:36+08:00",
+      "imageMode": "generate",
+      "imageModel": ""
+    }
+  ],
+  "davidwu-gpt-image2-prompts": [
+    {
+      "id": "davidwu-gpt-image2-prompts:6b86b273ff34fce1",
+      "sourceId": "davidwu-gpt-image2-prompts",
+      "title": "实物+手绘涂鸦创意广告",
+      "prompt": "A minimalist and creative advertisement set on a pure white background. A real [real object] combined with hand-drawn black ink doodles, with loose and playful lines. The doodle depicts: [doodle concept and interaction: interacting with the object in a clever, imaginative way]. Add bold black [ad copy] text at the top or center. Place the [brand logo] clearly at the bottom. The visual should be clean, fun, high-contrast, and cleverly conceived.",
+      "description": "Replace [real object], [doodle concept and interaction], [ad copy], and [brand logo] with specific content.",
+      "coverUrl": "https://raw.githubusercontent.com/davidwuw0811-boop/awesome-gpt-image2-prompts/main/images/1.png",
+      "referenceImageUrls": [
+        "https://raw.githubusercontent.com/davidwuw0811-boop/awesome-gpt-image2-prompts/main/images/1.png"
+      ],
+      "tags": [
+        "广告设计",
+        "advertising",
+        "@azed_ai",
+        "moosl/awsome-gpt-image-2-prompts"
+      ],
+      "author": "@azed_ai",
+      "sourceUrl": "https://github.com/davidwuw0811-boop/awesome-gpt-image2-prompts",
+      "createdAt": "",
+      "imageMode": "",
+      "imageModel": "gpt-image-2"
+    },
+    {
+      "id": "davidwu-gpt-image2-prompts:d4735e3a265e16ee",
+      "sourceId": "davidwu-gpt-image2-prompts",
+      "title": "黑白人像艺术",
+      "prompt": "A high-resolution black-and-white portrait artwork in an editorial and fine art photography style. The background features a soft gradient effect, transitioning from medium gray to near-pure white, creating a sense of depth and quietude. The delicate film grain texture adds a touchable, analog-photography-like softness, reminiscent of classic black-and-white photography.\n\nOn the right side of the frame, a blurred yet stunning face of Harry Potter faintly emerges from the shadows — not in a traditional posed shot, but as if captured in a moment between thought or breath. Only a portion of his face is revealed: perhaps one eye, a cheekbone, and the outline of the corner of his lips, evoking a sense of mystery, intimacy, and elegance. His features are refined and profound, radiating a melancholic and poetic beauty without appearing contrived.\n\nA gentle directional light, softly diffused, caresses the curve of his cheek, or flickers as a catchlight in his eye — this is the emotional core of the image. The rest is dominated by generous negative space, deliberately kept minimal, allowing the composition to breathe freely. No text, no logos — just an interplay of light, shadow, and emotion.\n\nThe overall atmosphere is abstract yet deeply human, like a fleeting glance, or a memory between waking and dreaming: intimate, timeless, and wistfully beautiful.",
+      "description": "Can replace Harry Potter with any character name.",
+      "coverUrl": "https://raw.githubusercontent.com/davidwuw0811-boop/awesome-gpt-image2-prompts/main/images/2.png",
+      "referenceImageUrls": [
+        "https://raw.githubusercontent.com/davidwuw0811-boop/awesome-gpt-image2-prompts/main/images/2.png"
+      ],
+      "tags": [
+        "人像/角色",
+        "portrait",
+        "@ZHO_ZHO_ZHO",
+        "moosl/awsome-gpt-image-2-prompts"
+      ],
+      "author": "@ZHO_ZHO_ZHO",
+      "sourceUrl": "https://github.com/davidwuw0811-boop/awesome-gpt-image2-prompts",
+      "createdAt": "",
+      "imageMode": "",
+      "imageModel": "gpt-image-2"
+    },
+    {
+      "id": "davidwu-gpt-image2-prompts:4e07408562bedb8b",
+      "sourceId": "davidwu-gpt-image2-prompts",
+      "title": "磨砂玻璃后的模糊剪影",
+      "prompt": "A black-and-white photo showing a blurred silhouette of a [subject] behind a frosted or translucent surface. The [part] outline is clear, pressed against the surface, creating a sharp contrast with the rest of the hazy, blurred figure. The background is a soft gray gradient tone, enhancing the mysterious and artistic atmosphere.",
+      "description": "Fill in [subject] and [part] with specific descriptions. E.g., [subject]: a Sith Lord holding a red lightsaber.",
+      "coverUrl": "https://raw.githubusercontent.com/davidwuw0811-boop/awesome-gpt-image2-prompts/main/images/3.png",
+      "referenceImageUrls": [
+        "https://raw.githubusercontent.com/davidwuw0811-boop/awesome-gpt-image2-prompts/main/images/3.png"
+      ],
+      "tags": [
+        "人像/角色",
+        "portrait",
+        "@umesh_ai",
+        "moosl/awsome-gpt-image-2-prompts"
+      ],
+      "author": "@umesh_ai",
+      "sourceUrl": "https://github.com/davidwuw0811-boop/awesome-gpt-image2-prompts",
+      "createdAt": "",
+      "imageMode": "",
+      "imageModel": "gpt-image-2"
+    },
+    {
+      "id": "davidwu-gpt-image2-prompts:4b227777d4dd1fc6",
+      "sourceId": "davidwu-gpt-image2-prompts",
+      "title": "可爱毛线编织娃娃",
+      "prompt": "A close-up, professionally composed photo showing a handmade crocheted yarn doll being gently held in both hands. The doll has a round shape, [upload image] rendered as a cute chibi character of the person, with vivid color contrasts and rich details. The hands holding the doll are natural and gentle, with clearly visible finger poses, natural skin texture and light transitions, conveying a warm and realistic tactile sensation. The background is slightly blurred, showing an indoor setting with a warm wooden tabletop and natural light streaming in through windows, creating a cozy and intimate atmosphere. The overall image conveys a sense of exquisite craftsmanship and cherished warmth.",
+      "description": "Upload a photo as reference to generate a cute chibi knitted doll version of the person.",
+      "coverUrl": "https://raw.githubusercontent.com/davidwuw0811-boop/awesome-gpt-image2-prompts/main/images/4.png",
+      "referenceImageUrls": [
+        "https://raw.githubusercontent.com/davidwuw0811-boop/awesome-gpt-image2-prompts/main/images/4.png"
+      ],
+      "tags": [
+        "3D/手办/潮玩",
+        "3d_cute",
+        "@ZHO_ZHO_ZHO",
+        "moosl/awsome-gpt-image-2-prompts",
+        "需要参考图"
+      ],
+      "author": "@ZHO_ZHO_ZHO",
+      "sourceUrl": "https://github.com/davidwuw0811-boop/awesome-gpt-image2-prompts",
+      "createdAt": "",
+      "imageMode": "",
+      "imageModel": "gpt-image-2"
+    }
+  ],
+  "freestylefly-gpt-image-2": [
+    {
+      "id": "freestylefly-gpt-image-2:d359f8b537f1888b",
+      "sourceId": "freestylefly-gpt-image-2",
+      "title": "幼儿词汇拆解学习卡",
+      "prompt": "Create a clean, child-friendly educational vocabulary poster for preschool/kindergarten children, inspired by a simple visual learning card.\n\nFeature [FRUIT] as the main large realistic object on the left, and show a [PART / SLICE / SEGMENT] of the same fruit on the right. Connect the two with a playful dotted curved arrow and a tiny simple stick-figure child pointing toward the smaller part.\n\nAdd the word “[FRUIT NAME]” in large bold uppercase letters at the top and “[PART NAME]” in large bold uppercase letters underneath the smaller image. Use a soft white and very light pastel-blue background, rounded image panels, clean spacing, realistic fruit photography, simple blue typography, and minimal playful illustrations.\n\nThe overall design should feel bright, educational, modern, uncluttered, and easy for young children to understand, like a premium preschool vocabulary learning card. Vertical 4:5 composition, high resolution, soft lighting, clear labels, no unnecessary decorations.",
+      "description": "",
+      "coverUrl": "https://raw.githubusercontent.com/freestylefly/awesome-gpt-image-2/main/data/images/case544.jpg",
+      "referenceImageUrls": [
+        "https://raw.githubusercontent.com/freestylefly/awesome-gpt-image-2/main/data/images/case544.jpg"
+      ],
+      "tags": [
+        "gpt-image-2",
+        "Charts & Infographics",
+        "UI",
+        "Poster",
+        "Realistic",
+        "Tech",
+        "Commerce",
+        "Education"
+      ],
+      "author": "@Naiknelofar788",
+      "sourceUrl": "https://x.com/Naiknelofar788/status/2092993830220120231",
+      "createdAt": "",
+      "imageMode": "",
+      "imageModel": "gpt-image-2"
+    },
+    {
+      "id": "freestylefly-gpt-image-2:18beb4813723e788",
+      "sourceId": "freestylefly-gpt-image-2",
+      "title": "旅行纪念珐琅徽章",
+      "prompt": "Turn the reference photo into a travel souvenir enamel pin badge. Compose it as a SCENE, not a single isolated object.\n\nSubject hierarchy: the defining landscape, terrain or landmark of the photo forms the main body of the badge and occupies most of its area. If a person appears prominently in the photo, keep them in the badge as a small, simplified figure at true relative scale within that landscape — the person is an accent, the landscape is the subject. Preserve the original spatial relationship and scale between the figure and the surroundings.\n\nHow to render the person: flat enamel color blocks matching their real clothing and hair color from the photo. The face is a smooth plain area of light skin-tone enamel with no drawn facial features — do NOT render the person as a dark or black silhouette, and do NOT black out the face or head. Skin reads as a warm light enamel color, clearly lighter than the clothing.\n\nStyling: thin polished gold outline around the silhouette and along every internal divider, glossy enamel color fill, gentle even lighting with only a soft sheen on the gold lines, very subtle drop shadow. Outer contour follows the scene's own shape, not a plain rectangle.\n\nBackground: flat dark navy coarse linen texture. Badge centered, filling about 60% of the frame.\n\nAvoid: black silhouette figure, blacked-out face, dark featureless head, portrait close-up, detailed facial features, person dominating the badge, cropping out the landscape, three-quarter angle, macro product photography, heavy specular glare, cartoon, realistic scene, text, watermark.",
+      "description": "",
+      "coverUrl": "https://raw.githubusercontent.com/freestylefly/awesome-gpt-image-2/main/data/images/case543.jpg",
+      "referenceImageUrls": [
+        "https://raw.githubusercontent.com/freestylefly/awesome-gpt-image-2/main/data/images/case543.jpg"
+      ],
+      "tags": [
+        "gpt-image-2",
+        "Products & E-commerce",
+        "Realistic",
+        "Product",
+        "Character",
+        "Tech",
+        "Commerce",
+        "Fashion"
+      ],
+      "author": "@Emmma__0",
+      "sourceUrl": "https://x.com/Emmma__0/status/2093194689222705645",
+      "createdAt": "",
+      "imageMode": "",
+      "imageModel": "gpt-image-2"
+    },
+    {
+      "id": "freestylefly-gpt-image-2:2d86377d4cc3e6c8",
+      "sourceId": "freestylefly-gpt-image-2",
+      "title": "黑白排版侧脸肖像海报",
+      "prompt": "High-contrast black and white typographic portrait poster of [HUMAN], shown in side profile with [FEATURE]. Build the portrait with bold black silhouette blocks, sharp negative space, rough ink edges, fragmented stencil shapes, tiny editorial microtext, vertical typographic accents and expressive hand-drawn calligraphic marks. Integrate one large readable text block saying “[TEXT]” in 2 to 4 stacked lines, placed only inside the neck and body area, using oversized scribbled lettering that feels fused into the silhouette. Include a graphic design logo reading “[LOGO]” near the footer. Minimal off-white paper background, asymmetrical layout, cropped vertical composition, experimental editorial poster design, raw ink print texture, aspect ratio 4:5.",
+      "description": "",
+      "coverUrl": "https://raw.githubusercontent.com/freestylefly/awesome-gpt-image-2/main/data/images/case542.jpg",
+      "referenceImageUrls": [
+        "https://raw.githubusercontent.com/freestylefly/awesome-gpt-image-2/main/data/images/case542.jpg"
+      ],
+      "tags": [
+        "gpt-image-2",
+        "Posters & Typography",
+        "UI",
+        "Poster",
+        "Brand",
+        "Tech",
+        "Commerce",
+        "Fashion"
+      ],
+      "author": "@HustleXR",
+      "sourceUrl": "https://x.com/HustleXR/status/2093206386012230000",
+      "createdAt": "",
+      "imageMode": "",
+      "imageModel": "gpt-image-2"
+    },
+    {
+      "id": "freestylefly-gpt-image-2:5de664ef205f95d4",
+      "sourceId": "freestylefly-gpt-image-2",
+      "title": "50/50 混合媒介回忆卡",
+      "prompt": "Transform the uploaded photo into a vertical mixed-media memory card with a strict 50/50 split.\n\nKeep the original photo unchanged in the top half. In the bottom half, use textured off-white handmade paper and add a muted, irregular color patch matching the photo’s tones.\n\nRedraw the main subjects as a simple dark wax-crayon sketch with loose, imperfect lines and minimal details. Add a short handwritten English phrase and subtle Risograph grain.\n\nCreate a quiet, nostalgic Morandi-style aesthetic with generous negative space. Do not add extra elements or copy the reference composition exactly.",
+      "description": "",
+      "coverUrl": "https://raw.githubusercontent.com/freestylefly/awesome-gpt-image-2/main/data/images/case541.jpg",
+      "referenceImageUrls": [
+        "https://raw.githubusercontent.com/freestylefly/awesome-gpt-image-2/main/data/images/case541.jpg"
+      ],
+      "tags": [
+        "gpt-image-2",
+        "Documents & Publishing",
+        "UI",
+        "Realistic",
+        "Tech",
+        "Commerce"
+      ],
+      "author": "@Sairah_0",
+      "sourceUrl": "https://x.com/Sairah_0/status/2093212900160868430",
+      "createdAt": "",
+      "imageMode": "",
+      "imageModel": "gpt-image-2"
+    }
+  ],
+  "awesome-gpt-image": [
+    {
+      "id": "awesome-gpt-image:ad0d0535caecb924",
+      "sourceId": "awesome-gpt-image",
+      "title": "现实中的名人",
+      "prompt": "山姆·奥特曼、唐纳德·特朗普和埃隆·马斯克在一家繁忙电影院的柜台后面工作",
+      "description": "",
+      "coverUrl": "https://github.com/user-attachments/assets/45e4f24f-4f73-4426-947d-e6ed51291956",
+      "referenceImageUrls": [
+        "https://github.com/user-attachments/assets/45e4f24f-4f73-4426-947d-e6ed51291956"
+      ],
+      "tags": [
+        "摄影与照片级写实",
+        "@flowersslop"
+      ],
+      "author": "@flowersslop",
+      "sourceUrl": "https://x.com/flowersslop/status/2044334054380552438",
+      "createdAt": "",
+      "imageMode": "",
+      "imageModel": "gpt-image-2"
+    },
+    {
+      "id": "awesome-gpt-image:8e9cde4bf39aa361",
+      "sourceId": "awesome-gpt-image",
+      "title": "便利店夜景",
+      "prompt": "在夏夜晚上 10 点的便利店门口，生成一张超写实的城市街头多人合影。3 到 4 个年轻人在门口短暂聊天，有人拿着饮料，有人坐在室外塑料椅上，有人站着看手机。玻璃门窗内透出明亮白光，外面有暖黄色路灯和远处汽车车灯。人物穿着日常服装：T 恤、衬衫、短裤、牛仔裤、运动鞋。不要网红造型。面部和姿态必须像真实路人，不能过度精修。环境中必须包含真实便利店元素：冰柜贴纸、促销海报、垃圾桶、门口地垫、玻璃反光、路边共享单车、地面上的饮料瓶水珠。整张图应像摄影师在城市里抓拍到的真实生活切片。重点测试自然的多人互动、夜间便利店光线、玻璃反射，以及普通人的生活氛围还原。",
+      "description": "Nano Banana 2",
+      "coverUrl": "https://github.com/user-attachments/assets/d529419b-8f8f-4dd4-a5f2-46d5fcbcf607",
+      "referenceImageUrls": [
+        "https://github.com/user-attachments/assets/d529419b-8f8f-4dd4-a5f2-46d5fcbcf607",
+        "https://github.com/user-attachments/assets/91c95d69-1094-472e-9410-8a86bad9b086"
+      ],
+      "tags": [
+        "摄影与照片级写实",
+        "卡尔的AI沃茨"
+      ],
+      "author": "卡尔的AI沃茨",
+      "sourceUrl": "https://mp.weixin.qq.com/s/ASxig6mFVYxrIE8-8Fthew",
+      "createdAt": "",
+      "imageMode": "",
+      "imageModel": "gpt-image-2"
+    },
+    {
+      "id": "awesome-gpt-image:bd8d0744c6225dcc",
+      "sourceId": "awesome-gpt-image",
+      "title": "RAW iPhone 质感：地铁站",
+      "prompt": "生成一张完全 RAW 质感、未经处理、未经编辑、具备完整 iPhone 相机画质的图像。场景是美国的一处地铁站，带有一瞬间的运动模糊。地铁正在行驶。地铁前方站着一位老年女性和一位老年男性。",
+      "description": "Nano Banana 2",
+      "coverUrl": "https://pbs.twimg.com/media/HFPFd4ZbkAMW8ox?format=jpg&name=large",
+      "referenceImageUrls": [
+        "https://pbs.twimg.com/media/HFPFd4ZbkAMW8ox?format=jpg&name=large",
+        "https://pbs.twimg.com/media/HFPFe0VbkAYeflZ?format=jpg&name=large"
+      ],
+      "tags": [
+        "摄影与照片级写实",
+        "@WolfRiccardo"
+      ],
+      "author": "@WolfRiccardo",
+      "sourceUrl": "https://x.com/WolfRiccardo/status/2041192232623972441",
+      "createdAt": "",
+      "imageMode": "",
+      "imageModel": "gpt-image-2"
+    },
+    {
+      "id": "awesome-gpt-image:de33f5a3bd56c75e",
+      "sourceId": "awesome-gpt-image",
+      "title": "Apple Park 发布会人群视角",
+      "prompt": "在 Apple Park 举办 iPhone 20 发布会期间，用 iPhone 从远处人群中拍摄的一张业余照片，蒂姆·库克正在台上演讲",
+      "description": "",
+      "coverUrl": "https://raw.githubusercontent.com/ZeroLu/awesome-gpt-image/main/assets/opennana/apple-park-tim-cook-keynote.jpg",
+      "referenceImageUrls": [
+        "https://raw.githubusercontent.com/ZeroLu/awesome-gpt-image/main/assets/opennana/apple-park-tim-cook-keynote.jpg"
+      ],
+      "tags": [
+        "摄影与照片级写实",
+        "OpenNana"
+      ],
+      "author": "OpenNana",
+      "sourceUrl": "https://opennana.com/awesome-prompt-gallery/apple-park-tim-cook-keynote",
+      "createdAt": "",
+      "imageMode": "",
+      "imageModel": "gpt-image-2"
+    }
+  ],
+  "awesome-gpt4o-image-prompts": [
+    {
+      "id": "awesome-gpt4o-image-prompts:a9c18581ae6f1452",
+      "sourceId": "awesome-gpt4o-image-prompts",
+      "title": "a premium claw machine",
+      "prompt": "A high-end, hyper-realistic 3D render of a premium claw machine inspired by Milka branding. The machine is finished in glossy Milka lavender-purple with smooth, rounded edges, and set against a warm, minimal cream-toned backdrop. Inside, the claw machine is filled with meticulously detailed Milka chocolate bars, shiny golden hazelnuts, and soft plush cows with signature Milka purple patches. The front and top panels feature glowing, embossed Milka logos in white. The machine has crystal-clear glass panels, chrome control buttons, and a sleek joystick. Soft ambient lighting inside casts warm highlights on the prizes, creating a cozy, indulgent, and luxurious chocolate-themed arcade atmosphere. The focus is on elegance, brand immersion, and photorealistic product presentation.",
+      "description": "A high-end, hyper-realistic 3D render of a premium claw machine inspired by Milka branding. The mach",
+      "coverUrl": "https://cdn.imgedify.com/imgedify/images/1746411555687-6mc7zaq2lk2.jpeg",
+      "referenceImageUrls": [
+        "https://cdn.imgedify.com/imgedify/images/1746411555687-6mc7zaq2lk2.jpeg"
+      ],
+      "tags": [
+        "gpt4o",
+        "Amira Zairi"
+      ],
+      "author": "Amira Zairi",
+      "sourceUrl": "https://x.com/azed_ai/status/1918666633176142125",
+      "createdAt": "",
+      "imageMode": "",
+      "imageModel": "gpt4o"
+    },
+    {
+      "id": "awesome-gpt4o-image-prompts:a6c179a39c7a6138",
+      "sourceId": "awesome-gpt4o-image-prompts",
+      "title": "Q 版角色卡",
+      "prompt": "画一张带有圆角和柔和投影的现代 UI 卡片 2:3图片。卡片中央应展示一个上穿图片转换为的 3D 卡通风角色。姿势和服饰应该都是图片的 Q 版版本，在角色下方，包含一个加粗的黑色标题（“Reyna”）和一个字体更小、颜色更浅的副标题（“Valorant”）。使用干净、简约的白色或浅灰色背景。整体外观应感觉现代、有趣且富有科技感，适合创意应用或游戏界面。",
+      "description": "画一张带有圆角和柔和投影的现代 UI 卡片 2:3图片。卡片中央应展示一个上穿图片转换为的 3D 卡通风角色。姿势和服饰应该都是图片的 Q 版版本，在角色下方，包含一个加粗的黑色标题（“Reyna”）",
+      "coverUrl": "https://cdn.imgedify.com/imgedify/images/1745881822179-ob6slhokts.jpeg",
+      "referenceImageUrls": [
+        "https://cdn.imgedify.com/imgedify/images/1745881822179-ob6slhokts.jpeg"
+      ],
+      "tags": [
+        "gpt4o",
+        "歸藏(guizang.ai)"
+      ],
+      "author": "歸藏(guizang.ai)",
+      "sourceUrl": "https://x.com/op7418/status/1915739386278543766",
+      "createdAt": "",
+      "imageMode": "",
+      "imageModel": "gpt4o"
+    },
+    {
+      "id": "awesome-gpt4o-image-prompts:1f3b65f4ca9ae2e6",
+      "sourceId": "awesome-gpt4o-image-prompts",
+      "title": "a luxurious wooden door",
+      "prompt": "A close-up photograph of a luxurious wooden door with detailed paneling and rich grain texture. The door features a custom-shaped doorknob in the form of the [LOGO_NAME] logo, made of polished material (metal, brass, ceramic, etc.) to look realistic and tangible. The handle is mounted on an antique bronze base, with soft, ambient lighting emphasizing the reflections, shadows, and depth of both the knob and door.",
+      "description": "A close-up photograph of a luxurious wooden door with detailed paneling and rich grain texture. The",
+      "coverUrl": "https://cdn.imgedify.com/imgedify/images/1745881819979-lopiam7p21.jpeg",
+      "referenceImageUrls": [
+        "https://cdn.imgedify.com/imgedify/images/1745881819979-lopiam7p21.jpeg"
+      ],
+      "tags": [
+        "gpt4o",
+        "Umesh"
+      ],
+      "author": "Umesh",
+      "sourceUrl": "https://x.com/umesh_ai/status/1915243668870467950",
+      "createdAt": "",
+      "imageMode": "",
+      "imageModel": "gpt4o"
+    },
+    {
+      "id": "awesome-gpt4o-image-prompts:873b65490d53d12c",
+      "sourceId": "awesome-gpt4o-image-prompts",
+      "title": "candy sculpture",
+      "prompt": "a candy sculpture version of this portrait wrapped in transparent plastic and held by a hand, [background]",
+      "description": "a candy sculpture version of this portrait wrapped in transparent plastic and held by a hand, [backg",
+      "coverUrl": "https://cdn.imgedify.com/imgedify/images/1745881818096-qpbkdyc2xqs.jpeg",
+      "referenceImageUrls": [
+        "https://cdn.imgedify.com/imgedify/images/1745881818096-qpbkdyc2xqs.jpeg"
+      ],
+      "tags": [
+        "gpt4o",
+        "candy sculpture"
+      ],
+      "author": "candy sculpture",
+      "sourceUrl": "https://x.com/azed_ai/status/1915495730569240814",
+      "createdAt": "",
+      "imageMode": "",
+      "imageModel": "gpt4o"
+    }
+  ],
+  "youmind-gpt-image-2": [
+    {
+      "id": "youmind-gpt-image-2:635cffd9780a3bc4",
+      "sourceId": "youmind-gpt-image-2",
+      "title": "VR 头显爆炸视图海报",
+      "prompt": "{\n  \"type\": \"产品爆炸视图海报\",\n  \"subject\": \"VR 头显\",\n  \"style\": \"简洁的高科技 3D 渲染，摄影棚灯光，发光装饰\",\n  \"background\": \"{argument name=\\\"background color\\\" default=\\\"柔和的紫蓝色渐变\\\"}\",\n  \"header\": {\n    \"logo\": \"∞ {argument name=\\\"product name\\\" default=\\\"Meta Quest 3\\\"}\",\n    \"subtitle\": \"{argument name=\\\"main catchphrase\\\" default=\\\"以全新的结构，重塑全新的现实。\\\"}\"\n  },\n  \"layout\": {\n    \"centerpiece\": \"VR 头显的垂直堆叠爆炸视图，展示了 9 层不同的内部组件：外壳、摄像头传感器、带芯片的主板、Pancake 透镜、内部框架、电池组、侧带、顶部头带和面部接口衬垫。\",\n    \"callout_labels\": {\n      \"count\": 8,\n      \"left_side\": [\n        \"Snapdragon® XR2 Gen 2\\n卓越的处理性能，带来实时沉浸体验。\",\n        \"可调节 IPD 机构\\n为广大用户提供舒适的佩戴感。\",\n        \"精密设计的头带\\n追求舒适与稳定的工程学设计。\"\n      ],\n      \"right_side\": [\n        \"前面板\\n精致的设计与优化的重量平衡。\",\n        \"追踪摄像头\\n实现高精度的位置追踪与环境感知。\",\n        \"Pancake 透镜\\n轻薄设计，提供广阔视野与清晰画质。\",\n        \"高性能电池\\n优化电源设计，支持长时间续航。\",\n        \"柔软的面部接口\\n确保长时间佩戴依然舒适。\"\n      ]\n    },\n    \"footer\": {\n      \"left_text_block\": {\n        \"headline\": \"{argument name=\\\"bottom headline\\\" default=\\\"体验，源于结构的进化。\\\"}\",\n        \"body\": \"每一个零件都蕴含着支撑沉浸式体验的前沿科技与匠心设计。Meta Quest 3 从内部构建未来，为您带来超乎想象的体验。\"\n      },\n      \"right_logo\": \"∞ Meta\"\n    }\n  }\n}",
+      "description": "生成一张高科技 VR 头显爆炸视图，包含详细的组件标注和宣传文案。",
+      "coverUrl": "https://cms-assets.youmind.com/media/1776658772018_lukyfw_HGSUfldbIAEiMWZ.jpg",
+      "referenceImageUrls": [
+        "https://cms-assets.youmind.com/media/1776658772018_lukyfw_HGSUfldbIAEiMWZ.jpg"
+      ],
+      "tags": [
+        "gpt-image-2",
+        "wory＠ホッピング中"
+      ],
+      "author": "wory＠ホッピング中",
+      "sourceUrl": "https://x.com/wory37303852/status/2045925660401795478#reversed-0",
+      "createdAt": "2026-04-19",
+      "imageMode": "",
+      "imageModel": "gpt-image-2"
+    },
+    {
+      "id": "youmind-gpt-image-2:9cf5de6a407ff914",
+      "sourceId": "youmind-gpt-image-2",
+      "title": "手绘城市美食地图",
+      "prompt": "{\n  \"type\": \"手绘地图信息图\",\n  \"style\": \"{argument name=\\\"art style\\\" default=\\\"复古羊皮纸上的水彩墨水手绘插画\\\"}\",\n  \"title_section\": {\n    \"text\": \"{argument name=\\\"city name\\\" default=\\\"成都\\\"} {argument name=\\\"map title\\\" default=\\\"吃货暴走地图\\\"}\",\n    \"mascot\": \"戴着墨镜并竖起大拇指的卡通红辣椒\"\n  },\n  \"border\": \"{argument name=\\\"border decoration\\\" default=\\\"绿叶与红辣椒藤蔓\\\"}\",\n  \"layout\": {\n    \"background\": \"带有黄色道路、蓝色河流和绿色公园区域的纹理米色羊皮纸\",\n    \"sections\": [\n      {\n        \"title\": \"地标建筑\",\n        \"count\": 6,\n        \"illustrations\": [\"传统凉亭\", \"传统寺院\", \"带有攀爬熊猫的现代摩天大楼\", \"高耸的电视塔\", \"传统牌坊\", \"工业建筑\"],\n        \"labels\": [\"人民公园\", \"文殊院\", \"IFS\", \"339电视塔\", \"宽窄巷子\", \"东郊记忆\"]\n      },\n      {\n        \"title\": \"美食地点\",\n        \"count\": 12,\n        \"illustrations\": [\"麻婆豆腐\", \"红油水饺\", \"冷锅串串\", \"三大炮\", \"蛋烘糕\", \"九宫格火锅\", \"肥肠粉\", \"钵钵鸡\", \"冒菜\", \"盖碗茶\", \"冰粉\", \"兔头\"],\n        \"labels\": [\"1 陈麻婆豆腐\", \"2 钟水饺\", \"3 春熙路\", \"4 宽窄巷子·三大炮\", \"5 建设路·叶婆婆蛋烘糕\", \"6 玉林路·小龙坎火锅\", \"7 香香巷·肥肠粉\", \"8 武侯祠大街·钵钵鸡\", \"9 东郊记忆·冒椒火辣\", \"10 人民公园·鹤鸣茶社\", \"11 锦里古街·冰粉\", \"12 双流老妈兔头\"]\n      },\n      {\n        \"title\": \"图例\",\n        \"position\": \"右下角\",\n        \"count\": 5,\n        \"items\": [\"红点\", \"绿色建筑\", \"绿树\", \"蓝线\", \"黄色双线\"],\n        \"labels\": [\"美食地点\", \"地标景点\", \"公园绿地\", \"河流湖泊\", \"主要道路\"]\n      }\n    ],\n    \"centerpiece\": \"坐着吃竹子的大熊猫\",\n    \"bottom_right_extras\": [\"带有东南西北方向的复古罗盘\", \"带有红辣椒图标的免责声明：'温馨提示：吃辣需谨慎，肠胃要保护~'\"]\n  }\n}",
+      "description": "生成一张手绘水彩风格的旅游地图，包含编号的当地特色美食、地标建筑及图例。",
+      "coverUrl": "https://cms-assets.youmind.com/media/1776662673014_nf0taw_HGRMNDybsAAGG88.jpg",
+      "referenceImageUrls": [
+        "https://cms-assets.youmind.com/media/1776662673014_nf0taw_HGRMNDybsAAGG88.jpg"
+      ],
+      "tags": [
+        "gpt-image-2",
+        "皮皮特"
+      ],
+      "author": "皮皮特",
+      "sourceUrl": "https://x.com/mm_zzm44854/status/2045861258520568230#reversed-1",
+      "createdAt": "2026-04-19",
+      "imageMode": "",
+      "imageModel": "gpt-image-2"
+    },
+    {
+      "id": "youmind-gpt-image-2:0b920eb60e31522e",
+      "sourceId": "youmind-gpt-image-2",
+      "title": "混合风格的桃太郎讲解 Slides",
+      "prompt": "创建一个讲解型 Slides（{argument name=\"format\" default=\"ponchi-e diagram\"}），主题为 {argument name=\"theme\" default=\"Momotaro\"}，将“Irasutoya”的柔和氛围与“霞关风格 Slides”极高的信息密度完美融合。",
+      "description": "一个融合了 Irasutoya 插图简约温馨的美学风格与日本政府 Slides 高信息密度特征的提示词。",
+      "coverUrl": "https://cms-assets.youmind.com/media/1776699414289_t6mebs_HGQQxukbUAA_qc0.jpg",
+      "referenceImageUrls": [
+        "https://cms-assets.youmind.com/media/1776699414289_t6mebs_HGQQxukbUAA_qc0.jpg",
+        "https://cms-assets.youmind.com/media/1776699414149_63j8pd_HGQQy1_aQAAHSqP.jpg"
+      ],
+      "tags": [
+        "gpt-image-2",
+        "やまもん"
+      ],
+      "author": "やまもん",
+      "sourceUrl": "https://x.com/yammamon/status/2045778624092254603",
+      "createdAt": "2026-04-19",
+      "imageMode": "",
+      "imageModel": "gpt-image-2"
+    },
+    {
+      "id": "youmind-gpt-image-2:229c9be970ad865d",
+      "sourceId": "youmind-gpt-image-2",
+      "title": "电商直播 UI 样机",
+      "prompt": "{\n  \"type\": \"直播 UI 样机\",\n  \"subject\": {\n    \"description\": \"{argument name=\\\"host name\\\" default=\\\"Elon Musk\\\"} 的肖像，面带微笑，身穿印有白色技术示意图的黑色 T 恤\",\n    \"background\": \"左侧显示带有 '{argument name=\\\"left background logo\\\" default=\\\"SPACEX\\\"}' 文字的屏幕，右侧显示红色的 '{argument name=\\\"right background logo\\\" default=\\\"Tesla T logo\\\"}' 和一辆深色汽车\"\n  },\n  \"ui_overlay\": {\n    \"top_header\": {\n      \"host_info\": \"头像，名称 '{argument name=\\\"host name\\\" default=\\\"Elon Musk\\\"}'，副标题 '55.6万本场点赞'，红色 '关注' 按钮\",\n      \"rank_badge\": \"带有 '全站第1名' 的金币图标\",\n      \"viewer_stats\": \"3 个顶部观众头像，显示 '12.3w'、'8.6w'、'5.7w'，总计 '68.7万'，'X' 关闭按钮\",\n      \"right_links\": \"'更多直播 >'，'礼物展馆 0/24'（带有蓝色 '经典' 标签）\"\n    },\n    \"mid_left_gifts\": {\n      \"count\": 2,\n      \"items\": [\n        \"头像 '科技爱好者'，'送小心心'，爱心图标 x 1314\",\n        \"头像 '星辰大海'，'送火箭'，火箭图标 x 666\"\n      ]\n    },\n    \"bottom_left_chat\": {\n      \"system_message\": \"37 级勋章 '宇宙漫游者 加入了直播间'\",\n      \"message_count\": 7,\n      \"messages\": [\n        \"小火箭: 马斯克！未来可期！🚀\",\n        \"future: 特斯拉Model 2什么时候出？\",\n        \"星空梦想家: SpaceX今年能上火星吗？\",\n        \"AI探索者: Neuralink进展如何？\",\n        \"帅气的网友: 马总好！\",\n        \"Mars: 第一次来你的直播，超激动！\",\n        \"用户123: 讲讲AI吧，会取代人类吗？\"\n      ]\n    },\n    \"bottom_right_product_card\": {\n      \"hot_tag\": \"橙色 '热卖 x 1888'\",\n      \"image\": \"Tesla Cybertruck\",\n      \"title\": \"{argument name=\\\"product name\\\" default=\\\"特斯拉Cybertruck 电动皮卡\\\"}\",\n      \"price\": \"{argument name=\\\"product price\\\" default=\\\"¥ 1,618,000\\\"}\",\n      \"button\": \"红色 '抢' 按钮\",\n      \"floating_animation\": \"半透明爱心沿右侧边缘向上浮动\"\n    },\n    \"bottom_bar\": {\n      \"input_field\": \"'说点什么...'\",\n      \"icons\": [\"笑脸\", \"三个点\", \"购物车\", \"礼物盒\", \"分享\"]\n    }\n  }\n}",
+      "description": "生成逼真的社交媒体直播界面，叠加在人物肖像之上，包含可自定义的聊天消息、礼物弹窗和商品购买卡片。",
+      "coverUrl": "https://cms-assets.youmind.com/media/1776699445498_ga2ry5_HGO7H0DWkAApdKK.jpg",
+      "referenceImageUrls": [
+        "https://cms-assets.youmind.com/media/1776699445498_ga2ry5_HGO7H0DWkAApdKK.jpg"
+      ],
+      "tags": [
+        "gpt-image-2",
+        "神经病不想好转"
+      ],
+      "author": "神经病不想好转",
+      "sourceUrl": "https://x.com/sjbbxhz/status/2045684734714380687#reversed-0",
+      "createdAt": "2026-04-19",
+      "imageMode": "",
+      "imageModel": "gpt-image-2"
+    }
+  ],
+  "youmind-nano-banana-pro": [
+    {
+      "id": "youmind-nano-banana-pro:bc421cca0e220342",
+      "sourceId": "youmind-nano-banana-pro",
+      "title": "带肖像和中英文定制的宽引言卡",
+      "prompt": "一张宽幅引言卡片，上面印有一位名人，背景为棕色，引言文字为浅金色衬线字体：“{argument name=\"famous_quote\" default=\"Stay Hungry, Stay Foolish\"}”，下方是较小的文字：“—{argument name=\"author\" default=\"Steve Jobs\"}”。文字前面有一个大而柔和的引号。人物肖像在左侧，文字在右侧。文字占据图片的三分之二，肖像占据三分之一，肖像部分带有轻微的渐变过渡效果。",
+      "description": "一个用于生成宽幅引言卡的提示，卡片上有一位名人的肖像，背景为棕色，引言文字为浅金色衬线字体。布局为文字占据三分之二，人物占据三分之一。引言文字和作者可参数化以便重复使用。",
+      "coverUrl": "https://cms-assets.youmind.com/media/1763886933714_5zqn1e_G6QBjQHbgAE3Yt_.jpg",
+      "referenceImageUrls": [
+        "https://cms-assets.youmind.com/media/1763886933714_5zqn1e_G6QBjQHbgAE3Yt_.jpg",
+        "https://cms-assets.youmind.com/media/1763886938314_wbcfc7_G6QBiiracAInQ8z.jpg",
+        "https://cms-assets.youmind.com/media/1763886941069_1d9ace_G6QBii_acAIRxKd.jpg",
+        "https://cms-assets.youmind.com/media/1763886946388_nwahev_G6QBikOaEAAmYkO.jpg"
+      ],
+      "tags": [
+        "nano-banana-pro",
+        "Nicolechan"
+      ],
+      "author": "Nicolechan",
+      "sourceUrl": "https://x.com/stark_nico99/status/1991718646570426763",
+      "createdAt": "2025-11-21",
+      "imageMode": "",
+      "imageModel": "nano-banana-pro"
+    },
+    {
+      "id": "youmind-nano-banana-pro:1b4a7a1af622c8ad",
+      "sourceId": "youmind-nano-banana-pro",
+      "title": "高级液态玻璃 Bento 网格产品信息图，含 8 个模块",
+      "prompt": "输入变量：[插入产品名称]\n语言：[插入语言]\n\n系统指令：\n创建一个包含 8 个模块（卡片 2 到 8 只显示文本标题）的优质液态玻璃 Bento 网格产品信息图。\n1) 产品分析：\n→ 识别产品的主导自然色 → “主色调”\n→ 识别类别：食品 / 药品 / 科技\n2) 调色板（源自主色调）：\n→ 产品 + 强调色：完全饱和的主色调\n→ 图标、边框：柔和的主色调（30-40% 饱和度，绝不使用黑色）\n3) 视觉风格：\n→ 主打产品：真实摄影（真实、优质）、3D 玻璃版本 [二选一]\n→ 卡片：Apple 液态玻璃（85-90% 透明），带有极细边框和微妙的阴影，营造浮动深度并反射背景颜色\n→ 背景保持在卡片后面，卡片所在区域高度模糊 [二选一]：\n  - 飘渺：产品精髓、柔和的焦散、抽象的光晕\n  - 微距：产品纹理特写、高度模糊\n  - 图案：产品柔和重复，不透明度为 10-15%\n  - 情境：相关环境，模糊 + 去饱和\n→ 添加微妙的动态效果\n→ 不对称 Bento 网格，16:9 横向\n→ 主卡片：28-30% | 信息模块：70-72%\n4) 模块内容（8 张卡片）：\nM1 — 主打：以真实照片 / 3D 玻璃 / 风格化诠释（三选一）的精美形式展示产品 + 产品名称标签\nM2 — 核心优势：4 个独特优势 + 主色调图标\nM3 — 使用方法：4 种使用方法 + 图标\nM4 — 关键指标：5 个精确数据点\n格式：[图标] [标签] [粗体值] [单位]\n食品：卡路里：[X] 千卡/100 克，碳水化合物：[X] 克（膳食纤维 [X] 克，糖 [X] 克），蛋白质：[X] 克，[关键维生素]：[X] 毫克（每日摄入量 [X]%），[关键矿物质]：[X] 毫克（每日摄入量 [X]%）\n药品：活性成分：[名称]，强度：[X] 毫克，起效时间：[X] 分钟，持续时间：[X] 小时，半衰期：[X] 小时\n科技：芯片：[型号]，电池续航：[X] 小时，重量：[X] 克，[关键规格]：[值]，连接性：[协议]\nM5 — 适用人群：4 组推荐人群，带有绿色对勾图标 | 3 组注意事项人群，带有琥珀色警告图标\nM6 — 重要提示：4 项注意事项 + 警告图标\nM7 — 快速参考：\n→ 食品：血糖指数 + 带有图标的膳食标签\n→ 药品：副作用 + 严重程度，带有图标\n→ 科技：兼容性 + 认证，带有图标\nM8 — 你知道吗：3 个事实（起源、科学、全球统计数据）+ 图标\n输出：1 张图片，16:9 横向，超优质液态玻璃信息图。",
+      "description": "使用 bento grid 8 模块布局创建信息图，用户可以指定食品、药品、科技等类别中的任何产品名称，选择语言、背景样式和主网格样式。",
+      "coverUrl": "https://cms-assets.youmind.com/media/1768962051381_l9uih4_537980579-6f29d32a-c786-40c4-bd5a-79c640737496.png",
+      "referenceImageUrls": [
+        "https://cms-assets.youmind.com/media/1768962051381_l9uih4_537980579-6f29d32a-c786-40c4-bd5a-79c640737496.png",
+        "https://cms-assets.youmind.com/media/1768962076321_nu4c5q_537981099-d18d0e38-f7ac-4781-a5da-6d68e2380885.png"
+      ],
+      "tags": [
+        "nano-banana-pro",
+        "Mansi Sanghani"
+      ],
+      "author": "Mansi Sanghani",
+      "sourceUrl": "https://x.com/MansiSanghani1/status/2013550795224961492",
+      "createdAt": "2026-01-20",
+      "imageMode": "",
+      "imageModel": "nano-banana-pro"
+    },
+    {
+      "id": "youmind-nano-banana-pro:e6143ef2a0f1b41a",
+      "sourceId": "youmind-nano-banana-pro",
+      "title": "手绘风格标题图片提示（来自照片）",
+      "prompt": "完全重塑上传的人物。\n将其作为一篇笔记文章的标题图片，该人物在文章中介绍“Nano Banana Pro”。\n长宽比：横向 16:9。\n风格和颜色：简洁、手绘风格、斜体，带有蓝绿色渐变。\n标题文字：“深入解读 Google 全新 AI ‘Nano Banana Pro’”。",
+      "description": "手绘风格的头部图片，描绘一个人正在介绍 Nano Banana Pro。",
+      "coverUrl": "https://cms-assets.youmind.com/media/1763885651870_4szbai_G6VZiROagAAqsIh.jpg",
+      "referenceImageUrls": [
+        "https://cms-assets.youmind.com/media/1763885651870_4szbai_G6VZiROagAAqsIh.jpg",
+        "https://cms-assets.youmind.com/media/1763885654537_qf6h9o_G6VZiRWaIAA_9x5.jpg"
+      ],
+      "tags": [
+        "nano-banana-pro",
+        "セミナー講師専門AIコンシェルジュ｜工藤 晶"
+      ],
+      "author": "セミナー講師専門AIコンシェルジュ｜工藤 晶",
+      "sourceUrl": "https://x.com/akirakudo_ai/status/1992096860765561190",
+      "createdAt": "2025-11-22",
+      "imageMode": "",
+      "imageModel": "nano-banana-pro"
+    },
+    {
+      "id": "youmind-nano-banana-pro:5a3b0d1520621629",
+      "sourceId": "youmind-nano-banana-pro",
+      "title": "德国水彩地图，附带各州名称",
+      "prompt": "生成一张水彩风格的德国地图，并在地图上用圆珠笔标出所有联邦州。",
+      "description": "一个德语提示，用于生成一张水彩风格的德国地图，其中所有联邦州都用圆珠笔标注，适用于教育或信息图表风格的地图。",
+      "coverUrl": "https://cms-assets.youmind.com/media/1763886061720_fzgqaq_G6RIeSZXgAA7cOf.jpg",
+      "referenceImageUrls": [
+        "https://cms-assets.youmind.com/media/1763886061720_fzgqaq_G6RIeSZXgAA7cOf.jpg"
+      ],
+      "tags": [
+        "nano-banana-pro",
+        "Florian Gallwitz"
+      ],
+      "author": "Florian Gallwitz",
+      "sourceUrl": "https://x.com/FlorianGallwitz/status/1991796624646091091",
+      "createdAt": "2025-11-21",
+      "imageMode": "",
+      "imageModel": "nano-banana-pro"
+    }
+  ]
+}

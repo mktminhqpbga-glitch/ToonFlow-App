@@ -7,7 +7,7 @@
       <button @click="openSettings?.('mediaModel')">AI ảnh và video</button>
     </header>
     <p v-if="error" role="alert">{{ error }}</p>
-    <p v-if="!workspace.project">Hãy chọn hoặc mở một dự án để dùng chung kho tài nguyên và lịch sử tác vụ.</p>
+    <p v-if="!workspace.project && requiresWorkspace">Hãy chọn hoặc mở một dự án để dùng chung kho tài nguyên và lịch sử tác vụ.</p>
     <p v-else-if="loading" role="status">Đang tải plugin…</p>
     <component :is="component" v-else-if="component && context" :key="JSON.stringify([name, context.directory])" :pageContext="context" />
     <workspacePicker ref="picker" hideTrigger />
@@ -26,6 +26,7 @@ import { useNodeAi, type NodeMediaResult } from "@toonflow/nodes-scaffold/nodeAi
 import { uploadNodeFile } from "@toonflow/nodes-scaffold/workspaceFiles";
 import type { StudioContext, StudioReference } from "@toonflow/node-shared/studioContext";
 import { getMediaMimeType } from "@toonflow/node-shared/mediaTypes";
+import { queuePrompt } from "@toonflow/node-shared/promptTransfer";
 import useWorkspaceFiles from "@/lib/workspaceFiles";
 import { useWorkspaceStore } from "@/stores/workspace";
 import { loadNodeComponent } from "@/pages/workspace/panels/canvas/loadNodeComponent";
@@ -38,6 +39,7 @@ const ai = useNodeAi();
 const component = shallowRef<Component>();
 const error = ref("");
 const loading = ref(false);
+const requiresWorkspace = ref(true);
 const busy = ref(false);
 const picker = ref<InstanceType<typeof workspacePicker>>();
 const library = ref<InstanceType<typeof assetLibrary>>();
@@ -47,11 +49,31 @@ const openSettings = inject<(id: string) => void>("openSettingsPanel");
 let finishPick: (results: StudioReference[]) => void = () => {};
 onScopeDispose(() => finishPick([]));
 const context = computed<StudioContext | undefined>(() => {
-  const directory = workspace.project?.directory;
-  if (!directory) return;
-  const files = useWorkspaceFiles(directory);
+  const directory = workspace.project?.directory || "";
+  if (!directory && requiresWorkspace.value) return;
+  const files = useWorkspaceFiles(() => directory);
   return {
     directory, files, ai,
+    async openStudio(kind, draft) {
+      if (!directory) throw new Error("Hãy chọn dự án trước khi dùng prompt trong xưởng.");
+      const { data } = await axios.get("/api/nodes/get", { headers: { "x-toonflow-workspace": "1" } });
+      if (!data.data?.some((item: { name: string; enabled: boolean; page?: boolean }) => item.name === `${kind}Studio` && item.enabled && item.page)) throw new Error("Hãy cài và bật plugin xưởng tương ứng trong Chợ plugin.");
+      queuePrompt(directory, kind, draft);
+      await router.push({ path: "/home", query: { section: `plugin:${kind}Studio` } });
+    },
+    async createPromptCanvas(draft) {
+      if (!directory) throw new Error("Hãy chọn dự án trước khi đưa prompt lên Canvas.");
+      const { data } = await axios.get("/api/nodes/get", { headers: { "x-toonflow-workspace": "1" } });
+      const needed = draft.references.length ? ["imageNode", "imageGenerationNode"] : ["imageGenerationNode"];
+      if (needed.some(name => !data.data?.some((item: { name: string; enabled: boolean }) => item.name === name && item.enabled))) throw new Error("Hãy cài và bật node ảnh/tạo ảnh trước khi đưa prompt lên Canvas.");
+      const targetId = crypto.randomUUID();
+      const references = draft.references.map((item, index) => ({ id: crypto.randomUUID(), type: "remote-imageNode", position: { x: 0, y: index * 280 }, data: { label: item.label, outputs: { image: { dataType: "IMAGE", value: { url: item.path, mimeType: item.mimeType } } } } }));
+      const target = { id: targetId, type: "remote-imageGenerationNode", position: { x: 430, y: 0 }, data: { label: draft.title || "Prompt từ thư viện", prompt: draft.prompt } };
+      const edges = references.map(item => ({ id: crypto.randomUUID(), source: item.id, sourceHandle: "image", target: targetId, targetHandle: "in" }));
+      const path = `canvasPrompt${Date.now()}.json`;
+      await files.writeJson(path, { toonflowCanvas: true, nodes: [...references, target], edges, viewport: { x: 80, y: 80, zoom: 1 } }, true);
+      await router.push({ path: "/workspace", query: { canvas: path } });
+    },
     async upload(file) { if (file.size > 100 * 1024 * 1024) throw new Error("Tệp tham chiếu tối đa 100 MB."); return { path: await uploadNodeFile(files, "studioReferences", file), mimeType: getMediaMimeType(file) || (/\.txt$/i.test(file.name) ? "text/plain" : "application/octet-stream"), label: file.name }; },
     pickAssets(accepted) { accept.value = accepted; selecting.value = true; return new Promise(resolve => { finishPick = resolve; }); },
     saveAsset(result) { library.value?.openSave([{ label: result.path.split("/").at(-1) ?? "Kết quả tạo", outputs: [{ label: "Sản phẩm", output: { dataType: result.mediaType === "image" ? "IMAGE" : "VIDEO", value: { url: result.path, mimeType: result.mimeType } } }] }]); },
@@ -75,6 +97,7 @@ watch(() => props.name, async (name, _old, cleanup) => {
     const { data } = await axios.get("/api/nodes/get", { headers: { "x-toonflow-workspace": "1" } });
     const plugin = data.data?.find((item: { name: string; page?: boolean; enabled: boolean }) => item.name === name && item.page && item.enabled);
     if (!plugin || plugin.loadError) throw new Error(plugin?.loadError || "Plugin chưa được cài hoặc đã tắt. Hãy cài tệp plugin trong Chợ plugin.");
+    requiresWorkspace.value = plugin.requiresWorkspace !== false;
     const loaded = await loadNodeComponent(name, plugin.url, true);
     if (!stale) component.value = markRaw(loaded as Component);
   } catch (cause) { if (!stale) error.value = cause instanceof Error ? cause.message : "Không tải được plugin."; }
