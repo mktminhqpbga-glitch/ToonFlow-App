@@ -28,6 +28,17 @@ export async function seedToonflowModels() {
     }
   }
 }
+export async function seedToonflowStyles() {
+  const styles = await call('/styles')
+  for (const item of styles) {
+    const value = `macflow:${item.id}`
+    const existing = db.select().from(schema.stylePresets).where(eq(schema.stylePresets.value, value)).get()
+    const stamp = new Date().toISOString()
+    const values = { name: item.name, prompt: item.text, description: 'Kho phong cách chung của MacFlow', updatedAt: stamp }
+    if (existing) { if (existing.name !== item.name || existing.prompt !== item.text) await db.update(schema.stylePresets).set(values).where(eq(schema.stylePresets.id, existing.id)) }
+    else await db.insert(schema.stylePresets).values({ ...values, value, isActive: true, sortOrder: 100, createdAt: stamp })
+  }
+}
 class ToonflowAdapter {
   provider = 'toonflow'
   constructor(private kind: 'image' | 'video') {}
@@ -56,6 +67,7 @@ export async function assembleToonflowContext(params: any, type: 'image' | 'vide
   if (!dramaId && params.propId) dramaId = db.select().from(schema.props).where(eq(schema.props.id, params.propId)).get()?.dramaId
   const drama = dramaId ? db.select().from(schema.dramas).where(eq(schema.dramas.id, dramaId)).get() : undefined
   const style = drama?.style ? db.select().from(schema.stylePresets).where(eq(schema.stylePresets.value, drama.style)).get() : undefined
+  const sharedStyle = style?.value.startsWith('macflow:') ? await call(`/styles/${style.value.slice(8)}`) : undefined
   const settings = await call('/settings')
   const descriptions: string[] = []
   const references: { label: string; path: string }[] = []
@@ -102,6 +114,8 @@ export async function assembleToonflowContext(params: any, type: 'image' | 'vide
   if (type === 'image') params.referenceImages = all
   else params.referenceImageUrls = all
   const mapping = all.map((path, index) => `Ảnh ${index + 1}: ${list.find(item => item.path === path)?.label || 'Ảnh người dùng cung cấp'}`).join('\n')
-  params.prompt = `Đọc toàn bộ tài liệu bên dưới trước khi thực hiện yêu cầu. Mỗi tác vụ là cuộc trò chuyện mới, không có trí nhớ từ tác vụ trước. Tạo trực tiếp sản phẩm hoàn chỉnh.\n\nTÀI LIỆU PHONG CÁCH\n${style?.prompt || ''}\n${settings.style || ''}\n\nNGỮ CẢNH DỰ ÁN\n${descriptions.join('\n\n')}\n\nDANH SÁCH ẢNH THAM CHIẾU\n${mapping}\n\nYÊU CẦU Ở BƯỚC NÀY\n${type === 'image' ? settings.imageInstructions || '' : settings.videoInstructions || ''}\n\nPROMPT GỐC\n${original}`
+  const projectStyle = sharedStyle?.text || style?.prompt || ''
+  const styleText = sharedStyle?.id === settings.styleId ? settings.style : [projectStyle, settings.style].filter(Boolean).join('\n\n')
+  params.prompt = `Đọc toàn bộ tài liệu bên dưới trước khi thực hiện yêu cầu. Mỗi tác vụ là cuộc trò chuyện mới, không có trí nhớ từ tác vụ trước. Tạo trực tiếp sản phẩm hoàn chỉnh.\n\nTÀI LIỆU PHONG CÁCH\n${styleText}\n\nNGỮ CẢNH DỰ ÁN\n${descriptions.join('\n\n')}\n\nDANH SÁCH ẢNH THAM CHIẾU\n${mapping}\n\nYÊU CẦU Ở BƯỚC NÀY\n${type === 'image' ? settings.imageInstructions || '' : settings.videoInstructions || ''}\n\nPROMPT GỐC\n${original}`
   return params
 }

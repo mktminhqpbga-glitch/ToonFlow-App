@@ -442,8 +442,9 @@ async function createProject(request?: NonNullable<typeof workspaceStore.pending
   &.pluginActive .pageScroll .pageBody {
     height: 100%;
     min-height: 0;
-    .pageContent { height: 100%; box-sizing: border-box; padding: 16px 24px; }
+    .pageContent { height: 100%; min-height: 0; display: flex; flex-direction: column; box-sizing: border-box; padding: 16px 24px; overflow: hidden; }
   }
+  &.pluginActive .pageScroll :deep(.el-scrollbar__view) { height: 100%; }
 
   .assetsPanel {
     position: relative;

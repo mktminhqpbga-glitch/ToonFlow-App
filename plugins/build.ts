@@ -11,7 +11,7 @@ const requireI18n = createRequire(resolve(root, "packages/i18n/package.json"));
 const requireServer = createRequire(resolve(root, "apps/server/package.json"));
 const { build } = await import(pathToFileURL(requireWeb.resolve("vite")).href);
 const aliases = Object.fromEntries(["runtime", "nodeAi", "workspaceFiles"].map(name => [`@toonflow/nodes-scaffold/${name}`, requireWeb.resolve(`@toonflow/nodes-scaffold/${name}`)]));
-for (const name of ["studioPlugin", "studioPanel", "studioPreview", "studioContext", "promptTransfer"]) aliases[`@toonflow/node-shared/${name}`] = requireWeb.resolve(`@toonflow/node-shared/${name}`);
+for (const name of ["studioPlugin", "studioPanel", "studioPreview", "studioContext", "promptTransfer", "stylePicker"]) aliases[`@toonflow/node-shared/${name}`] = requireWeb.resolve(`@toonflow/node-shared/${name}`);
 const output = resolve(root, "plugins/dist");
 await mkdir(output, { recursive: true });
 const plugins = [["imageStudio", "Xưởng tạo ảnh"], ["videoStudio", "Xưởng tạo video"], ["huobaoDrama", "Huobao Drama"], ["promptLibrary", "Thư viện prompt"]];

@@ -108,7 +108,9 @@ export async function patchResource(root: string) {
   await replace("backend/src/services/app-settings.ts", "return isContentLanguage(row?.value) ? row.value : 'zh'", "return 'vi'");
   await writeAtomic(resolve(root, "backend/src/services/toonflowBridge.ts"), bridgeSource);
   await replace("backend/src/index.ts", "await resumeInterruptedTasks()", "await seedToonflowModels()\nawait resumeInterruptedTasks()");
-  await replace("backend/src/index.ts", "import 'dotenv/config'", "import 'dotenv/config'\nimport { seedToonflowModels } from './services/toonflowBridge.js'");
+  await replace("backend/src/index.ts", "import 'dotenv/config'", "import 'dotenv/config'\nimport { seedToonflowModels, seedToonflowStyles } from './services/toonflowBridge.js'");
+  await replace("backend/src/index.ts", "api.route('/style-presets', stylePresets)", "api.post('/toonflow/styles/sync', async c => { await seedToonflowStyles(); return c.json({ code: 200, data: null }) })\napi.route('/style-presets', stylePresets)");
+  await replace("backend/src/index.ts", "await seedToonflowModels()", "await seedToonflowModels()\nawait seedToonflowStyles()");
   await replace("backend/src/index.ts", "serve({ fetch: app.fetch, port })", "serve({ fetch: app.fetch, port, hostname: '127.0.0.1' })");
   await replace("backend/src/services/ai.ts", "image: ['openai', 'gemini', 'volcengine']", "image: ['toonflow', 'openai', 'gemini', 'volcengine']");
   await replace("backend/src/services/ai.ts", "video: ['volcengine', 'minimax', 'aliyun']", "video: ['toonflow', 'volcengine', 'minimax', 'aliyun']");

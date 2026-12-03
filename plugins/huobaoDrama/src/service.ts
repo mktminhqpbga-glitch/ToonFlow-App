@@ -4,10 +4,12 @@ import { access, cp, mkdir, readFile, realpath, writeAtomic, open } from "@toonf
 import type { Context, AssistantMessage, Message } from "@earendil-works/pi-ai";
 import { patchResource } from "./resourcePatch";
 import { connectSharedStorage } from "./sharedStorage";
+import { isStyleLibraryAction, styleLibraryAction, type StyleLibraryHost } from "@toonflow/node-shared/styleLibrary";
+import type { StudioStyle, StudioStyleSummary } from "@toonflow/node-shared/studioContext";
 
 type Model = { providerId: string; modelId: string; routeId?: string; type: string; label: string; providerLabel: string; bridgeId?: string };
 type Media = { path: string; mimeType: string; mediaType: string };
-interface Host {
+interface Host extends StyleLibraryHost {
   directory: string; dataDirectory: string; pageProxyBase: string;
   sharedAssetsDirectory(): Promise<string>;
   models(): Promise<Model[]>;
@@ -17,7 +19,7 @@ interface Host {
   readMedia(path: string): Promise<Buffer>;
   complete(providerId: string, modelId: string, context: Context, signal: AbortSignal): Promise<AssistantMessage>;
 }
-type Settings = { style?: string; imageInstructions?: string; videoInstructions?: string; rewriteInstructions?: string; selected?: Record<string, string> };
+type Settings = { style?: string; styleId?: string; imageInstructions?: string; videoInstructions?: string; rewriteInstructions?: string; selected?: Record<string, string> };
 type State = { host: Host; phase: string; error: string; initializing?: Promise<void>; starting?: Promise<void>; setupAbort?: AbortController; setupChild?: Bun.Subprocess; installing?: Promise<void>; child?: Bun.Subprocess; bridge?: Bun.Server<undefined>; origin?: string; proxyToken?: string; settings: Settings; models: Model[]; node?: string; npm?: string; runtimeMajor?: number; installed?: boolean };
 const key = Symbol.for("toonflow.huobaoDrama504");
 const global = globalThis as typeof globalThis & { [key]?: Map<string, State> };
@@ -165,19 +167,37 @@ function conversation(input: Record<string, any>): Context {
   }
   return { systemPrompt: ["Mỗi yêu cầu là tác vụ độc lập. Đọc toàn bộ tài liệu đính kèm trước khi thực hiện. Trả lời giao diện bằng tiếng Việt.", ...system].join("\n\n"), messages, tools: input.tools?.map((item: any) => ({ name: item.function.name, description: item.function.description || item.function.name, parameters: item.function.parameters })) };
 }
+async function effectiveSettings(state: State) {
+  if (!state.settings.styleId) return state.settings;
+  const style = await styleLibraryAction("styleRead", { id: state.settings.styleId }, state.host) as StudioStyle;
+  return { ...state.settings, style: `PHONG CÁCH CHUNG: ${style.name}\nPhiên bản: ${style.revision}\n${style.text}\n\nBỔ SUNG RIÊNG\n${state.settings.style || ""}` };
+}
+async function syncStyles(state: State) {
+  if (!state.origin || !state.child || state.child.exitCode !== null) return;
+  const response = await fetch(`${state.origin}/api/v1/toonflow/styles/sync`, { method: "POST", headers: { authorization: `Bearer ${state.proxyToken}` }, signal: AbortSignal.timeout(30000) });
+  if (!response.ok) throw new Error("Chưa đồng bộ được kho phong cách vào Huobao. Hãy mở lại plugin sau khi cập nhật.");
+}
 async function handleBridge(request: Request, state: State, token: string): Promise<Response> {
   const url = new URL(request.url);
   if (request.headers.get("authorization") !== `Bearer ${token}` && !(url.pathname.startsWith("/assets/") && url.searchParams.get("token") === token)) return new Response("Không có quyền truy cập.", { status: 403 });
   try {
     if (url.pathname === "/models") return Response.json({ models: state.models, selected: state.settings.selected ?? {} });
-    if (url.pathname === "/settings") return Response.json(state.settings);
+    if (url.pathname === "/settings") return Response.json(await effectiveSettings(state));
+    if (url.pathname === "/styles") {
+      const items = await styleLibraryAction("styleList", {}, state.host) as StudioStyleSummary[];
+      const styles: StudioStyle[] = [];
+      for (const item of items) styles.push(await styleLibraryAction("styleRead", { id: item.id }, state.host) as StudioStyle);
+      return Response.json(styles);
+    }
+    if (url.pathname.startsWith("/styles/")) return Response.json(await styleLibraryAction("styleRead", { id: url.pathname.slice(8) }, state.host));
     if (url.pathname === "/v1/models") return Response.json({ object: "list", data: state.models.filter(item => item.type === "text").map(item => ({ id: item.bridgeId, object: "model", owned_by: "toonflow" })) });
     if (url.pathname === "/v1/chat/completions") {
       const input = await request.json() as Record<string, any>;
       const model = decodeModel(input.model, state);
       if (model.type !== "text") throw new Error("Hãy chọn mô hình văn bản cho tác vụ này.");
       const context = conversation(input);
-      context.systemPrompt = `${context.systemPrompt || ""}\n\nTÀI LIỆU PHONG CÁCH\n${state.settings.style || ""}\n\nYÊU CẦU VIẾT PROMPT\n${state.settings.rewriteInstructions || ""}`;
+      const settings = await effectiveSettings(state);
+      context.systemPrompt = `${context.systemPrompt || ""}\n\nTÀI LIỆU PHONG CÁCH\n${settings.style || ""}\n\nYÊU CẦU VIẾT PROMPT\n${settings.rewriteInstructions || ""}`;
       const result = await state.host.complete(model.providerId, model.routeId ?? model.modelId, context, request.signal);
       if (result.stopReason === "error" || result.stopReason === "aborted") throw new Error(result.errorMessage || "AI chưa hoàn thành yêu cầu.");
       const tools = result.content.filter(item => item.type === "toolCall").map(item => ({ id: item.id, type: "function", function: { name: item.name, arguments: JSON.stringify(item.arguments) } }));
@@ -278,6 +298,7 @@ async function stopAndWait(state: State) {
 }
 export async function disposePage() { for (const state of states.values()) await stopAndWait(state); }
 export async function pageAction(action: string, args: Record<string, unknown>, host: Host) {
+  if (isStyleLibraryAction(action)) return styleLibraryAction(action, args, host);
   let state = states.get(host.directory);
   if (!state) {
     state = { host, phase: "Chưa khởi động", error: "", models: [], settings: {} }; states.set(host.directory, state);
@@ -292,18 +313,21 @@ export async function pageAction(action: string, args: Record<string, unknown>, 
   state.host = host;
   if (action === "stop") await stopAndWait(state);
   if (action === "sync") {
+    if (args.styleId !== undefined && (typeof args.styleId !== "string" || args.styleId && !/^[a-f0-9-]{36}$/.test(args.styleId))) throw new Error("Mã phong cách chung không hợp lệ.");
+    if (args.styleId) await styleLibraryAction("styleRead", { id: args.styleId }, host);
     for (const key of ["style", "imageInstructions", "videoInstructions", "rewriteInstructions"]) if (args[key] !== undefined && (typeof args[key] !== "string" || args[key].length > (key === "style" ? 100000 : 10000))) throw new Error("Tài liệu hoặc yêu cầu từng bước vượt giới hạn. Nội dung đã lưu được giữ nguyên.");
     if (args.selected !== undefined && (!args.selected || typeof args.selected !== "object" || Array.isArray(args.selected))) throw new Error("Cấu hình mô hình không hợp lệ.");
     const selected = (args.selected || {}) as Record<string, string>;
     const models = await host.models();
     for (const [type, id] of Object.entries(selected)) if (!["text", "image", "video"].includes(type) || typeof id !== "string" || (id && !models.some(item => item.type === type && `${item.routeId ?? item.modelId}@${item.providerId}` === id))) throw new Error("Mô hình đã chọn không còn khả dụng. Hãy chọn lại trước khi lưu.");
-    const settings = { style: String(args.style || ""), imageInstructions: String(args.imageInstructions || ""), videoInstructions: String(args.videoInstructions || ""), rewriteInstructions: String(args.rewriteInstructions || ""), selected };
+    const settings = { style: String(args.style || ""), styleId: String(args.styleId || ""), imageInstructions: String(args.imageInstructions || ""), videoInstructions: String(args.videoInstructions || ""), rewriteInstructions: String(args.rewriteInstructions || ""), selected };
     await writeAtomic(resolve(host.dataDirectory, "settings.json"), JSON.stringify(settings));
     state.settings = settings;
     if (state.child && state.child.exitCode === null) { await stopAndWait(state); await start(state); }
   }
   if (action === "install" && !state.installing) { const current = state; current.error = ""; current.installing = install(current).catch(cause => { current.error = cause instanceof Error ? cause.message : "Không cài được Huobao."; current.phase = "Cài đặt chưa hoàn tất"; }).finally(() => { current.installing = undefined; }); }
   if (action === "start") { state.error = ""; try { const current = state; current.starting ??= start(current).finally(() => { current.starting = undefined; }); await current.starting; } catch (cause) { stop(state); state.error = cause instanceof Error ? cause.message : "Không khởi động được Huobao."; throw cause; } }
+  if (action === "syncStyles" || action === "open" && state.child && state.child.exitCode === null) await syncStyles(state);
   if (action === "open" && !state.starting && (!state.child || state.child.exitCode !== null)) {
     const current = state; current.error = "";
     current.starting = start(current).catch(async cause => { const cancelled = current.setupAbort?.signal.aborted; await stopAndWait(current); if (!cancelled) { current.error = cause instanceof Error ? cause.message : "Không mở được Huobao."; current.phase = "Chưa mở được Huobao"; } }).finally(() => { current.starting = undefined; });

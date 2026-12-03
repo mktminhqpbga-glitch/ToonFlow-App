@@ -3,6 +3,8 @@ import type { WorkspaceFiles } from "@toonflow/nodes-scaffold/workspaceFiles";
 import type { PromptDraft } from "./promptTransfer";
 
 export type StudioReference = { path: string; mimeType: string; label: string };
+export type StudioStyle = { id: string; name: string; text: string; revision: string; updatedAt: number };
+export type StudioStyleSummary = Omit<StudioStyle, "text"> & { preview: string };
 export interface StudioContext {
   directory: string;
   files: WorkspaceFiles;

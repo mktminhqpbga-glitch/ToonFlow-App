@@ -52,6 +52,12 @@ export default Router().post("/", validateFields({ name: u.nodePlugins.nodeNameS
   const context = {
     directory, dataDirectory, pluginDirectory, studioRequestVersion: 2,
     pageProxyBase: `/api/pluginPages/proxy/${name}/${createHash("sha256").update(directory).digest("hex").slice(0, 24)}/`,
+    async styleLibraryDirectory() {
+      const root = await u.assets.getAssetsDirectory();
+      const target = await u.workspaceFile.resolveWorkspacePath(root, "styles", true);
+      await mkdir(target.path, { recursive: true });
+      return target.path;
+    },
     async sharedAssetsDirectory() {
       workspaceDirectory();
       const root = await u.assets.getAssetsDirectory();
