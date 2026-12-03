@@ -55,6 +55,7 @@
 </template>
 
 <script setup lang="ts">
+import { getAssetDisplayName } from "./assetLocale";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { ElSlider } from "element-plus";
 import { markMessages, t, translate } from "@toonflow/i18n/vue";
@@ -80,7 +81,7 @@ const brushName = computed(() => translate(brushModes.find(mode => mode.id === p
 const allChoices = computed<BrushChoice[]>(() => {
   if (props.modelValue.mode === "wall") return wallBrushStyles;
   if (props.modelValue.mode === "paving") return pavingBrushStyles;
-  return props.modelValue.assets.map(asset => ({ id: asset.id, name: asset.name, asset }));
+  return props.modelValue.assets.map(asset => ({ id: asset.id, name: getAssetDisplayName(asset, true), asset }));
 });
 const groups = computed(() => [...new Set(allChoices.value.map(choice => choice.group).filter((value): value is string => !!value))]);
 const choices = computed(() => {

@@ -2,9 +2,9 @@
   <div class="agentModelPicker">
     <el-popover v-model:visible="visible" trigger="click" placement="top-start" :width="300" :offset="10" :showArrow="false" popperClass="trumanMapAgentModelPopover" :popperStyle="{ padding: '16px', maxWidth: 'calc(100vw - 24px)' }">
       <template #reference>
-        <el-button class="modelButton" text :disabled="disabled" aria-label="模型与思考强度设置" :title="selected ? `${selected.label}${levels.length ? ` · 思考${reasoningLabel}` : ''}` : '选择模型'">
+        <el-button class="modelButton" text :disabled="disabled" aria-label="模型与思考强度设置" :title="selected ? `${selected.label}${levels.length ? ` · 思考${translate(reasoningLabel)}` : ''}` : '选择模型'">
           <modelLabel class="modelName" :label="selected?.label ?? (loading ? '读取模型…' : '选择模型')" :providerId="selected?.providerId" :modelId="selected?.modelId" />
-          <template v-if="levels.length"><span class="dot">·</span><span class="reasoningLabel">{{ reasoningLabel }}</span></template>
+          <template v-if="levels.length"><span class="dot">·</span><span class="reasoningLabel">{{ translate(reasoningLabel) }}</span></template>
           <component :is="visible ? IconChevronUp : IconChevronDown" :size="14" aria-hidden="true" />
         </el-button>
       </template>
@@ -22,7 +22,7 @@
           <div class="reasoningGrid" role="radiogroup" aria-label="思考强度" :style="{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }">
             <label v-for="option in options" :key="option.value" class="reasoningOption" :class="{ checked: thinking === option.value }">
               <input type="radio" :name="radioName" :value="option.value" :checked="thinking === option.value" :disabled="disabled" @change="thinking = option.value" />
-              <span>{{ option.label }}</span>
+              <span>{{ translate(option.label) }}</span>
             </label>
           </div>
           <p class="reasoningHint">默认由模型决定；越高规划越久</p>
@@ -33,6 +33,7 @@
 </template>
 
 <script setup lang="ts">
+import { translate } from "@toonflow/i18n/vue";
 import { computed, ref, useId, watch } from "vue";
 import { ElButton, ElForm, ElFormItem, ElOption, ElOptionGroup, ElPopover, ElSelect } from "element-plus";
 import { IconChevronDown, IconChevronUp } from "@tabler/icons-vue";

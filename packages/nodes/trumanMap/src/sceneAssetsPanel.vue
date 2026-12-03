@@ -9,18 +9,18 @@
     <div class="assetTree" role="list" aria-label="场景物体和分组">
       <div v-for="row in rows" :key="row.key" class="assetRow" :class="{ groupRow: row.kind === 'group', childRow: row.kind === 'object' && row.grouped, selected: row.kind === 'group' ? groupSelected(row.ids) : selectedSet.has(row.object.id), hiddenObject: row.kind === 'object' && !row.object.visible }" role="listitem">
         <template v-if="row.kind === 'group'">
-          <button type="button" class="iconAction collapseAction" :aria-label="`${collapsed.has(row.group.id) ? '展开' : '收起'}分组${row.group.name}`" :aria-expanded="!collapsed.has(row.group.id)" @click="toggleGroup(row.group.id)"><icon-chevron-right :size="14" /></button>
+          <button type="button" class="iconAction collapseAction" :aria-label="`${collapsed.has(row.group.id) ? '展开' : '收起'}分组${getSceneDisplayName(row.group.name)}`" :aria-expanded="!collapsed.has(row.group.id)" @click="toggleGroup(row.group.id)"><icon-chevron-right :size="14" /></button>
           <input v-if="renaming === row.group.id" :ref="setGroupInput" v-model="groupName" class="groupNameInput" maxlength="160" aria-label="分组名称" :disabled="disabled" @blur="finishRename()" @keydown.enter.prevent.stop="finishRename(true)" @keydown.esc.prevent.stop="cancelRename()" />
-          <button v-else type="button" class="assetSelect" :disabled="disabled || !row.ids.length" :title="row.group.name" :aria-pressed="groupSelected(row.ids)" @click="select(row.ids, $event)" @dblclick="beginRename(row.group)"><icon-folder :size="15" /><span>{{ row.group.name }}</span><small>{{ row.ids.length }}</small></button>
-          <button type="button" class="iconAction" :disabled="disabled" :aria-label="`重命名分组${row.group.name}`" title="重命名分组" @click="beginRename(row.group)"><icon-pencil :size="14" /></button>
-          <button type="button" class="iconAction" :disabled="disabled || !row.ids.length" :aria-label="`聚焦分组${row.group.name}`" title="聚焦分组" @click="emit('focus', row.ids)"><icon-focus-centered :size="14" /></button>
-          <button type="button" class="iconAction" :disabled="disabled" :aria-label="`解组${row.group.name}`" title="解组，保留物体" @click="emit('ungroup', row.group.id)"><icon-folder-off :size="14" /></button>
-          <button type="button" class="iconAction deleteAction" :disabled="disabled" :aria-label="`删除分组${row.group.name}及其物体`" title="删除分组及其物体" @click="emit('removeGroup', row.group.id)"><icon-trash :size="14" /></button>
+          <button v-else type="button" class="assetSelect" :disabled="disabled || !row.ids.length" :title="getSceneDisplayName(row.group.name)" :aria-pressed="groupSelected(row.ids)" @click="select(row.ids, $event)" @dblclick="beginRename(row.group)"><icon-folder :size="15" /><span>{{ getSceneDisplayName(row.group.name) }}</span><small>{{ row.ids.length }}</small></button>
+          <button type="button" class="iconAction" :disabled="disabled" :aria-label="`重命名分组${getSceneDisplayName(row.group.name)}`" title="重命名分组" @click="beginRename(row.group)"><icon-pencil :size="14" /></button>
+          <button type="button" class="iconAction" :disabled="disabled || !row.ids.length" :aria-label="`聚焦分组${getSceneDisplayName(row.group.name)}`" title="聚焦分组" @click="emit('focus', row.ids)"><icon-focus-centered :size="14" /></button>
+          <button type="button" class="iconAction" :disabled="disabled" :aria-label="`解组${getSceneDisplayName(row.group.name)}`" title="解组，保留物体" @click="emit('ungroup', row.group.id)"><icon-folder-off :size="14" /></button>
+          <button type="button" class="iconAction deleteAction" :disabled="disabled" :aria-label="`删除分组${getSceneDisplayName(row.group.name)}及其物体`" title="删除分组及其物体" @click="emit('removeGroup', row.group.id)"><icon-trash :size="14" /></button>
         </template>
         <template v-else>
-          <button type="button" class="assetSelect" :disabled="disabled" :aria-label="`选择${row.object.name}`" :title="row.object.name + (row.object.visible ? '' : '（已隐藏）')" :aria-pressed="selectedSet.has(row.object.id)" @click="select([row.object.id], $event)" @dblclick="emit('focus', [row.object.id])"><icon-box :size="15" /><span>{{ row.object.name }}</span></button>
-          <button type="button" class="iconAction" :disabled="disabled" :aria-label="`聚焦${row.object.name}`" title="聚焦物体" @click="emit('focus', [row.object.id])"><icon-focus-centered :size="14" /></button>
-          <button type="button" class="iconAction deleteAction" :disabled="disabled" :aria-label="`删除${row.object.name}`" title="删除物体" @click="emit('remove', [row.object.id])"><icon-trash :size="14" /></button>
+          <button type="button" class="assetSelect" :disabled="disabled" :aria-label="`选择${getSceneObjectDisplayName(row.object)}`" :title="getSceneObjectDisplayName(row.object) + (row.object.visible ? '' : '（已隐藏）')" :aria-pressed="selectedSet.has(row.object.id)" @click="select([row.object.id], $event)" @dblclick="emit('focus', [row.object.id])"><icon-box :size="15" /><span>{{ getSceneObjectDisplayName(row.object) }}</span></button>
+          <button type="button" class="iconAction" :disabled="disabled" :aria-label="`聚焦${getSceneObjectDisplayName(row.object)}`" title="聚焦物体" @click="emit('focus', [row.object.id])"><icon-focus-centered :size="14" /></button>
+          <button type="button" class="iconAction deleteAction" :disabled="disabled" :aria-label="`删除${getSceneObjectDisplayName(row.object)}`" title="删除物体" @click="emit('remove', [row.object.id])"><icon-trash :size="14" /></button>
         </template>
       </div>
     </div>
@@ -31,6 +31,7 @@
 import { computed, nextTick, ref } from "vue";
 import { IconBox, IconChevronRight, IconFocusCentered, IconFolder, IconFolderOff, IconFolderPlus, IconPencil, IconTrash } from "@tabler/icons-vue";
 import type { SceneObject, SceneObjectGroup } from "./sceneDocument";
+import { getSceneDisplayName, getSceneObjectDisplayName } from "./sceneLocale";
 
 type AssetRow = { kind: "group"; key: string; group: SceneObjectGroup; ids: string[] } | { kind: "object"; key: string; object: SceneObject; grouped: boolean };
 const props = defineProps<{ objects: SceneObject[]; groups?: SceneObjectGroup[]; selectedIds: string[]; disabled?: boolean }>();
@@ -66,14 +67,15 @@ function setGroupInput(value: unknown) { groupInput = value instanceof HTMLInput
 function beginRename(group: SceneObjectGroup) {
   if (props.disabled) return;
   renaming.value = group.id;
-  groupName.value = group.name;
+  groupName.value = getSceneDisplayName(group.name);
   void nextTick(() => { groupInput?.focus(); groupInput?.select(); });
 }
 function finishRename(restoreFocus = false) {
   const id = renaming.value;
   const name = groupName.value.trim();
   renaming.value = "";
-  if (id && name && !props.disabled && name !== props.groups?.find(group => group.id === id)?.name) emit("renameGroup", id, name);
+  const original = props.groups?.find(group => group.id === id)?.name;
+  if (id && name && !props.disabled && original !== undefined && name !== original && name !== getSceneDisplayName(original)) emit("renameGroup", id, name);
   if (restoreFocus) panel.value?.focus({ preventScroll: true });
 }
 function cancelRename() { renaming.value = ""; panel.value?.focus({ preventScroll: true }); }

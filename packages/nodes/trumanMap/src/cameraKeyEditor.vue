@@ -7,8 +7,8 @@
       <el-button text circle size="small" aria-label="关闭" title="关闭" @click="emit('close')"><icon-x :size="15" /></el-button>
     </header>
     <div class="keyRows">
-      <label v-for="item in fields" :key="item.key" class="keyRow" :title="item.title">
-        <span>{{ item.label }}</span>
+      <label v-for="item in fields" :key="item.key" class="keyRow" :title="translate(item.title)">
+        <span>{{ translate(item.label) }}</span>
         <el-slider :modelValue="clampSlider(item, values[item.key])" :min="item.min" :max="item.max" :step="1" :showTooltip="false" :disabled="disabled" :aria-label="item.title" @input="value => change(item.key, value, true)" @change="value => change(item.key, value, false)" />
         <el-input-number :modelValue="Math.round(values[item.key] * 10) / 10" :min="item.limit[0]" :max="item.limit[1]" :step="item.step" :precision="item.key === 'focal' ? 0 : 1" :controls="false" size="small" :disabled="disabled" :aria-label="item.title" @change="value => change(item.key, value, false)" />
         <span v-if="item.turns" class="turnButtons">
@@ -22,6 +22,7 @@
 </template>
 
 <script setup lang="ts">
+import { translate } from "@toonflow/i18n/vue";
 import { ElButton, ElInputNumber, ElSlider } from "element-plus";
 import { IconRotate, IconRotateClockwise, IconTrash, IconX } from "@tabler/icons-vue";
 import type { ShotKeyValues } from "./cameraDocument";

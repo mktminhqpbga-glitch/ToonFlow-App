@@ -15,13 +15,13 @@
       </div>
       <section v-if="selected && selectedClip && !drawing" class="clipEditor" aria-label="所选片段">
         <div class="eventHeading"><strong>所选片段</strong><button type="button" :disabled="disabled || planning" title="删除片段（Delete），保留主体" @click="emit('removeClip', selected.id, selectedClip.id)"><icon-trash :size="15" />删除片段</button></div>
-        <label><span>名称</span><input :key="selectedClip.id + ':name'" :value="selectedClip.name" maxlength="160" :disabled="disabled || planning" aria-label="片段名称" @change="changeClipName" /></label>
+        <label><span>名称</span><input :key="selectedClip.id + ':name'" :value="getSceneDisplayName(selectedClip.name)" maxlength="160" :disabled="disabled || planning" aria-label="片段名称" @change="changeClipName" /></label>
         <div class="clipTiming">
           <label><span>{{ selectedClip.trigger ? '触发后延迟（秒）' : '开始（秒）' }}</span><input :key="selectedClip.id + ':start'" type="number" :value="selectedClip.start" min="0" max="86400" step="0.1" :disabled="disabled || planning" aria-label="片段开始秒数" @change="changeClipNumber('start', $event)" /></label>
           <label><span>持续时间（秒）</span><input :key="selectedClip.id + ':duration'" type="number" :value="Number(getPerformanceClipDuration(selectedClip).toFixed(3))" :min="(selectedClip.sourceOut - selectedClip.sourceIn) / 8" :max="(selectedClip.sourceOut - selectedClip.sourceIn) / 0.1" step="any" :disabled="disabled || planning" aria-label="片段持续时间秒数" @change="changeClipNumber('duration', $event)" /></label>
           <label><span>播放倍率</span><input :key="selectedClip.id + ':rate'" type="number" :value="Number(selectedClip.rate.toFixed(3))" min="0.1" max="8" step="any" :disabled="disabled || planning" aria-label="片段播放倍率，0.1到8倍" @change="changeClipNumber('rate', $event)" /></label>
         </div>
-        <label v-if="selectedClip.kind === 'pose' && hasBoneAnimation"><span>动作库</span><select :value="selectedClip.animation ?? ''" :disabled="disabled || planning" aria-label="片段骨骼动作库" @change="changeClipAnimation"><option value="">{{ selectedClip.motion ? '自定义骨骼编排' : '基础动作' }}</option><option v-for="animation in characterAnimationCatalog" :key="animation.id" :value="animation.id">{{ animation.name }} · {{ animation.duration.toFixed(1) }}秒</option></select></label>
+        <label v-if="selectedClip.kind === 'pose' && hasBoneAnimation"><span>动作库</span><select :value="selectedClip.animation ?? ''" :disabled="disabled || planning" aria-label="片段骨骼动作库" @change="changeClipAnimation"><option value="">{{ selectedClip.motion ? '自定义骨骼编排' : '基础动作' }}</option><option v-for="animation in characterAnimationCatalog" :key="animation.id" :value="animation.id">{{ translate(animation.name) }} · {{ animation.duration.toFixed(1) }}秒</option></select></label>
         <p v-if="selectedClip.kind === 'pose' && selectedClip.motion && selectedClip.animation" class="panelHint">动作库上保留当前骨骼编排。</p>
         <details class="sourceSettings"><summary>源区间</summary><div class="clipTiming"><label><span>入点（秒）</span><input type="number" :value="selectedClip.sourceIn" min="0" :max="selectedClip.sourceOut - 0.001" step="any" :disabled="disabled || planning" aria-label="源素材入点" @change="changeClipNumber('sourceIn', $event)" /></label><label><span>出点（秒）</span><input type="number" :value="selectedClip.sourceOut" :min="selectedClip.sourceIn + 0.001" :max="selectedClip.sourceDuration" step="any" :disabled="disabled || planning" aria-label="源素材出点" @change="changeClipNumber('sourceOut', $event)" /></label></div></details>
         <p v-if="selectedClip.trigger" class="panelHint">触发：{{ triggerLabel(selectedClip) }}</p>
@@ -43,11 +43,11 @@
       <div v-if="effectClips.length && !drawing" class="effectClips" aria-label="效果片段">
         <section v-for="clip in effectClips" :key="clip.id" class="effectClip">
           <div class="eventHeading"><strong>效果参数</strong></div>
-          <label><span>效果</span><select :value="clip.effect" :disabled="disabled || planning" :aria-label="`${clip.name}效果类型`" @change="changeEffectKind(clip, $event)"><option value="fire">火焰</option><option value="smoke">烟雾</option><option value="explosion">爆炸</option></select></label>
-          <label><span>强度</span><input type="number" :value="clip.intensity ?? 1" min="0.1" max="3" step="0.1" :disabled="disabled || planning" :aria-label="`${clip.name}强度`" @change="changeEffectNumber(clip, 'intensity', $event)" /></label>
+          <label><span>效果</span><select :value="clip.effect" :disabled="disabled || planning" :aria-label="`${getSceneDisplayName(clip.name)}效果类型`" @change="changeEffectKind(clip, $event)"><option value="fire">火焰</option><option value="smoke">烟雾</option><option value="explosion">爆炸</option></select></label>
+          <label><span>强度</span><input type="number" :value="clip.intensity ?? 1" min="0.1" max="3" step="0.1" :disabled="disabled || planning" :aria-label="`${getSceneDisplayName(clip.name)}强度`" @change="changeEffectNumber(clip, 'intensity', $event)" /></label>
           <template v-if="clip.effect === 'explosion'">
             <label><span>飞散力度（m/s）</span><input type="number" :value="clip.strength ?? 7" min="0.1" max="30" step="0.5" :disabled="disabled || planning" aria-label="爆炸部件飞散力度" @change="changeEffectNumber(clip, 'strength', $event)" /></label>
-            <fieldset v-if="effectParts?.length" class="effectParts"><legend>飞散部件</legend><label v-for="part in effectParts" :key="part.id"><input type="checkbox" :checked="clip.parts?.includes(part.id)" :disabled="disabled || planning || !clip.parts?.includes(part.id) && (clip.parts?.length ?? 0) >= 32" :aria-label="`飞散${part.name}`" @change="changeEffectPart(clip, part.id, $event)" /><span>{{ part.name }}</span></label></fieldset>
+            <fieldset v-if="effectParts?.length" class="effectParts"><legend>飞散部件</legend><label v-for="part in effectParts" :key="part.id"><input type="checkbox" :checked="clip.parts?.includes(part.id)" :disabled="disabled || planning || !clip.parts?.includes(part.id) && (clip.parts?.length ?? 0) >= 32" :aria-label="`飞散${getSceneDisplayName(part.name)}`" @change="changeEffectPart(clip, part.id, $event)" /><span>{{ getSceneDisplayName(part.name) }}</span></label></fieldset>
             <p class="panelHint">仅飞散勾选的已有部件；未选时播放爆炸火烟与冲击。</p>
           </template>
         </section>
@@ -98,6 +98,7 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef } from "vue";
 import { translate } from "@toonflow/i18n/vue";
+import { getSceneDisplayName, getSceneObjectDisplayName } from "./sceneLocale";
 import { IconPlayerPause, IconPlayerPlay, IconSparkles, IconRoute, IconTrash, IconRefresh, IconFocusCentered, IconCheck, IconArrowBackUp, IconRepeat } from "@tabler/icons-vue";
 import { getSceneLife, sceneLifeSchema, type SceneLife, type LifeStatus } from "./lifeDocument";
 import { getPerformanceEventDuration, getPerformanceObjectIds, getPerformanceTracks, mergePerformanceTracks, type PerformanceTrack, type PerformanceEvent } from "./performanceDocument";
@@ -122,8 +123,8 @@ const selectedClip = computed(() => clips.value.find(clip => clip.id === props.s
 const effectClips = computed(() => selectedClip.value?.kind === "effect" ? [selectedClip.value] : []);
 const objectsById = computed(() => new Map(props.objects?.map(object => [object.id, object])));
 const objectNames = computed(() => {
-  const names = new Map(props.objects?.map(object => [object.id, object.name]));
-  for (const group of props.groups ?? []) for (const id of group.objectIds) names.set(id, group.name);
+  const names = new Map(props.objects?.map(object => [object.id, getSceneObjectDisplayName(object)]));
+  for (const group of props.groups ?? []) for (const id of group.objectIds) names.set(id, getSceneDisplayName(group.name));
   return names;
 });
 const selected = computed(() => {
@@ -167,7 +168,7 @@ function inputKeyDown(event: KeyboardEvent) {
   if (event.key === 'Escape') { inputDraft.value = undefined; draft.input.value = draft.initial; }
   draft.input.blur();
 }
-function trackName(track: PerformanceTrack) { return track.name ?? (track.controller === "object" ? objectsById.value.get(track.objectId)?.name : objectNames.value.get(track.objectId)) ?? translate("场景物体"); }
+function trackName(track: PerformanceTrack) { const object = objectsById.value.get(track.objectId); return track.name ? getSceneDisplayName(track.name) : track.controller === "object" && object ? getSceneObjectDisplayName(object) : objectNames.value.get(track.objectId) ?? translate("场景物体"); }
 function trackSpeed(track: PerformanceTrack) { return track.speed ?? (track.mode === "road" ? 5.5 : 1.35); }
 function trackEnabled(track: PerformanceTrack) { return track.enabled !== false; }
 function eventAt(index: number) { return selected.value?.events?.find(event => event.at === index); }
@@ -199,7 +200,8 @@ function changeClipNumber(field: "start" | "duration" | "rate" | "sourceIn" | "s
 }
 function changeClipName(event: Event) {
   const input = event.target as HTMLInputElement;
-  if (!changeClip({ name: input.value.trim() })) input.value = selectedClip.value?.name ?? "";
+  if (selectedClip.value && input.value.trim() === getSceneDisplayName(selectedClip.value.name)) return;
+  if (!changeClip({ name: input.value.trim() })) input.value = selectedClip.value ? getSceneDisplayName(selectedClip.value.name) : "";
 }
 function changeClipEnabled(event: Event) {
   const input = event.target as HTMLInputElement;

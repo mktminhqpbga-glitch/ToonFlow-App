@@ -26,8 +26,8 @@
           <el-popover trigger="click" placement="bottom-end" :width="260" popperClass="cameraFeelPopover" :disabled="disabled">
             <template #reference><button type="button" class="gimbalToggle" :disabled="disabled" aria-label="云台手感" title="云台手感：防抖、平滑、死区、限位"><icon-adjustments-horizontal :size="11" /></button></template>
             <div class="feelRows" role="group" aria-label="云台手感" @keydown.stop>
-              <label v-for="item in gimbalFields" :key="item.key" class="feelRow" :title="item.title">
-                <span>{{ item.label }}</span>
+              <label v-for="item in gimbalFields" :key="item.key" class="feelRow" :title="translate(item.title)">
+                <span>{{ translate(item.label) }}</span>
                 <el-slider :modelValue="gimbalValue(item.key)" :min="item.min" :max="item.max" :step="item.step" :showTooltip="false" :aria-label="item.title" @input="value => setGimbal(item.key, value, true)" @change="value => setGimbal(item.key, value, false)" />
                 <output>{{ item.format(gimbalValue(item.key)) }}</output>
               </label>

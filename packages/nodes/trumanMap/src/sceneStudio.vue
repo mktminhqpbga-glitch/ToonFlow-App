@@ -39,7 +39,7 @@
 
     <p v-if="filmPreview && programCaption" class="filmCaption" :class="{ portrait: filmAspectValue < 1 }">{{ programCaption }}</p>
     <transition v-bind="panelTransition">
-      <div v-if="filmPreview" class="filmPreviewBar floatingPanel" aria-label="全屏预演"><i class="cameraDot" :style="{ backgroundColor: monitorCamera ? cameraColor(monitorCamera.id) : undefined }" /><span>{{ monitorCamera && monitorCamera.id === programCamera?.id ? programLabel : monitorCamera?.name }}</span><button type="button" title="退出预演（Esc）" @click="setFilmPreview(false)"><icon-minimize :size="15" /><kbd>Esc</kbd></button></div>
+      <div v-if="filmPreview" class="filmPreviewBar floatingPanel" aria-label="全屏预演"><i class="cameraDot" :style="{ backgroundColor: monitorCamera ? cameraColor(monitorCamera.id) : undefined }" /><span>{{ monitorCamera && monitorCamera.id === programCamera?.id ? programLabel : getSceneDisplayName(monitorCamera?.name || '') }}</span><button type="button" title="退出预演（Esc）" @click="setFilmPreview(false)"><icon-minimize :size="15" /><kbd>Esc</kbd></button></div>
     </transition>
 
     <transition v-bind="panelTransition">
@@ -63,7 +63,7 @@
       <button type="button" :class="{ active: editorPanel === 'life', hinting: performanceHint && editorPanel !== 'life' }" :aria-expanded="editorPanel === 'life'" :disabled="locked" aria-label="场景演绎" :title="performanceHint ? '演绎：播放、一键分镜、导出镜头表' : '演绎'" @click="toggleLife"><icon-heartbeat :size="23" stroke="1.4" /><span>演绎</span></button>
     </nav>
     <transition v-bind="panelTransition">
-      <cameraViewfinder v-if="viewfinderVisible && monitorCamera" class="cameraViewfinder" :aspect="filmAspectValue" :name="monitorCamera.name" :color="cameraColor(monitorCamera.id)" :focalLength="viewfinderFocalLength" :rangeLabel="monitorRangeLabel" :recording="timelineRunning" :disabled="cameraLocked"
+      <cameraViewfinder v-if="viewfinderVisible && monitorCamera" class="cameraViewfinder" :aspect="filmAspectValue" :name="getSceneDisplayName(monitorCamera.name)" :color="cameraColor(monitorCamera.id)" :focalLength="viewfinderFocalLength" :rangeLabel="monitorRangeLabel" :recording="timelineRunning" :disabled="cameraLocked"
         @cameraMove="applyCameraMove" @shotSize="applyShotSize" @cameraAngle="applyCameraAngle" :hasPath="!!editTake?.path" :roll="monitorFraming?.roll ?? 0" :tracking="activeTrack?.mode ?? ''" :trackName="trackName" :trackPicking="trackPicking" :drawingPath="cameraPathDrawing" :trackSmooth="activeTrack?.smooth ?? trackingDefaults.smooth" :trackDeadzone="activeTrack?.deadzone ?? trackingDefaults.deadzone" :trackLimit="activeTrack?.limit ?? trackingDefaults.limit" :trackStabilize="activeTrack?.stabilize ?? trackingDefaults.stabilize" @trackSettings="setTrackingSettings" :shake="editTake?.shake ?? 0" :shakeRate="editTake?.shakeRate ?? 1" :hasShot="!!editTake" :keyActive="!!selectedShotKey && selectedShotKey.cameraId === monitorCamera.id" :easeInOut="editTake?.easing !== 'linear'" @shotFeel="setShotFeel"
         @canvas="setViewfinderCanvas" @gestureStart="beginCameraGesture" @gesture="moveCameraGesture" @gestureEnd="finishCameraGesture" @gestureCancel="cancelCameraGesture" @expand="setFilmPreview(true)"
         @track="toggleCameraTracking" @trackMode="setTrackingMode" @drawPath="toggleCameraPathDrawing" @addKey="addShotKeyAtPlayhead" @clearPath="clearCameraPath" />
@@ -72,15 +72,15 @@
       <cameraViewfinder v-if="viewfinderVisible" monitor storageKey="trumanMap.monitor" :defaultRight="16" :defaultTop="236" :name="programLabel" :aspect="filmAspectValue" :format="filmFormat" :formats="filmFormatItems" @format="setFilmFormatChoice" :color="programCamera ? cameraColor(programCamera.id) : '#8d9399'" :focalLength="programFraming?.focalLength ?? 35" :rangeLabel="filmClockLabel" :recording="timelineRunning" :caption="programCaption" @canvas="setMonitorCanvas" @expand="setFilmPreview(true)" />
     </transition>
     <transition v-bind="panelTransition">
-      <cameraAnchorEditor v-if="anchorEditor" :key="anchorEditor.key" :style="anchorEditorStyle" :name="anchorEditor.name" :color="anchorEditor.color" :index="anchorEditor.index" :total="anchorEditor.total" :height="anchorEditor.height" :disabled="cameraLocked"
+      <cameraAnchorEditor v-if="anchorEditor" :key="anchorEditor.key" :style="anchorEditorStyle" :name="getSceneDisplayName(anchorEditor.name)" :color="anchorEditor.color" :index="anchorEditor.index" :total="anchorEditor.total" :height="anchorEditor.height" :disabled="cameraLocked"
         @update="updateCameraAnchor" @remove="removeCameraAnchor" @close="closeCameraAnchor" />
     </transition>
     <transition v-bind="panelTransition">
-      <cameraKeyEditor v-if="keyEditor" :key="keyEditor.key" :style="keyEditorStyle" :name="keyEditor.name" :color="keyEditor.color" :time="keyEditor.time" :values="keyEditor.values" :disabled="cameraLocked"
+      <cameraKeyEditor v-if="keyEditor" :key="keyEditor.key" :style="keyEditorStyle" :name="getSceneDisplayName(keyEditor.name)" :color="keyEditor.color" :time="keyEditor.time" :values="keyEditor.values" :disabled="cameraLocked"
         @update="updateShotKey" @remove="removeShotKey" @close="closeShotKey" />
     </transition>
     <transition v-bind="panelTransition">
-      <performancePointEditor v-if="selectedPointEditor" :key="selectedPointEditor.key" class="performancePointCard" :style="pointEditorStyle" :name="selectedPointEditor.name" :color="selectedPointEditor.color" :index="selectedPointEditor.index" :total="selectedPointEditor.total" :arrival="selectedPointEditor.arrival" :dwell="selectedPointEditor.dwell" :speed="selectedPointEditor.speed" :height="selectedPointEditor.height" :eventText="selectedPointEditor.eventText" :inertia="selectedPointEditor.inertia" :teleportNext="selectedPointEditor.teleportNext" :clipRoute="selectedPointEditor.clipRoute" :followLine="selectedPointEditor.followLine" @updateFollowLine="changeFollowLine" :parkour="selectedPointEditor.parkour" @updateParkour="changeParkour" :incomingTeleport="selectedPointEditor.incomingTeleport" :disabled="locked" @updateArrival="changePointArrival" @updateDwell="changePointDwell" @updateSpeed="changePointSpeed" @updateHeight="changePointHeight" @updateEventText="changePointEventText" @updateInertia="changePointInertia" @updateTeleport="changePointTeleport" @remove="removeSelectedPoint" @close="closePointEditor" />
+      <performancePointEditor v-if="selectedPointEditor" :key="selectedPointEditor.key" class="performancePointCard" :style="pointEditorStyle" :name="getSceneDisplayName(selectedPointEditor.name)" :color="selectedPointEditor.color" :index="selectedPointEditor.index" :total="selectedPointEditor.total" :arrival="selectedPointEditor.arrival" :dwell="selectedPointEditor.dwell" :speed="selectedPointEditor.speed" :height="selectedPointEditor.height" :eventText="selectedPointEditor.eventText" :inertia="selectedPointEditor.inertia" :teleportNext="selectedPointEditor.teleportNext" :clipRoute="selectedPointEditor.clipRoute" :followLine="selectedPointEditor.followLine" @updateFollowLine="changeFollowLine" :parkour="selectedPointEditor.parkour" @updateParkour="changeParkour" :incomingTeleport="selectedPointEditor.incomingTeleport" :disabled="locked" @updateArrival="changePointArrival" @updateDwell="changePointDwell" @updateSpeed="changePointSpeed" @updateHeight="changePointHeight" @updateEventText="changePointEventText" @updateInertia="changePointInertia" @updateTeleport="changePointTeleport" @remove="removeSelectedPoint" @close="closePointEditor" />
     </transition>
     <div v-if="objectCarrying" class="drawRouteHint floatingPanel carryHint" role="status"><kbd>滚轮</kbd>/<kbd>R</kbd> 转向 · 按住 <kbd>Shift</kbd> 抬高 · <kbd>Esc</kbd> 放回</div>
     <div v-else-if="trackPicking" class="drawRouteHint floatingPanel trackPickHint" role="status"><icon-target :size="14" />点要跟踪的那一点（物体上或地面上）· Esc 取消</div>
@@ -96,7 +96,7 @@
 
     <transition v-bind="panelTransition">
       <div v-if="selectedObject && selectedObjectIds.length < 2 && objectAnchor && editorPanel !== 'life' && editorPanel !== 'terrain' && !(editorPanel === 'brush' && sceneBrushPainting)" class="selectionToolbar floatingPanel" :ref="measureToolbar" :style="toolbarStyle" aria-label="选中物体操作">
-        <button v-if="!nameEditing" type="button" class="objectNameButton" :disabled="locked" title="点击改名" @click="startObjectNameEdit"><span class="objectNameText">{{ selectedObject.name }}</span></button>
+        <button v-if="!nameEditing" type="button" class="objectNameButton" :disabled="locked" title="点击改名" @click="startObjectNameEdit"><span class="objectNameText">{{ getSceneObjectDisplayName(selectedObject) }}</span></button>
         <input v-else ref="nameInput" v-model="nameDraft" class="objectNameInput" maxlength="160" :disabled="locked" aria-label="修改物体名称" title="回车确认，Esc 取消" @blur="commitObjectNameEdit" @keydown.enter.prevent="commitObjectNameEdit" @keydown.esc.prevent.stop="cancelObjectNameEdit" />
         <label v-if="selectedObject.asset.kind === 'primitive'" class="toolbarColor" :title="`物体颜色 ${selectedObject.color}`">
           <input type="color" :value="selectedObject.color" :disabled="locked" aria-label="物体颜色" @change="updateObject(selectedObject.id, { color: ($event.target as HTMLInputElement).value })" />
@@ -148,7 +148,7 @@
 
     <transition v-bind="panelTransition">
       <aside v-if="editorPanel && editorPanel !== 'life'" class="editPanel floatingPanel" :class="{ terrainPanel: editorPanel === 'terrain', viewPanel: editorPanel === 'view' }" aria-label="场景内编辑">
-        <div class="panelHeading"><button v-if="editorPanel === 'object'" type="button" aria-label="返回场景物体列表" @click="openInspector('scene')"><icon-chevron-left :size="15" /></button><input v-if="editorPanel === 'object' && selectedObject" class="objectTitleInput" :value="selectedObject.name" :disabled="locked" maxlength="160" aria-label="修改物体名称" title="修改名称，回车确认" @blur="renameObject" @keydown.enter="commitObjectName" @keydown.esc="cancelObjectName" /><h2 v-else><icon-brush v-if="brushPanelOpen" :size="17" /><icon-world v-else-if="editorPanel === 'view'" :size="17" />{{ brushPanelOpen ? '画笔' : editorPanel === 'view' ? '世界' : '编辑场景' }}</h2><button v-if="editorPanel === 'terrain' || editorPanel === 'brush'" type="button" :class="{ active: !(editorPanel === 'terrain' ? terrainPainting : sceneBrushPainting) }" :disabled="locked" :aria-pressed="!(editorPanel === 'terrain' ? terrainPainting : sceneBrushPainting)" :aria-label="`${(editorPanel === 'terrain' ? terrainPainting : sceneBrushPainting) ? '暂停' : '继续'}${editorPanel === 'terrain' ? '地形' : '场景'}绘制`" :title="(editorPanel === 'terrain' ? terrainPainting : sceneBrushPainting) ? '暂停绘制，自由浏览' : '继续绘制'" @click="togglePainting"><component :is="(editorPanel === 'terrain' ? terrainPainting : sceneBrushPainting) ? IconPlayerPause : IconBrush" :size="16" /></button><button type="button" aria-label="收起编辑面板" title="收起 Esc" @click="closeInspector"><icon-x :size="17" /></button></div>
+        <div class="panelHeading"><button v-if="editorPanel === 'object'" type="button" aria-label="返回场景物体列表" @click="openInspector('scene')"><icon-chevron-left :size="15" /></button><input v-if="editorPanel === 'object' && selectedObject" class="objectTitleInput" :value="getSceneObjectDisplayName(selectedObject)" :disabled="locked" maxlength="160" aria-label="修改物体名称" title="修改名称，回车确认" @blur="renameObject" @keydown.enter="commitObjectName" @keydown.esc="cancelObjectName" /><h2 v-else><icon-brush v-if="brushPanelOpen" :size="17" /><icon-world v-else-if="editorPanel === 'view'" :size="17" />{{ brushPanelOpen ? '画笔' : editorPanel === 'view' ? '世界' : '编辑场景' }}</h2><button v-if="editorPanel === 'terrain' || editorPanel === 'brush'" type="button" :class="{ active: !(editorPanel === 'terrain' ? terrainPainting : sceneBrushPainting) }" :disabled="locked" :aria-pressed="!(editorPanel === 'terrain' ? terrainPainting : sceneBrushPainting)" :aria-label="`${(editorPanel === 'terrain' ? terrainPainting : sceneBrushPainting) ? '暂停' : '继续'}${editorPanel === 'terrain' ? '地形' : '场景'}绘制`" :title="(editorPanel === 'terrain' ? terrainPainting : sceneBrushPainting) ? '暂停绘制，自由浏览' : '继续绘制'" @click="togglePainting"><component :is="(editorPanel === 'terrain' ? terrainPainting : sceneBrushPainting) ? IconPlayerPause : IconBrush" :size="16" /></button><button type="button" aria-label="收起编辑面板" title="收起 Esc" @click="closeInspector"><icon-x :size="17" /></button></div>
         <div v-if="brushPanelOpen" class="brushPanelModes" role="group" aria-label="画笔类别">
           <button type="button" :class="{ active: editorPanel === 'terrain' }" :aria-pressed="editorPanel === 'terrain'" :disabled="locked" @click="chooseBrushPanel('terrain')"><icon-mountain :size="15" />地形</button>
           <button type="button" :class="{ active: editorPanel === 'brush' }" :aria-pressed="editorPanel === 'brush'" :disabled="locked" @click="chooseBrushPanel('brush')"><icon-brush :size="15" />物件</button>
@@ -254,7 +254,7 @@
             </div>
           </template>
           <template v-else>
-            <section class="editSection sceneObjects"><div v-for="object in modelValue.objects" :key="object.id" class="sceneObjectRow" :class="{ selected: subjectId === object.id }"><button type="button" :disabled="locked" @click="selectObject(object.id)"><icon-package :size="16" /><span>{{ object.name }}</span><icon-chevron-right :size="14" /></button><button type="button" :disabled="locked" :aria-label="`${object.visible ? '隐藏' : '显示'}${object.name}`" @click="updateObject(object.id, { visible: !object.visible })"><component :is="object.visible ? IconEye : IconEyeOff" :size="16" /></button></div></section>
+            <section class="editSection sceneObjects"><div v-for="object in modelValue.objects" :key="object.id" class="sceneObjectRow" :class="{ selected: subjectId === object.id }"><button type="button" :disabled="locked" @click="selectObject(object.id)"><icon-package :size="16" /><span>{{ getSceneObjectDisplayName(object) }}</span><icon-chevron-right :size="14" /></button><button type="button" :disabled="locked" :aria-label="`${object.visible ? '隐藏' : '显示'}${getSceneObjectDisplayName(object)}`" @click="updateObject(object.id, { visible: !object.visible })"><component :is="object.visible ? IconEye : IconEyeOff" :size="16" /></button></div></section>
           </template>
         </div>
       </aside>
@@ -348,6 +348,7 @@ import { captureFourViews, captureOverview, countVideoFrames, previsFps, renderP
 import { castInFrame, createEdl, createFloorPlanSvg, createShotListHtml, describeShotPrompt, describeShotSize, lineOverrun, type InventoryRow, type PlanCamera, type PlanItem, type PlanRoute, type ShotListRow } from "./shotList";
 import { getAssetItemType } from "./assetMetadata";
 import { builtinAssets } from "./assetLibrary";
+import { getSceneDisplayName, getSceneObjectDisplayName } from "./sceneLocale";
 import { getAssetSearchText, isCatalogDerivative, matchesSearchToken } from "./assetCatalog";
 import { summarizeScene, type StudioEventFile, type StudioEventInput, type StudioEventName } from "./editorEvents";
 import { createOccupancy, faceRotation, measureAssetFootprint, rectFor, rectsOverlap, replaceObjectsAsset } from "./setDressing";
@@ -587,7 +588,8 @@ const activeTrack = computed(() => editTake.value?.track ?? monitorCamera.value?
 const trackName = computed(() => {
   const track = activeTrack.value;
   if (!track) return "";
-  return track.objectId ? props.modelValue.objects.find(object => object.id === track.objectId)?.name ?? translate("物体") : translate("定点");
+  const object = props.modelValue.objects.find(object => object.id === track.objectId);
+  return object ? getSceneObjectDisplayName(object) : track.objectId ? translate("物体") : translate("定点");
 });
 const trackPicking = ref(false);
 const objectCarrying = ref(false);
@@ -3578,7 +3580,7 @@ async function settleNewObject(id: string) {
 }
 async function addAsset(asset: SceneAsset, position?: Vector3Value) {
   if (locked.value) return;
-  busy.value = t`载入${asset.name}`;
+  busy.value = t`载入${getSceneDisplayName(asset.name)}`;
   let added = "";
   try {
     const prepared = await props.prepareAsset(asset, operationController.signal);
@@ -3659,7 +3661,7 @@ async function dropAsset(x: number, y: number) {
   const version = ++assetDropVersion;
   const base = props.modelValue;
   cancelAssetPlacement();
-  busy.value = t`放置${asset.name}`;
+  busy.value = t`放置${getSceneDisplayName(asset.name)}`;
   let dropped = "";
   try {
     const prepared = await props.prepareAsset(asset, operationController.signal);
@@ -3916,12 +3918,12 @@ const promptMenuState = computed<{ open: boolean; kind: "mention" | "skill"; ite
   if (!mention) return closed;
   const query = mention[1]!.toLowerCase();
   const scene = aiPreviewDocument.value ?? props.modelValue;
-  const objects = scene.objects.filter(object => !query || object.name.toLowerCase().includes(query))
+  const objects = scene.objects.filter(object => !query || (object.name + " " + getSceneObjectDisplayName(object)).toLowerCase().includes(query))
     .sort((a, b) => Number(peopleShapes.has(b.asset.shape ?? "")) - Number(peopleShapes.has(a.asset.shape ?? "")))
     .map(object => peopleShapes.has(object.asset.shape ?? "")
-      ? { id: object.id, label: object.name, hint: "人物", kind: "person" as const, value: object.name }
-      : { id: object.id, label: object.name, hint: object.asset.name !== object.name ? object.asset.name : "", kind: "object" as const, value: object.name });
-  const cameras = (scene.cameras ?? []).filter(camera => !query || camera.name.toLowerCase().includes(query)).map(camera => ({ id: `camera:${camera.id}`, label: camera.name, hint: "机位", kind: "camera" as const, value: camera.name }));
+      ? { id: object.id, label: getSceneObjectDisplayName(object), hint: "人物", kind: "person" as const, value: object.name }
+      : { id: object.id, label: getSceneObjectDisplayName(object), hint: object.asset.name !== object.name ? getSceneDisplayName(object.asset.name) : "", kind: "object" as const, value: object.name });
+  const cameras = (scene.cameras ?? []).filter(camera => !query || (camera.name + " " + getSceneDisplayName(camera.name)).toLowerCase().includes(query)).map(camera => ({ id: `camera:${camera.id}`, label: getSceneDisplayName(camera.name), hint: "机位", kind: "camera" as const, value: camera.name }));
   return { open: true, kind: "mention", items: [...objects, ...cameras].slice(0, 40), start: before.length - mention[1]!.length - 1 };
 });
 watch(() => promptMenuState.value.open && promptMenuState.value.kind === "skill", open => { if (open) void loadSkills(); });
@@ -4599,15 +4601,15 @@ function renameObject(event: Event) {
   const input = event.target as HTMLInputElement;
   const object = selectedObject.value;
   const name = input.value.trim();
-  const updated = object && name && name !== object.name ? updateObject(object.id, { name }) : object;
-  input.value = updated?.name ?? object?.name ?? "";
+  const updated = object && name && name !== object.name && name !== getSceneObjectDisplayName(object) ? updateObject(object.id, { name }) : object;
+  input.value = updated ? getSceneObjectDisplayName(updated) : "";
 }
 function cancelObjectName(event: KeyboardEvent) {
   if (event.isComposing) return;
   event.preventDefault();
   event.stopPropagation();
   const input = event.target as HTMLInputElement;
-  input.value = selectedObject.value?.name ?? "";
+  input.value = selectedObject.value ? getSceneObjectDisplayName(selectedObject.value) : "";
   input.blur();
 }
 function commitObjectName(event: KeyboardEvent) {
@@ -4806,7 +4808,7 @@ function toggleObjectVisibility() {
 function startObjectNameEdit() {
   const object = selectedObject.value;
   if (!object || locked.value) return;
-  nameDraft.value = object.name;
+  nameDraft.value = getSceneObjectDisplayName(object);
   nameEditing.value = true;
   void nextTick(() => { nameInput.value?.focus(); nameInput.value?.select(); });
 }
@@ -4815,7 +4817,7 @@ function commitObjectNameEdit() {
   nameEditing.value = false;
   const object = selectedObject.value;
   const name = nameDraft.value.trim();
-  if (object && name && name !== object.name) updateObject(object.id, { name });
+  if (object && name && name !== object.name && name !== getSceneObjectDisplayName(object)) updateObject(object.id, { name });
 }
 function cancelObjectNameEdit() {
   if (!nameEditing.value) return;
@@ -4836,13 +4838,13 @@ function beginReplace(ids: string[]) {
 async function replaceWithAsset(asset: SceneAsset) {
   const targets = new Set(replaceTargets.value);
   if (locked.value || !targets.size) return;
-  busy.value = t`替换为${asset.name}`;
+  busy.value = t`替换为${getSceneDisplayName(asset.name)}`;
   try {
     const prepared = await props.prepareAsset(asset, operationController.signal);
     if (disposed) return;
     const objects = replaceObjectsAsset(props.modelValue.objects, targets, prepared);
     commit({ ...props.modelValue, objects });
-    notice.value = t`已把 ${targets.size} 件换成${asset.name}`;
+    notice.value = t`已把 ${targets.size} 件换成${getSceneDisplayName(asset.name)}`;
     replaceTargets.value = [];
   } catch (error) { fail(error); }
   finally { if (!disposed) busy.value = ""; }
@@ -5243,7 +5245,7 @@ function hostFindAsset(name: string) {
   const named = matched.filter(asset => asset.name.includes(query));
   if (named.length === 1) return named[0]!;
   if (!named.length && matched.length === 1) return matched[0]!;
-  throw new Error(matched.length ? `“${query}”对上了多个素材：${matched.map(asset => `${asset.name}(${asset.id})`).join("、")}，写全名或id` : `素材库里没有“${query}”，用editorFindAssets换个关键词`);
+  throw new Error(matched.length ? `“${query}”对上了多个素材：${matched.map(asset => `${getSceneDisplayName(asset.name)}(${asset.id})`).join("、")}，写全名或id` : `素材库里没有“${query}”，用editorFindAssets换个关键词`);
 }
 function hostFindTemplate(name: string) {
   const query = name.trim();
@@ -5460,7 +5462,7 @@ async function hostAddAssets(items: StudioEventInput<"editorAddAssets">["items"]
       if (failed()) return { added };
       await nextTick();
       const object = latestScene().objects.find(item => !before.has(item.id));
-      if (!object) throw new Error(`没能放下“${asset.name}”${notice.value ? "：" + notice.value : ""}`);
+      if (!object) throw new Error(`没能放下“${getSceneDisplayName(asset.name)}”${notice.value ? "：" + notice.value : ""}`);
       if (item.name || item.rotation !== undefined) {
         const scene = latestScene();
         commit({ ...scene, objects: scene.objects.map(entry => entry.id === object.id ? { ...entry, ...(item.name ? { name: item.name } : {}), ...(item.rotation !== undefined ? { rotation: { ...entry.rotation, y: item.rotation } } : {}) } : entry) }, false);
