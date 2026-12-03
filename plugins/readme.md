@@ -19,6 +19,10 @@ Phông Be Vietnam Pro được đóng gói sẵn với các bộ ký tự Latin 
 
 ## Hai nguồn cập nhật
 
+Bước chờ chuyển phiên bản chỉ đếm yêu cầu ghi dữ liệu và tác vụ media. Các kết nối GET/HEAD/OPTIONS chỉ đọc, gồm kênh thông báo FFmpeg và trạng thái mô hình, không giữ bộ đếm. Trình cập nhật khóa thao tác ghi mới trước khi chờ; yêu cầu đang xử lý vẫn được chờ hoàn tất. Giao diện và nhật ký hiển thị số tác vụ media/yêu cầu ghi còn lại. Bộ đếm thiếu hoặc không hợp lệ sẽ dừng cập nhật trước khi áp dụng.
+
+Nếu server cũ kẹt ở “Chờ tác vụ” dù không tạo nội dung, hãy đóng các tab Toonflow nhưng giữ terminal server chạy: các kênh theo dõi nền sẽ ngắt và lượt cập nhật đang chờ có thể tiếp tục. Bản vá chỉ có hiệu lực sau khi server mới khởi động; trong lượt nâng cấp từ bản cũ lên bản vá này cũng cần đóng tab sau khi bắt đầu cập nhật. Không cần xóa lịch sử, dữ liệu hay bỏ qua tác vụ thực. `updateLocal.js` mới nhận diện bộ đếm cũ và ghi hướng dẫn vào trạng thái/nhật ký.
+
 Mở **Cài đặt → Giới thiệu → Cập nhật ứng dụng**. Có hai bảng và hai nút kiểm tra riêng: bản phát hành `HBAI-Ltd/Toonflow-app` của tác giả và nhánh trong `mktminhqpbga-glitch/ToonFlow-App`. Bảng tùy chỉnh mặc định theo nhánh đang chạy; có thể đổi nhánh trước khi kiểm tra. Trạng thái từng nguồn được lưu riêng, so sánh bằng commit, không chỉ số phiên bản.
 
 Tự tải và khởi động lại dành cho bản server chạy từ Git trên macOS/Linux có Git và Bun. Sau khi kéo mã và biên dịch lần đầu, khởi động bằng lệnh có sẵn:

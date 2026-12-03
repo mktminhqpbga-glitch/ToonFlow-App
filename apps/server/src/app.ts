@@ -92,11 +92,25 @@ export async function createApp({
     const { jsonFile } = await import("@/utils/appUpdates/shared");
     app.use("/api", async (req, res, next) => {
       if (["/appUpdates/health", "/appUpdates/status", "/appUpdates/log"].includes(req.path)) return next();
-      const job = await jsonFile<{ running?: boolean; switching?: boolean } | null>(resolve(process.env.TOONFLOW_UPDATE_ROOT!, "job.json"), null);
-      if (job?.running && job.switching) return res.status(503).json({ code: 503, data: null, message: "Đang chuyển phiên bản và bảo vệ dữ liệu. Vui lòng chờ server khởi động lại." });
+      // Passive GET streams stay open even when no task is running; only mutations need draining.
+      if (["GET", "HEAD", "OPTIONS"].includes(req.method)) return next();
       app.locals.updateActiveRequests = (app.locals.updateActiveRequests || 0) + 1;
-      res.once("close", () => { app.locals.updateActiveRequests--; });
-      next();
+      let released = false;
+      const release = () => {
+        if (released) return;
+        released = true;
+        app.locals.updateActiveRequests--;
+        res.off("finish", release);
+        res.off("close", release);
+      };
+      res.once("finish", release);
+      res.once("close", release);
+      try {
+        // Count before awaiting the barrier so a concurrent switch cannot miss a pending write.
+        const job = await jsonFile<{ running?: boolean; switching?: boolean } | null>(resolve(process.env.TOONFLOW_UPDATE_ROOT!, "job.json"), null);
+        if (job?.running && job.switching) return res.status(503).json({ code: 503, data: null, message: "Đang chuyển phiên bản và bảo vệ dữ liệu. Vui lòng chờ server khởi động lại." });
+        next();
+      } catch (cause) { next(cause); }
     });
   }
   const { initializeMultiTenantRuntime, multiTenantAccess } = await import("@/utils/multiTenant/runtime");

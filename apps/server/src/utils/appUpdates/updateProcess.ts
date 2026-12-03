@@ -51,9 +51,17 @@ async function waitHealthy(job: UpdateJob, bootId: string, expectedBuild?: Build
 async function waitIdle(job: UpdateJob) {
   for (let count = 0; ; count++) {
     const response = await fetch(`http://127.0.0.1:${job.port}/api/appUpdates/health`, { signal: AbortSignal.timeout(5000) });
-    const health = await response.json() as { data?: { activeMedia?: number; activeRequests?: number } };
+    const health = await response.json() as { data?: { activeMedia?: number; activeRequests?: number; drainVersion?: number } };
     if (!response.ok || !health.data) throw new Error("Không đọc được trạng thái tác vụ của server hiện tại.");
-    if (!health.data.activeMedia && !health.data.activeRequests) return;
+    const { activeMedia, activeRequests, drainVersion } = health.data;
+    if (!Number.isSafeInteger(activeMedia) || activeMedia! < 0 || !Number.isSafeInteger(activeRequests) || activeRequests! < 0) throw new Error("Server chưa trả bộ đếm tác vụ hợp lệ. Bản cập nhật chưa được áp dụng.");
+    if (activeMedia === 0 && activeRequests === 0) { job.waitingFor = undefined; await change(job, job.phase); return; }
+    const waitingFor = { media: activeMedia!, requests: activeRequests!, legacy: drainVersion !== 2 };
+    if (JSON.stringify(job.waitingFor) !== JSON.stringify(waitingFor)) {
+      job.waitingFor = waitingFor;
+      await change(job, waitingFor.legacy ? "Server cũ đang đếm cả kết nối nền. Nếu không có tác vụ, hãy đóng các tab Toonflow và giữ server chạy để tiếp tục." : job.phase);
+    }
+    if (count % 10 === 0) console.log(`[${new Date().toISOString()}] Chờ ${activeMedia} tác vụ media và ${activeRequests} ${waitingFor.legacy ? "kết nối trên server cũ" : "yêu cầu ghi dữ liệu"}.`);
     if (count >= 1800) throw new Error("Vẫn còn tác vụ đang chạy. Bản cập nhật chưa được áp dụng; hãy cập nhật lại sau khi hoàn tất tác vụ.");
     await delay(1000);
   }
@@ -126,10 +134,8 @@ async function install() {
     if (disk.bavail * disk.bsize < required * 1.2 + 512 * 1024 * 1024) throw new Error("Không đủ dung lượng để sao lưu dữ liệu. Hãy giải phóng dung lượng trước khi cập nhật.");
     const active = await jsonFile<ActiveVersion>(resolve(root, "active.json"), { directory: job.previous, version: process.env.appVersion || "2.0.12", bootId: "" });
     await saveJson(resolve(snapshot, "active.json"), active);
-    await change(job, "Đang chờ các tác vụ đang chạy hoàn tất", "prepareSwitch");
-    await waitIdle(job);
     job.switching = true;
-    await change(job, "Đang khóa thao tác mới và chờ tác vụ cuối hoàn tất");
+    await change(job, "Đang khóa thao tác ghi mới và chờ tác vụ đang chạy hoàn tất", "prepareSwitch");
     await waitIdle(job);
     if (!await sourceUnchanged(job.previous, sourceSnapshot)) throw new Error("Có chỉnh sửa cục bộ mới trong lúc biên dịch. Bản đang chạy được giữ nguyên; hãy kiểm tra và cập nhật lại để sao lưu thay đổi mới nhất.");
     switching = true; job.handoff = true;
