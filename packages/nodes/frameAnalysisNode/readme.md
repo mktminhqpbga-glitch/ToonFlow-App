@@ -1,4 +1,12 @@
-# 逐帧拉片
+# Phân tích video theo cảnh
+
+## Ghi chú bản tiếng Việt
+
+Phần AI yêu cầu mô tả cảnh và tổng quan bằng tiếng Việt; mỗi lần gọi có đủ hướng dẫn, thứ tự ảnh, mốc cảnh và thời lượng riêng. Không suy đoán lời thoại hoặc âm thanh vì luồng này chỉ gửi ảnh, không gửi âm thanh. Bộ đọc nhận JSON thuần và một khối Markdown JSON hoàn chỉnh, kể cả khối một dòng; vẫn kiểm tra trường, kiểu và độ dài.
+
+Đây là node phân tích cảnh và báo cáo tổng quan, chưa phải chức năng viết hoặc xuất kịch bản hoàn chỉnh. Báo cáo đã lưu không được tự dịch lại hoặc tự gọi AI. Thay đổi prompt áp dụng cho lần phân tích mới do người dùng bắt đầu.
+
+## Tài liệu chức năng gốc
 
 在视频节点或视频生成节点的上方点击“逐帧拉片”，创建逐帧拉片节点并自动连接当前视频；也可以单独添加逐帧拉片节点并选择视频。开始后提取关键帧、分镜视频和原音轨，在画布中生成独立素材节点。可选择开启 AI 辅助分析，根据填写的分析重点生成逐镜头说明和全片总结。
 
