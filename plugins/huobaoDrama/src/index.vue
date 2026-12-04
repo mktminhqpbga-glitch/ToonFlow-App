@@ -1,30 +1,43 @@
 <template>
-  <section class="huobaoPlugin">
-    <header><div><h1>Huobao Drama <small>v5.0.4</small></h1><p>{{ status?.installing ? 'Đang cài Huobao…' : status?.starting ? 'Đang mở Huobao…' : status?.phase || 'Đang kiểm tra plugin…' }} · Tích hợp trong MacFlow</p></div><div><button :disabled="busy || status?.starting || status?.installing" @click="act('open')">{{ status?.installing || status?.starting ? 'Đang chuẩn bị…' : status?.running ? 'Đang chạy' : 'Mở Huobao' }}</button><button :disabled="busy || (!status?.running && !status?.starting && !status?.installing)" @click="act('stop')">Dừng</button></div></header>
-    <p v-if="error || status?.error" role="alert">{{ error || status?.error }}</p>
-    <p v-if="statusError" role="alert">{{ statusError }}</p>
-    <details><summary>Cài đặt kết nối AI và từng bước</summary><p>Dùng mô hình từ cấu hình Toonflow. Khóa API của nhà cung cấp được giữ trong Toonflow.</p>
+  <section class="huobaoPlugin" :class="{ expanded }">
+    <header class="compactToolbar">
+      <div class="pluginIdentity"><strong>Huobao Drama</strong><small>v5.0.4</small><span class="statusText" role="status">{{ status?.installing ? 'Đang cài Huobao…' : status?.starting ? 'Đang mở Huobao…' : status?.phase || 'Đang kiểm tra plugin…' }}</span></div>
+      <div class="toolbarActions">
+        <button v-if="!status?.running" :disabled="busy || status?.starting || status?.installing" @click="act('open')">{{ status?.installing || status?.starting ? 'Đang chuẩn bị…' : 'Mở Huobao' }}</button>
+        <button aria-haspopup="dialog" @click="settingsVisible = true">Cài đặt tích hợp</button>
+        <button :aria-pressed="expanded" :title="expanded ? 'Hiện lại menu và bộ chọn dự án Toonflow' : 'Mở Huobao phủ toàn bộ vùng ứng dụng'" @click="expanded = !expanded">{{ expanded ? 'Thu về Toonflow' : 'Toàn màn hình' }}</button>
+      </div>
+    </header>
+    <p v-if="error || status?.error" class="errorMessage" role="alert">{{ error || status?.error }}</p>
+    <p v-if="statusError" class="errorMessage" role="alert">{{ statusError }}</p>
+    <iframe v-if="status?.running && status.url" :key="status.url + frameRevision" ref="frame" :src="`${status.url}?toonflowOrigin=${encodeURIComponent(parentOrigin)}`" title="Huobao Drama tiếng Việt" allow="clipboard-read; clipboard-write; fullscreen" referrerpolicy="same-origin" @error="error = 'Không tải được giao diện Huobao. Hãy chọn Mở Huobao để kết nối lại.'" />
+    <div v-else class="loadingPanel" role="status"><p>{{ status?.starting || status?.installing ? 'Đang chuẩn bị Huobao trong MacFlow…' : 'Huobao đã dừng. Chọn Mở Huobao để tiếp tục.' }}</p><p v-if="status?.installing">Lần cài đầu cần tải thư viện và biên dịch Huobao. Bạn có thể chuyển trang; tiến trình cài vẫn tiếp tục.</p></div>
+  </section>
+  <el-drawer v-model="settingsVisible" title="Cài đặt tích hợp Huobao" size="min(460px, 100vw)" appendToBody>
+    <div class="huobaoSettings">
+      <p class="sharedInfo">Dùng AI và kho tài nguyên chung của Toonflow. Sản phẩm Huobao được lưu trong cùng kho.</p>
+      <h3>Kết nối AI và các bước</h3>
       <button :disabled="busy || modelsLoading" @click="loadModels(true)">{{ modelsLoading ? 'Đang tải mô hình…' : 'Làm mới mô hình AI' }}</button>
       <p v-if="modelsError" role="alert">{{ modelsError }}</p>
       <label v-for="type in ['text', 'image', 'video']" :key="type">{{ type === 'text' ? 'AI viết kịch bản và prompt' : type === 'image' ? 'AI tạo ảnh' : 'AI tạo video' }}<select v-model="settings.selected[type]" :disabled="busy || modelsLoading"><option value="">Chưa chọn</option><option v-for="model in models.filter(item => item.type === type)" :key="model.id" :value="model.id">{{ model.label }}</option></select></label>
       <label>Kho phong cách dùng chung</label><stylePicker v-model="settings.styleId" v-model:localText="settings.style" :context="pageContext" plugin="huobaoDrama" :disabled="busy" @saved="act('syncStyles')" />
       <label>Bước viết lại prompt<textarea v-model="settings.rewriteInstructions" rows="3" /></label><label>Bước tạo ảnh<textarea v-model="settings.imageInstructions" rows="3" /></label><label>Bước tạo video<textarea v-model="settings.videoInstructions" rows="3" /></label>
       <button :disabled="busy" @click="act('sync', settings)">Lưu và đồng bộ cấu hình</button>
-    </details>
-    <p class="sharedInfo">AI dùng cấu hình MacFlow · Chọn ảnh, video từ kho tài nguyên chung. Sản phẩm Huobao được lưu trong cùng kho.</p>
-    <details v-if="status?.dataDirectory"><summary>Vị trí dữ liệu</summary><p>Dự án và cấu hình Huobao: {{ status.dataDirectory }}</p><p>Tài nguyên trong kho MacFlow: {{ status.sharedLibrary }}</p></details>
-    <p v-if="status?.installing" role="status">Lần cài đầu cần tải thư viện và biên dịch Huobao. Bạn có thể chuyển trang; tiến trình cài vẫn tiếp tục.</p>
-    <iframe v-if="status?.running && status.url" :key="status.url + frameRevision" ref="frame" :src="`${status.url}?toonflowOrigin=${encodeURIComponent(parentOrigin)}`" title="Huobao Drama tiếng Việt" allow="clipboard-read; clipboard-write; fullscreen" referrerpolicy="same-origin" @error="error = 'Không tải được giao diện Huobao. Hãy chọn Mở Huobao để kết nối lại.'" />
-    <div v-else class="loadingPanel" role="status">{{ status?.starting || status?.installing ? 'Đang chuẩn bị Huobao trong MacFlow…' : 'Huobao đã dừng. Chọn Mở Huobao để tiếp tục.' }}</div>
-  </section>
+      <details v-if="status?.dataDirectory"><summary>Vị trí dữ liệu</summary><p>Dự án và cấu hình Huobao: {{ status.dataDirectory }}</p><p>Tài nguyên trong kho Toonflow: {{ status.sharedLibrary }}</p></details>
+      <div class="serviceControls"><button :disabled="busy || (!status?.running && !status?.starting && !status?.installing)" @click="act('stop')">Dừng Huobao</button><small>Dừng dịch vụ sẽ đóng giao diện Huobao đang mở.</small></div>
+    </div>
+  </el-drawer>
 </template>
 <script setup lang="ts">
 import { onMounted, onScopeDispose, reactive, ref } from "vue";
+import { ElDrawer } from "element-plus";
 import { subscribeNodeModels } from "@toonflow/nodes-scaffold/nodeAi";
 import type { StudioContext } from "@toonflow/node-shared/studioContext";
 import stylePicker from "@toonflow/node-shared/stylePicker";
 import { describeStudioError } from "@toonflow/node-shared/studioRequests";
 const props = defineProps<{ pageContext: StudioContext }>();
+const expanded = ref(true);
+const settingsVisible = ref(false);
 type Status = { phase: string; error: string; installed: boolean; installing: boolean; starting: boolean; running: boolean; url?: string; dataDirectory: string; sharedLibrary?: string; settings: typeof settings };
 const settings = reactive({ style: "", styleId: "", rewriteInstructions: "Đọc đầy đủ tài liệu phong cách và mô tả các đối tượng trước khi viết prompt. Tạo prompt chi tiết, thống nhất cho một tác vụ độc lập.", imageInstructions: "Tạo ảnh trực tiếp theo phong cách và đầy đủ các tham chiếu đã đánh số.", videoInstructions: "Tạo video trực tiếp, giữ nguyên thời lượng, tỷ lệ, độ phân giải và danh tính các nhân vật.", selected: {} as Record<string, string> });
 const status = ref<Status>();
@@ -103,6 +116,33 @@ async function act(action: string, args: Record<string, unknown> = {}) {
 }
 </script>
 <style scoped lang="scss">
-.huobaoPlugin { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; header { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; h1 { margin: 0; } } button, select, textarea { font: inherit; padding: 8px 12px; border: 1px solid var(--el-border-color); border-radius: 8px; background: var(--el-bg-color-overlay); color: var(--el-text-color-primary); } button { margin: 4px; cursor: pointer; } button:disabled { opacity: .5; } details { padding: 12px; border: 1px solid var(--el-border-color); border-radius: 10px; label { display: grid; gap: 6px; margin: 10px 0; } summary { cursor: pointer; } } iframe { width: 100%; min-height: 650px; flex: 1; border: 1px solid var(--el-border-color); border-radius: 12px; } [role="alert"] { color: var(--el-color-danger); } p { margin: 0; } }
-.huobaoPlugin { small { font-size: .55em; color: var(--el-text-color-secondary); } .sharedInfo { color: var(--el-text-color-secondary); font-size: 13px; } .loadingPanel { display: grid; place-content: center; min-height: 420px; border: 1px solid var(--el-border-color); border-radius: 12px; } details p { overflow-wrap: anywhere; margin-top: 8px; } }
+.huobaoPlugin {
+  flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden;
+  background: var(--el-bg-color); color: var(--el-text-color-primary);
+  &.expanded { position: fixed; inset: 0; z-index: 1000; height: 100vh; height: 100dvh; }
+  .compactToolbar {
+    display: flex; flex-shrink: 0; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;
+    padding: 6px 12px; border-bottom: 1px solid var(--el-border-color-lighter); background: var(--el-bg-color-overlay);
+    .pluginIdentity { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; strong { font-size: 14px; } small, .statusText { font-size: 12px; color: var(--el-text-color-secondary); } }
+    .toolbarActions { display: flex; flex-wrap: wrap; gap: 6px; button { font: inherit; font-size: 12px; padding: 6px 10px; border: 1px solid var(--el-border-color); border-radius: 7px; background: var(--el-bg-color-overlay); color: inherit; cursor: pointer; &:disabled { opacity: .5; cursor: default; } } }
+  }
+  iframe { display: block; width: 100%; height: 0; min-height: 0; flex: 1; border: 0; background: var(--el-bg-color); }
+  .errorMessage { flex-shrink: 0; max-height: 96px; margin: 0; padding: 8px 12px; overflow: auto; overflow-wrap: anywhere; color: var(--el-color-danger); }
+  .loadingPanel { flex: 1; min-height: 0; display: grid; align-content: center; justify-items: center; gap: 12px; padding: 24px; overflow: auto; text-align: center; p { margin: 0; } }
+}
+.huobaoSettings {
+  display: flex; flex-direction: column; gap: 12px; min-width: 0; max-width: 100%;
+  h3 { margin: 8px 0 0; font-size: 15px; }
+  p { margin: 0; line-height: 1.6; overflow-wrap: anywhere; }
+  .sharedInfo, small { color: var(--el-text-color-secondary); font-size: 12px; }
+  label { display: grid; gap: 6px; font-size: 13px; min-width: 0; }
+  button, select, textarea { font: inherit; padding: 8px 12px; border: 1px solid var(--el-border-color); border-radius: 8px; background: var(--el-bg-color-overlay); color: var(--el-text-color-primary); box-sizing: border-box; min-width: 0; max-width: 100%; }
+  select, textarea { width: 100%; }
+  textarea { resize: vertical; min-height: 76px; }
+  button { cursor: pointer; &:disabled { opacity: .5; cursor: default; } }
+  details { padding-top: 12px; border-top: 1px solid var(--el-border-color-lighter); summary { cursor: pointer; } p { margin-top: 8px; } }
+  .serviceControls { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid var(--el-border-color-lighter); }
+  [role="alert"] { color: var(--el-color-danger); }
+}
+@media (max-width: 600px) { .huobaoPlugin .compactToolbar .pluginIdentity .statusText { display: none; } }
 </style>
