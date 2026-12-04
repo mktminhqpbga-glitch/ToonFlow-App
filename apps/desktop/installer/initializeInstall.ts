@@ -5,13 +5,13 @@ import { basename, isAbsolute, join } from "node:path";
 
 const directories = process.argv.slice(2);
 if (directories.length !== 3 || directories.some(directory => !isAbsolute(directory))) {
-  throw new Error("需要安装目录、桌面目录和开始菜单目录的绝对路径。");
+  throw new Error("Cần đường dẫn tuyệt đối đến thư mục cài đặt, desktop và menu Start.");
 }
 const [installDirectory, desktopDirectory, programsDirectory] = directories as [string, string, string];
 const resourcesDirectory = join(installDirectory, "app", "Resources");
 const { identifier, name, channel } = await file(join(resourcesDirectory, "version.json")).json();
 if (typeof identifier !== "string" || typeof name !== "string" || channel !== "stable") {
-  throw new Error("应用安装信息无效，请重新构建安装包。");
+  throw new Error("Thông tin cài đặt ứng dụng không hợp lệ. Hãy tạo lại gói cài đặt.");
 }
 
 // ACT: 系统注册由 NSIS 负责；补齐 Electrobun 的记录，避免首次启动再次调用 PowerShell。

@@ -31,9 +31,13 @@ export default Router().all("/:name/:scope/{*path}", validateFields({ name: u.no
       const value = req.get(name);
       if (value) headers.set(name, value);
     }
-    let body: string | Buffer | ReadableStream<Uint8Array> | undefined;
+    let body: string | Uint8Array<ArrayBuffer> | ReadableStream<Uint8Array> | undefined;
     if (!["GET", "HEAD"].includes(req.method)) {
-      body = req.body !== undefined ? (Buffer.isBuffer(req.body) ? req.body : JSON.stringify(req.body)) : Readable.toWeb(req) as ReadableStream<Uint8Array>;
+      if (Buffer.isBuffer(req.body)) {
+        body = req.body.buffer instanceof ArrayBuffer
+          ? new Uint8Array(req.body.buffer, req.body.byteOffset, req.body.byteLength)
+          : Uint8Array.from(req.body);
+      } else body = req.body !== undefined ? JSON.stringify(req.body) : Readable.toWeb(req) as ReadableStream<Uint8Array>;
     }
     const request = new Request(`${origin}${req.originalUrl}`, { method: req.method, headers, body, signal: abort.signal, ...(body ? { duplex: "half" } : {}) });
     const response: Response = await module.pageProxy(request, scope);

@@ -1,7 +1,7 @@
 import { shallowRef } from "vue";
-import * as core from "./index";
-export { supportedLocales, normalizeLocale, detectLocale, msg, markMessages } from "./index";
-export type { Catalogs, Locale, MessageDescriptor } from "./index";
+import * as core from "./index.ts";
+export { supportedLocales, normalizeLocale, detectLocale, msg, markMessages } from "./index.ts";
+export type { Catalogs, Locale, MessageDescriptor } from "./index.ts";
 
 export const locale = shallowRef<core.Locale>(core.getLocale());
 core.subscribeLocale(value => { locale.value = value; });

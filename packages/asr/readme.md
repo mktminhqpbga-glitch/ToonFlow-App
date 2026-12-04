@@ -26,7 +26,7 @@ asr.start();
 // asr.destroy();
 ```
 
-默认 `lang: "zh-CN"`、`continuous: false`、`interimResults: true`。`onResult` 返回当前轮完整快照，回填时替换本轮语音文字，不要把每次 `text` 追加到输入框。`finalText` 是已确认文字，`interimText` 仍可能修订。
+默认识别语言跟随界面语言（越南语使用 `vi-VN`）、`continuous: false`、`interimResults: true`。`onResult` 返回当前轮完整快照，回填时替换本轮语音文字，不要把每次 `text` 追加到输入框。`finalText` 是已确认文字，`interimText` 仍可能修订。
 
 `state` 为 `idle → starting → listening → stopping → idle`；浏览器也可能自然结束，直接回到 `idle`。只有 `idle` 可以重新开始。`start()` 的同步异常直接抛出；识别过程错误通过 `onError` 保留浏览器错误码和原始消息。取消时不回调预期的 `aborted` 错误。
 

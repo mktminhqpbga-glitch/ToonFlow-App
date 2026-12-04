@@ -8,5 +8,8 @@
   },
   "scripts": {
     "typecheck": "tsc"
+  },
+  "dependencies": {
+    "@toonflow/i18n": "workspace:*"
   }
 }

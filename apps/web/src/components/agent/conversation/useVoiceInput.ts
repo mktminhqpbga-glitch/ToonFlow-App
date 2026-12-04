@@ -106,7 +106,7 @@ export default function useVoiceInput(options: {
       voiceAsr?.stop();
     } catch (error) {
       cancelVoiceInput();
-      ElMessage.warning(error instanceof Error ? error.message : "无法结束语音识别");
+      ElMessage.warning(error instanceof Error ? translate(error.message) : "无法结束语音识别");
     }
   }
 
@@ -153,7 +153,6 @@ export default function useVoiceInput(options: {
         }
       }
       const asr = createBrowserAsr({
-        lang: "zh-CN",
         continuous: true,
         onStateChange(state) {
           if (voiceAsr !== asr || state === "destroyed") return;
@@ -188,7 +187,7 @@ export default function useVoiceInput(options: {
       void startVoiceMeter(asr);
     } catch (error) {
       cancelVoiceInput();
-      ElMessage.warning(error instanceof Error ? error.message : "无法启动语音识别");
+      ElMessage.warning(error instanceof Error ? translate(error.message) : "无法启动语音识别");
     }
   }
 
@@ -205,7 +204,7 @@ export default function useVoiceInput(options: {
       else instance.focus("last");
       await instance.setText(text);
     } catch (error) {
-      ElMessage.error(error instanceof Error ? error.message : "语音文字回填失败，未能将识别结果填入输入框。");
+      ElMessage.error(error instanceof Error ? translate(error.message) : "语音文字回填失败，未能将识别结果填入输入框。");
     } finally {
       if (voiceAsr === asr) {
         voiceAsr = undefined;

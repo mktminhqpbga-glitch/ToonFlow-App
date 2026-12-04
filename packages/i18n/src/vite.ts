@@ -7,7 +7,8 @@ export function i18nPlugin(): Plugin {
     enforce: "pre",
     transform(source, id) {
       const path = id.replaceAll("\\", "/");
-      if (!/\/(?:apps\/web\/src|packages\/providerWeb|packages\/multiTenant\/(?:adminWeb|userWeb))\//.test(path)) return;
+      if (/\/packages\/tools\/browser\/src\/browserPanel\.vue$/.test(path)) return transformSource(source, path, { module: "@toonflow/tool-browser/i18nVue" });
+      if (!/\/(?:apps\/web\/src|packages\/providerWeb|packages\/multiTenant\/(?:adminWeb|userWeb)|packages\/(?:asr|pluginServer)\/src)\//.test(path) && !/\/packages\/ffmpeg\/src\/browser\.ts$/.test(path)) return;
       return transformSource(source, path);
     },
   };

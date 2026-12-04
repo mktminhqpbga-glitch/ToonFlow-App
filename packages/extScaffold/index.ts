@@ -6,6 +6,7 @@ import vue from "@vitejs/plugin-vue";
 import { z } from "zod";
 import { localModelDefinitionsSchema } from "@toonflow/plugin-server/localModels";
 import { defineExt, type ExtDefinition } from "./src/runtime.ts";
+import { pluginI18n } from "@toonflow/i18n/plugin";
 
 const tiptapGlobals = {
   "@tiptap/core": "toonflowTiptapHost.core",
@@ -40,6 +41,7 @@ export function createExtConfig(config: ExtMetadata, configUrl: string) {
   return defineConfig({
     root,
     plugins: [
+      pluginI18n(root),
       vue(),
       {
         name: "extBundle",
@@ -111,7 +113,7 @@ export function createExtConfig(config: ExtMetadata, configUrl: string) {
         fileName: () => fileName,
       },
       rolldownOptions: {
-        external: ["vue", "@vue/runtime-core", "@vue/runtime-dom", "element-plus", "@toonflow/i18n/vue", ...Object.keys(tiptapGlobals)],
+        external: ["vue", "@vue/runtime-core", "@vue/runtime-dom", "element-plus", "@toonflow/i18n", "toonflow:i18n", ...Object.keys(tiptapGlobals)],
         output: {
           exports: "default",
           codeSplitting: false,
@@ -121,7 +123,8 @@ export function createExtConfig(config: ExtMetadata, configUrl: string) {
             "@vue/runtime-core": "toonflowExtHost.vue",
             "@vue/runtime-dom": "toonflowExtHost.vue",
             "element-plus": "toonflowExtHost.elementPlus",
-            "@toonflow/i18n/vue": "toonflowExtHost.i18n",
+            "toonflow:i18n": "toonflowExtHost.i18n",
+            "@toonflow/i18n": "toonflowExtHost.i18n",
           },
         },
       },

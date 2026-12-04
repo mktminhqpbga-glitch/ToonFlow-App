@@ -37,7 +37,7 @@ void notify(HostState &state, int event, const std::string &message) {
 }
 
 void setEnvironment(const char *name, const std::string &value) {
-  if (setenv(name, value.c_str(), 1) != 0) throw std::runtime_error(std::string("无法设置 ") + name + "：" + std::strerror(errno));
+  if (setenv(name, value.c_str(), 1) != 0) throw std::runtime_error(std::string("Không thể đặt ") + name + "：" + std::strerror(errno));
 }
 
 node::MultiIsolatePlatform *initializeProcess(HostState &state) {
@@ -55,7 +55,7 @@ node::MultiIsolatePlatform *initializeProcess(HostState &state) {
         node::ProcessInitializationFlags::kDisableNodeOptionsEnv,
       });
       for (const auto &error : initialization->errors()) notify(state, 0, error);
-      if (initialization->early_return() || !initialization->platform()) initializationError = "Node 运行时初始化失败";
+      if (initialization->early_return() || !initialization->platform()) initializationError = "Khởi tạo Node runtime thất bại";
     } catch (const std::exception &error) {
       initializationError = error.what();
     }
@@ -212,7 +212,7 @@ bool installLogging(node::Environment *environment, v8::Local<v8::Value> process
     v8::Local<v8::Value> arguments[] = {process, require, callback};
     if (installer.As<v8::Function>()->Call(context, v8::Undefined(isolate), 3, arguments).ToLocal(&result)) return true;
   }
-  std::string message = "无法初始化 Node 启动日志";
+  std::string message = "Không thể khởi tạo nhật ký khởi động Node";
   v8::Local<v8::Value> detail;
   if (tryCatch.StackTrace(context).ToLocal(&detail) || !(detail = tryCatch.Exception()).IsEmpty()) {
     v8::String::Utf8Value text(isolate, detail);
@@ -256,7 +256,7 @@ extern "C" __attribute__((visibility("default"))) void runNodeHost(void *handle)
       setEnvironment("TOONFLOW_MOBILE_DEVICE_NAME", "Toonflow HarmonyOS");
       setEnvironment("TMPDIR", state.cacheDir);
       setEnvironment("HOME", state.dataDir.substr(0, state.dataDir.find_last_of('/')));
-      notify(state, 0, "正在初始化 Node 进程平台");
+      notify(state, 0, "Đang khởi tạo nền tảng tiến trình Node");
       auto platform = initializeProcess(state);
       const std::vector<std::string> arguments = {"toonflow", state.programDir + "/bootstrap.cjs", state.programDir + "/server.js"};
       std::vector<std::string> errors;
@@ -265,11 +265,11 @@ extern "C" __attribute__((visibility("default"))) void runNodeHost(void *handle)
         node::EnvironmentFlags::kNoStartDebugSignalHandler | node::EnvironmentFlags::kNoWaitForInspectorFrontend);
       auto setup = node::CommonEnvironmentSetup::Create(platform, &errors, arguments, initialization->exec_args(), flags);
       if (!setup) {
-        std::string message = "无法创建 Node 运行环境";
+        std::string message = "Không thể tạo môi trường chạy Node";
         for (const auto &error : errors) message += "\n" + error;
         throw std::runtime_error(message);
       }
-      notify(state, 0, "Node 运行环境已创建");
+      notify(state, 0, "Đã tạo môi trường chạy Node");
       // 包括异常退出在内，必须在 setup 销毁环境前清除其他线程可见的指针。
       std::unique_ptr<HostState, decltype(&clearEnvironment)> environmentGuard(&state, clearEnvironment);
       auto isolate = setup->isolate();
@@ -282,7 +282,7 @@ extern "C" __attribute__((visibility("default"))) void runNodeHost(void *handle)
       node::SetProcessExitHandler(environment, [&state](node::Environment *current, int exitCode) {
         state.exitRequested = true;
         state.exitCode = exitCode;
-        notify(state, 0, "Node 请求退出，退出码 " + std::to_string(exitCode));
+        notify(state, 0, "Node yêu cầu thoát, mã thoát " + std::to_string(exitCode));
         node::Stop(current);
       });
       node::AddLinkedBinding(environment, "toonflowNative", initializeBinding, &state);
@@ -296,19 +296,19 @@ extern "C" __attribute__((visibility("default"))) void runNodeHost(void *handle)
             if (state.stopRequested) node::Stop(current);
           }
           if (isStopping(state)) return;
-          notify(state, 0, "Node 已进入启动预加载");
+          notify(state, 0, "Node đã vào giai đoạn tải trước khởi động");
           if (!installLogging(current, process, require, state)) {
             state.exitCode = 1;
             node::Stop(current);
             return;
           }
-          notify(state, 0, "Node 启动日志已连接，开始执行 bootstrap.cjs");
+          notify(state, 0, "Nhật ký khởi động Node đã kết nối; bắt đầu chạy bootstrap.cjs");
         });
         if (!loaded.IsEmpty()) {
           const auto exitCode = node::SpinEventLoop(environment);
           if (!exitCode.IsNothing()) state.exitCode = exitCode.FromJust();
         } else if (!isStopping(state) && !state.exitRequested) {
-          std::string message = "Node 启动脚本执行失败";
+          std::string message = "Thực thi tập lệnh khởi động Node thất bại";
           v8::Local<v8::Value> detail;
           if (tryCatch.StackTrace(setup->context()).ToLocal(&detail) || !(detail = tryCatch.Exception()).IsEmpty()) {
             v8::String::Utf8Value text(isolate, detail);
@@ -324,7 +324,7 @@ extern "C" __attribute__((visibility("default"))) void runNodeHost(void *handle)
     notify(state, 2, error.what());
   } catch (...) {
     state.exitCode = 1;
-    notify(state, 2, "Node 运行环境发生未知错误");
+    notify(state, 2, "Môi trường chạy Node gặp lỗi không xác định");
   }
   notify(state, 3, std::to_string(state.exitCode));
 }

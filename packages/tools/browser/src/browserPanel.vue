@@ -21,7 +21,7 @@
       <span class="browserOperation" role="status">{{ toolError ? "操作未完成" : operationLabel || "网页浏览器" }}</span>
       <span class="browserStatus" :class="{ liveStatus: status === 'live' }" role="status"><span class="statusDot" aria-hidden="true" />{{ statusLabel }}</span>
     </footer>
-    <p v-if="toolError || inputError" class="browserToolError" role="alert">{{ inputError || toolError }}</p>
+    <p v-if="toolError || inputError" class="browserToolError" role="alert">{{ translate(inputError || toolError) }}</p>
     <el-dialog v-model="expanded" class="browserPanelDialog" title="浏览器画面" width="80%" alignCenter appendToBody destroyOnClose :showClose="false" :closeOnClickModal="false" :closeOnPressEscape="false" @closed="keyboardInput?.blur()">
       <template #header>
         <div class="browserHeader"><icon-browser :size="16" aria-hidden="true" /><span class="browserTitle" :title="session?.url">{{ session?.title || browserAddress || "网页浏览器" }}</span><el-button text size="small" @click="expanded = false"><icon-x :size="15" aria-hidden="true" /><span>关闭</span></el-button></div>
@@ -32,13 +32,14 @@
           <el-input ref="addressInput" v-model="addressDraft" class="browserAddressInput" size="small" aria-label="网页地址" placeholder="输入网址，按 Enter 访问" :disabled="!canNavigate" @blur="finishAddressEdit" @keydown.enter="navigateAddress" />
         </nav>
       </template>
-      <p v-if="inputError || toolError" class="browserNavigationError" role="alert">{{ inputError || toolError }}</p>
+      <p v-if="inputError || toolError" class="browserNavigationError" role="alert">{{ translate(inputError || toolError) }}</p>
       <div ref="dialogScreenTarget" />
     </el-dialog>
   </section>
 </template>
 
 <script setup lang="ts">
+import { translate } from "./i18nVue";
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import { ElButton, ElDialog, ElInput } from "element-plus";
 import { IconAlertCircle, IconArrowLeft, IconArrowRight, IconBrowser, IconLoader2, IconMaximize, IconRefresh, IconX } from "@tabler/icons-vue";

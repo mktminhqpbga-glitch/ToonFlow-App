@@ -1,3 +1,5 @@
+import { locale, markMessages, translate } from "@toonflow/i18n/vue";
+
 export type BrowserAsrState = "idle" | "starting" | "listening" | "stopping" | "destroyed";
 
 export interface BrowserAsrResult {
@@ -69,7 +71,7 @@ export function createBrowserAsr(options: BrowserAsrOptions = {}) {
   let state: BrowserAsrState = "idle";
   let cancelled = false;
 
-  recognition.lang = options.lang ?? "zh-CN";
+  recognition.lang = options.lang ?? (locale.value === "vi" ? "vi-VN" : locale.value);
   recognition.continuous = options.continuous ?? false;
   recognition.interimResults = options.interimResults ?? true;
   recognition.maxAlternatives = 1;
@@ -212,7 +214,7 @@ export function transcribeBrowserAudio(src: string, options: BrowserAudioAsrOpti
         interimResults: false,
         onResult: (result) => { finalText = result.finalText; },
         onError: (error) => {
-          const messages: Record<string, string> = {
+          const messages: Record<string, string> = markMessages({
             network: "语音识别服务暂时连接不上，请稍后再试。原音频不受影响。",
             "not-allowed": "浏览器暂未允许本次语音识别，可以检查站点权限后再试。",
             "service-not-allowed": "当前浏览器暂时无法使用语音识别服务，可以稍后再试或换个浏览器。",
@@ -220,8 +222,8 @@ export function transcribeBrowserAudio(src: string, options: BrowserAudioAsrOpti
             "no-speech": "这段音频中没有识别到清晰的人声，可以换一段试试。",
             "language-not-supported": "当前浏览器的识别服务暂不支持所选语言，可以换个浏览器再试。",
             aborted: "本次识别已中断，可以重新试一次。",
-          };
-          finish(new Error(messages[error.code] ?? "这次没能完成识别，请稍后再试。原音频不受影响。", { cause: error }));
+          });
+          finish(new Error(translate(messages[error.code] ?? translate("这次没能完成识别，请稍后再试。原音频不受影响。")), { cause: error }));
         },
         onStateChange: (state) => {
           if (settled) return;

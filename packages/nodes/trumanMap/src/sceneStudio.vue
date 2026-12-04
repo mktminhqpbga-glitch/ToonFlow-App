@@ -1172,7 +1172,7 @@ function toggleVoiceInput() {
   voiceFinalText = "";
   try {
     const asr = createBrowserAsr({
-      lang: "zh-CN", continuous: true,
+      continuous: true,
       onStateChange(state) {
         if (voiceAsr !== asr) return;
         if (state === "idle") { finishVoiceInput(); void nextTick(() => promptInput.value?.focus()); }

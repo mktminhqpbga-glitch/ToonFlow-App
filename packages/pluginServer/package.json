@@ -13,7 +13,14 @@
     "./vue": "./src/vue.ts",
     "./readme.md": "./readme.md"
   },
-  "scripts": { "typecheck": "tsc" },
-  "dependencies": { "zod": "^4.6.2" },
-  "peerDependencies": { "vue": "^3.5.42" }
+  "scripts": {
+    "typecheck": "tsc"
+  },
+  "dependencies": {
+    "zod": "^4.6.2",
+    "@toonflow/i18n": "workspace:*"
+  },
+  "peerDependencies": {
+    "vue": "^3.5.42"
+  }
 }

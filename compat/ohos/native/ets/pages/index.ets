@@ -26,7 +26,7 @@ let payloadPreparation: Promise<void> = Promise.resolve();
 @Entry
 @Component
 struct mobilePage {
-  @State private message: string = "正在准备 Toonflow…";
+  @State private message: string = "Đang chuẩn bị Toonflow…";
   @State private failed: boolean = false;
   @State private ready: boolean = false;
   @State private browserEnabled: boolean = false;
@@ -65,7 +65,7 @@ struct mobilePage {
         return true;
       }
     } catch (error) {
-      console.warn(`无法返回上一页：${(error as Error).message}`);
+      console.warn(`Không thể quay về trang trước: ${(error as Error).message}`);
     }
     return false;
   }
@@ -93,7 +93,7 @@ struct mobilePage {
       let offset = 0;
       while (offset < bytes.byteLength) {
         const written = await fs.write(file.fd, offset === 0 ? bytes : bytes.slice(offset));
-        if (written < 1) throw new Error("文件写入未完成");
+        if (written < 1) throw new Error("Ghi tệp chưa hoàn tất");
         offset += written;
       }
     } finally {
@@ -114,12 +114,12 @@ struct mobilePage {
         // 绝对定位后顺序读取，不把 rawfile 起点重复加到 read 的相对偏移上。
         fs.lseek(source.fd, source.offset + offset, fs.WhenceType.SEEK_SET);
         const read = await fs.read(source.fd, buffer, { length: Math.min(buffer.byteLength, source.length - offset) });
-        if (read < 1) throw new Error(`安装包资源读取未完成：${name}`);
+        if (read < 1) throw new Error(`Đọc tài nguyên gói cài đặt chưa hoàn tất: ${name}`);
         let written = 0;
         while (written < read) {
           const count = await fs.write(destination.fd, written === 0 ? buffer : buffer.slice(written, read),
             { length: read - written });
-          if (count < 1) throw new Error(`安装包资源写入未完成：${name}`);
+          if (count < 1) throw new Error(`Ghi tài nguyên gói cài đặt chưa hoàn tất: ${name}`);
           written += count;
         }
         offset += read;
@@ -140,7 +140,7 @@ struct mobilePage {
     const previous = `${files}/appPrevious`;
     const revisionBytes = await this.context.resourceManager.getRawFileContent("revision.txt");
     const revision = util.TextDecoder.create("utf-8").decodeToString(revisionBytes).trim();
-    if (!/^[0-9a-f]{64}$/.test(revision)) throw new Error("安装包中的程序版本标识无效");
+    if (!/^[0-9a-f]{64}$/.test(revision)) throw new Error("Mã phiên bản chương trình trong gói cài đặt không hợp lệ");
     if (!fs.accessSync(app) && fs.accessSync(previous)) await fs.rename(previous, app);
     const installed = fs.accessSync(`${app}/revision.txt`) ? await fs.readText(`${app}/revision.txt`) : "";
     if (installed.trim() !== revision || !fs.accessSync(`${app}/server.js`)) {
@@ -151,7 +151,7 @@ struct mobilePage {
         await this.copyResource("payload.zip", archive);
         await zlib.decompressFile(archive, next);
         if (!fs.accessSync(`${next}/server.js`) || !fs.accessSync(`${next}/web/index.html`)) {
-          throw new Error("安装包缺少服务端或网页资源");
+          throw new Error("Gói cài đặt thiếu tài nguyên server hoặc giao diện web");
         }
         await this.writeFile(`${next}/revision.txt`, revisionBytes.buffer.slice(revisionBytes.byteOffset,
           revisionBytes.byteOffset + revisionBytes.byteLength));
@@ -185,15 +185,15 @@ struct mobilePage {
     this.stage = "starting";
     this.origin = "";
     this.token = "";
-    this.message = "正在准备 Toonflow…";
+    this.message = "Đang chuẩn bị Toonflow…";
     runtime.stop();
     try {
       const preparation = payloadPreparation.then(() => this.preparePayload());
       payloadPreparation = preparation.catch(() => {});
       await preparation;
       if (this.disposed || this.startupId !== startupId) return;
-      this.message = "正在启动本地服务…";
-      this.setTimeout("本地服务启动超时，请退出后重新打开 Toonflow。", 60000);
+      this.message = "Đang khởi động dịch vụ cục bộ…";
+      this.setTimeout("Khởi động dịch vụ cục bộ quá hạn. Hãy thoát rồi mở lại Toonflow.", 60000);
       const files = this.context.filesDir;
       const address: string = await runtime.start(`${files}/app`, `${files}/data`, this.context.cacheDir);
       if (this.disposed || this.startupId !== startupId || this.failed) return;
@@ -201,7 +201,7 @@ struct mobilePage {
       const token = parsed.params.get("token");
       if (parsed.protocol !== "http:" || parsed.hostname !== "127.0.0.1" || parsed.username || parsed.password
         || parsed.pathname !== "/" || !parsed.port || Number(parsed.port) < 1 || Number(parsed.port) > 65535
-        || parsed.hash || !token || !this.uuidPattern.test(token)) throw new Error("运行时返回了无效的本地服务地址");
+        || parsed.hash || !token || !this.uuidPattern.test(token)) throw new Error("Runtime trả về địa chỉ dịch vụ cục bộ không hợp lệ");
       this.origin = parsed.origin;
       this.token = token;
       this.runtimeTimer = setInterval(() => {
@@ -209,13 +209,13 @@ struct mobilePage {
         if (error) this.showError(error);
       }, 1000);
       this.stage = "probe";
-      this.message = "正在检查鸿蒙浏览器能力…";
+      this.message = "Đang kiểm tra khả năng của trình duyệt HarmonyOS…";
       this.browserUrl = `${address}&probe=1`;
-      this.setTimeout("鸿蒙浏览器启动超时，请退出后重新打开 Toonflow。", 30000);
+      this.setTimeout("Trình duyệt HarmonyOS khởi động quá hạn. Hãy thoát rồi mở lại Toonflow.", 30000);
       this.controller = new webview.WebviewController();
       this.browserEnabled = true;
     } catch (error) {
-      if (startupId === this.startupId) this.showError(`无法启动 Toonflow：${(error as Error).message}`);
+      if (startupId === this.startupId) this.showError(`Không thể khởi động Toonflow: ${(error as Error).message}`);
     } finally {
       this.starting = false;
     }
@@ -250,16 +250,16 @@ struct mobilePage {
         const value = JSON.parse(raw) as BrowserProbe | string;
         const probe = typeof value === "string" ? JSON.parse(value) as BrowserProbe : value;
         if (!probe || !Array.isArray(probe.missing) || typeof probe.userAgent !== "string" || !probe.userAgent) {
-          throw new Error("鸿蒙浏览器未返回有效的能力检测结果");
+          throw new Error("Trình duyệt HarmonyOS không trả về kết quả kiểm tra khả năng hợp lệ");
         }
         if (probe.missing.length > 0) {
-          throw new Error(`当前鸿蒙浏览器缺少所需能力：${probe.missing.join("、")}。请更新系统后重新打开 Toonflow。`);
+          throw new Error(`Trình duyệt HarmonyOS hiện thiếu khả năng cần thiết: ${probe.missing.join("、")}. Hãy cập nhật hệ thống rồi mở lại Toonflow.`);
         }
         if (this.disposed || this.failed) return;
-        console.info(`ArkWeb 能力检测通过：${probe.userAgent}`);
+        console.info(`ArkWeb đã qua kiểm tra khả năng: ${probe.userAgent}`);
         this.stage = "page";
-        this.message = "正在加载 Toonflow…";
-        this.setTimeout("Toonflow 页面加载超时，请退出后重新打开。", 30000);
+        this.message = "Đang tải Toonflow…";
+        this.setTimeout("Tải trang Toonflow quá hạn. Hãy thoát rồi mở lại.", 30000);
         this.controller.loadUrl(`${this.origin}/?mobile=1`);
       } catch (error) {
         this.showError((error as Error).message);
@@ -285,7 +285,7 @@ struct mobilePage {
       if (parsed.protocol === "http:" || parsed.protocol === "https:") {
         if (!mainFrame) return false;
         this.context.openLink(address).catch((error: Error) => {
-          this.getUIContext().getPromptAction().showToast({ message: `无法打开外部链接：${error.message}` });
+          this.getUIContext().getPromptAction().showToast({ message: `Không thể mở liên kết ngoài: ${error.message}` });
         });
       } else if (!mainFrame && (parsed.protocol === "data:" || parsed.protocol === "blob:")) return false;
     } catch (_) {
@@ -320,16 +320,16 @@ struct mobilePage {
       const source = new url.URL(address);
       if (!this.isLocal(address) || source.search || source.hash || !source.pathname.startsWith("/api/mobile/exports/")
         || !this.uuidPattern.test(source.pathname.slice("/api/mobile/exports/".length)) || !fileName.trim()
-        || fileName.length > 255 || /[\\/\x00-\x1f]/.test(fileName)) throw new Error("无效的导出请求");
+        || fileName.length > 255 || /[\\/\x00-\x1f]/.test(fileName)) throw new Error("Yêu cầu xuất không hợp lệ");
       valid = true;
-      if (this.saving) throw new Error("请先完成当前文件保存");
+      if (this.saving) throw new Error("Hãy hoàn tất lưu tệp hiện tại trước");
       this.saving = true;
       ownsSave = true;
       const destinations = await new picker.DocumentViewPicker(this.context).save({ newFileNames: [fileName] });
       if (destinations.length > 0) {
         const response = await this.exportRequest(address, token, http.RequestMethod.GET);
         if (response.responseCode !== 200 || !(response.result instanceof ArrayBuffer)) {
-          throw new Error(`读取导出文件失败（HTTP ${response.responseCode}）`);
+          throw new Error(`Không thể đọc tệp xuất (HTTP ${response.responseCode})`);
         }
         await this.writeFile(destinations[0], response.result as ArrayBuffer);
         result.saved = true;
@@ -342,12 +342,12 @@ struct mobilePage {
         try {
           await this.exportRequest(address, token, http.RequestMethod.DELETE);
         } catch (error) {
-          console.warn(`清理临时导出失败：${(error as Error).message}`);
+          console.warn(`Không thể dọn tệp xuất tạm: ${(error as Error).message}`);
         }
       }
       if (this.isLocalPage() && this.origin === origin) {
         this.controller.runJavaScript(`window.dispatchEvent(new CustomEvent("toonflow:mobile-save",{detail:${JSON.stringify(result)}}))`)
-          .catch((error: Error) => console.error(`无法返回文件保存结果：${error.message}`));
+          .catch((error: Error) => console.error(`Không thể trả về kết quả lưu tệp: ${error.message}`));
       }
     }
   }
@@ -371,15 +371,15 @@ struct mobilePage {
           .onPageEnd((event) => this.pageFinished(event.url))
           .onErrorReceive((event) => {
             if (event.request.isMainFrame() && this.isLocal(event.request.getRequestUrl())) {
-              this.showError(`本地页面加载失败：${event.error.getErrorInfo()}`);
+              this.showError(`Không thể tải trang cục bộ: ${event.error.getErrorInfo()}`);
             }
           })
           .onHttpErrorReceive((event) => {
             if (event.request.isMainFrame() && this.isLocal(event.request.getRequestUrl())) {
-              this.showError(`本地页面返回 HTTP ${event.response.getResponseCode()}`);
+              this.showError(`Trang cục bộ trả về HTTP ${event.response.getResponseCode()}`);
             }
           })
-          .onRenderExited(() => this.showError("鸿蒙浏览器进程已退出，请重新打开 Toonflow。"))
+          .onRenderExited(() => this.showError("Tiến trình trình duyệt HarmonyOS đã thoát. Hãy mở lại Toonflow."))
         }
         if (!this.ready) {
           Column({ space: 20 }) {
@@ -387,7 +387,7 @@ struct mobilePage {
             Scroll() {
               Text(this.message).fontSize(16).fontColor("#1e293b").width("100%")
             }.width("100%").constraintSize({ maxHeight: "70%" })
-            if (this.failed) Button("重试").onClick(() => this.start())
+            if (this.failed) Button("Thử lại").onClick(() => this.start())
           }
           .padding(32)
           .width("100%")

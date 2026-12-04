@@ -4,15 +4,15 @@ import runtime from "libtoonflowRuntime.so";
 
 export default class entryAbility extends UIAbility {
   onWindowStageCreate(windowStage: window.WindowStage): void {
-    windowStage.loadContent("pages/index").catch((error: Error) => console.error(`无法加载 Toonflow：${error.message}`));
+    windowStage.loadContent("pages/index").catch((error: Error) => console.error(`Không thể tải Toonflow: ${error.message}`));
     windowStage.getMainWindow().then((mainWindow: window.Window) => {
       mainWindow.setPreferredOrientation(window.Orientation.AUTO_ROTATION_LANDSCAPE)
-        .catch((error: Error) => console.error(`无法设置横屏：${error.message}`));
+        .catch((error: Error) => console.error(`Không thể đặt chế độ ngang: ${error.message}`));
       mainWindow.setWindowLayoutFullScreen(true)
-        .catch((error: Error) => console.error(`无法设置全屏：${error.message}`));
+        .catch((error: Error) => console.error(`Không thể đặt chế độ toàn màn hình: ${error.message}`));
       mainWindow.setWindowSystemBarEnable([])
-        .catch((error: Error) => console.error(`无法隐藏系统栏：${error.message}`));
-    }).catch((error: Error) => console.error(`无法获取应用窗口：${error.message}`));
+        .catch((error: Error) => console.error(`Không thể ẩn thanh hệ thống: ${error.message}`));
+    }).catch((error: Error) => console.error(`Không thể lấy cửa sổ ứng dụng: ${error.message}`));
   }
 
   onDestroy(): void {

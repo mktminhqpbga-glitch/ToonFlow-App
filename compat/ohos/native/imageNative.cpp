@@ -32,7 +32,7 @@ struct ImageResources {
 };
 
 void requireImageSuccess(Image_ErrorCode code, const char* operation) {
-  if (code != IMAGE_SUCCESS) throw std::runtime_error(std::string(operation) + "失败，ImageKit 错误码 " + std::to_string(code));
+  if (code != IMAGE_SUCCESS) throw std::runtime_error(std::string(operation) + " thất bại, mã lỗi ImageKit " + std::to_string(code));
 }
 
 std::string imageFormat(const uint8_t* bytes, size_t size) {
@@ -65,7 +65,7 @@ std::string imageFormat(const uint8_t* bytes, size_t size) {
 
 void validateDimensions(uint32_t width, uint32_t height) {
   if (!width || !height || width > uint32_t(std::numeric_limits<int32_t>::max()) || height > uint32_t(std::numeric_limits<int32_t>::max())) {
-    throw std::invalid_argument("图片宽高必须是有效的正整数");
+    throw std::invalid_argument("Chiều rộng và chiều cao ảnh phải là số nguyên dương hợp lệ");
   }
 }
 
@@ -76,19 +76,19 @@ bool processNativeImage(const uint8_t* bytes, size_t size, const ImageNativeOpti
   result = {};
   error.clear();
   try {
-    if (!bytes || !size) throw std::invalid_argument("图片内容不能为空");
-    if ((options.width == 0) != (options.height == 0)) throw std::invalid_argument("图片缩放须同时指定宽度和高度");
-    if (options.quality > 100) throw std::invalid_argument("图片编码质量必须介于 0 和 100 之间");
+    if (!bytes || !size) throw std::invalid_argument("Nội dung ảnh không được trống");
+    if ((options.width == 0) != (options.height == 0)) throw std::invalid_argument("Đổi kích thước ảnh cần chỉ định cả chiều rộng và chiều cao");
+    if (options.quality > 100) throw std::invalid_argument("Chất lượng mã hóa ảnh phải từ 0 đến 100");
     if (!options.format.empty() && options.format != "png" && options.format != "jpeg" && options.format != "webp") {
-      throw std::invalid_argument("图片编码格式仅支持 png、jpeg、webp");
+      throw std::invalid_argument("Định dạng mã hóa ảnh chỉ hỗ trợ png, jpeg, webp");
     }
 
     ImageResources image;
-    requireImageSuccess(OH_ImageSourceNative_CreateFromData(const_cast<uint8_t*>(bytes), size, &image.source), "读取图片");
-    requireImageSuccess(OH_ImageSourceInfo_Create(&image.sourceInfo), "创建图片信息");
-    requireImageSuccess(OH_ImageSourceNative_GetImageInfo(image.source, 0, image.sourceInfo), "读取图片信息");
-    requireImageSuccess(OH_ImageSourceInfo_GetWidth(image.sourceInfo, &result.width), "读取图片宽度");
-    requireImageSuccess(OH_ImageSourceInfo_GetHeight(image.sourceInfo, &result.height), "读取图片高度");
+    requireImageSuccess(OH_ImageSourceNative_CreateFromData(const_cast<uint8_t*>(bytes), size, &image.source), "Đọc ảnh");
+    requireImageSuccess(OH_ImageSourceInfo_Create(&image.sourceInfo), "Tạo thông tin ảnh");
+    requireImageSuccess(OH_ImageSourceNative_GetImageInfo(image.source, 0, image.sourceInfo), "Đọc thông tin ảnh");
+    requireImageSuccess(OH_ImageSourceInfo_GetWidth(image.sourceInfo, &result.width), "Đọc chiều rộng ảnh");
+    requireImageSuccess(OH_ImageSourceInfo_GetHeight(image.sourceInfo, &result.height), "Đọc chiều cao ảnh");
     validateDimensions(result.width, result.height);
     result.format = imageFormat(bytes, size);
     if (options.format.empty()) return true;
@@ -98,34 +98,34 @@ bool processNativeImage(const uint8_t* bytes, size_t size, const ImageNativeOpti
     validateDimensions(width, height);
     const uint64_t pixels = uint64_t(width) * height;
     // ImageKit 对单张解码位图限制为 2 GiB；先检查 RGBA 字节数，避免尺寸乘法溢出。
-    if (pixels > uint64_t(std::numeric_limits<int32_t>::max()) / 4) throw std::length_error("图片解码尺寸超过 ImageKit 的 2 GiB 限制");
-    if (pixels > (std::numeric_limits<size_t>::max() - 65536) / 8) throw std::length_error("图片编码缓冲区尺寸溢出");
+    if (pixels > uint64_t(std::numeric_limits<int32_t>::max()) / 4) throw std::length_error("Kích thước giải mã ảnh vượt giới hạn 2 GiB của ImageKit");
+    if (pixels > (std::numeric_limits<size_t>::max() - 65536) / 8) throw std::length_error("Tràn kích thước bộ đệm mã hóa ảnh");
 
-    requireImageSuccess(OH_DecodingOptions_Create(&image.decoding), "创建图片解码选项");
-    requireImageSuccess(OH_DecodingOptions_SetPixelFormat(image.decoding, PIXEL_FORMAT_RGBA_8888), "设置图片像素格式");
-    requireImageSuccess(OH_DecodingOptions_SetDesiredDynamicRange(image.decoding, IMAGE_DYNAMIC_RANGE_SDR), "设置图片动态范围");
+    requireImageSuccess(OH_DecodingOptions_Create(&image.decoding), "Tạo tùy chọn giải mã ảnh");
+    requireImageSuccess(OH_DecodingOptions_SetPixelFormat(image.decoding, PIXEL_FORMAT_RGBA_8888), "Đặt định dạng điểm ảnh");
+    requireImageSuccess(OH_DecodingOptions_SetDesiredDynamicRange(image.decoding, IMAGE_DYNAMIC_RANGE_SDR), "Đặt dải động của ảnh");
     Image_Size desiredSize{width, height};
-    requireImageSuccess(OH_DecodingOptions_SetDesiredSize(image.decoding, &desiredSize), "设置图片尺寸");
-    requireImageSuccess(OH_ImageSourceNative_CreatePixelmap(image.source, image.decoding, &image.pixelmap), "解码图片");
-    requireImageSuccess(OH_PixelmapImageInfo_Create(&image.pixelInfo), "创建像素信息");
-    requireImageSuccess(OH_PixelmapNative_GetImageInfo(image.pixelmap, image.pixelInfo), "读取像素信息");
-    requireImageSuccess(OH_PixelmapImageInfo_GetWidth(image.pixelInfo, &result.width), "读取输出宽度");
-    requireImageSuccess(OH_PixelmapImageInfo_GetHeight(image.pixelInfo, &result.height), "读取输出高度");
-    if (result.width != width || result.height != height) throw std::runtime_error("ImageKit 输出尺寸与指定尺寸不一致");
+    requireImageSuccess(OH_DecodingOptions_SetDesiredSize(image.decoding, &desiredSize), "Đặt kích thước ảnh");
+    requireImageSuccess(OH_ImageSourceNative_CreatePixelmap(image.source, image.decoding, &image.pixelmap), "Giải mã ảnh");
+    requireImageSuccess(OH_PixelmapImageInfo_Create(&image.pixelInfo), "Tạo thông tin điểm ảnh");
+    requireImageSuccess(OH_PixelmapNative_GetImageInfo(image.pixelmap, image.pixelInfo), "Đọc thông tin điểm ảnh");
+    requireImageSuccess(OH_PixelmapImageInfo_GetWidth(image.pixelInfo, &result.width), "Đọc chiều rộng đầu ra");
+    requireImageSuccess(OH_PixelmapImageInfo_GetHeight(image.pixelInfo, &result.height), "Đọc chiều cao đầu ra");
+    if (result.width != width || result.height != height) throw std::runtime_error("Kích thước đầu ra ImageKit không khớp kích thước đã chọn");
 
-    requireImageSuccess(OH_PackingOptions_Create(&image.packing), "创建图片编码选项");
+    requireImageSuccess(OH_PackingOptions_Create(&image.packing), "Tạo tùy chọn mã hóa ảnh");
     std::string mime = "image/" + options.format;
     Image_MimeType mimeType{mime.data(), mime.size()};
-    requireImageSuccess(OH_PackingOptions_SetMimeType(image.packing, &mimeType), "设置图片编码格式");
-    requireImageSuccess(OH_PackingOptions_SetQuality(image.packing, options.quality), "设置图片编码质量");
-    requireImageSuccess(OH_PackingOptions_SetDesiredDynamicRange(image.packing, IMAGE_PACKER_DYNAMIC_RANGE_SDR), "设置编码动态范围");
-    requireImageSuccess(OH_ImagePackerNative_Create(&image.packer), "创建图片编码器");
+    requireImageSuccess(OH_PackingOptions_SetMimeType(image.packing, &mimeType), "Đặt định dạng mã hóa ảnh");
+    requireImageSuccess(OH_PackingOptions_SetQuality(image.packing, options.quality), "Đặt chất lượng mã hóa ảnh");
+    requireImageSuccess(OH_PackingOptions_SetDesiredDynamicRange(image.packing, IMAGE_PACKER_DYNAMIC_RANGE_SDR), "Đặt dải động mã hóa");
+    requireImageSuccess(OH_ImagePackerNative_Create(&image.packer), "Tạo bộ mã hóa ảnh");
 
     // ACT: API 12 不能预查询编码长度；为 RGBA 输出预留双倍原始字节与头部空间，失败原样报错。
     result.bytes.resize(size_t(pixels * 8 + 65536));
     size_t outputSize = result.bytes.size();
-    requireImageSuccess(OH_ImagePackerNative_PackToDataFromPixelmap(image.packer, image.packing, image.pixelmap, result.bytes.data(), &outputSize), "编码图片");
-    if (!outputSize || outputSize > result.bytes.size()) throw std::runtime_error("ImageKit 返回了无效的编码长度");
+    requireImageSuccess(OH_ImagePackerNative_PackToDataFromPixelmap(image.packer, image.packing, image.pixelmap, result.bytes.data(), &outputSize), "Mã hóa ảnh");
+    if (!outputSize || outputSize > result.bytes.size()) throw std::runtime_error("ImageKit trả về độ dài mã hóa không hợp lệ");
     result.bytes.resize(outputSize);
     result.format = options.format;
     return true;
@@ -135,7 +135,7 @@ bool processNativeImage(const uint8_t* bytes, size_t size, const ImageNativeOpti
     return false;
   } catch (...) {
     result = {};
-    error = "ImageKit 处理图片失败";
+    error = "ImageKit xử lý ảnh thất bại";
     return false;
   }
 }
