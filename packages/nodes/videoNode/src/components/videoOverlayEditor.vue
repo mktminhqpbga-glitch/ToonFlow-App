@@ -16,7 +16,7 @@
               :data-vertical="handleTop ? 'top' : 'bottom'" aria-hidden="true" />
           </div>
           <button v-for="(label, key) in positions" :key="key" type="button" class="positionTarget" :data-position="key"
-            :aria-label="'放在' + label" :aria-pressed="values.position === key" :title="label" @click.stop="selectPreset($event, key)">
+            :aria-label="'放在' + translate(label)" :aria-pressed="values.position === key" :title="translate(label)" @click.stop="selectPreset($event, key)">
             <span aria-hidden="true" />
           </button>
         </div>
@@ -47,6 +47,7 @@
 </template>
 
 <script setup lang="ts">
+import { markMessages, translate } from "@toonflow/i18n/vue";
 import { computed, ref, shallowRef, useId, watch } from "vue";
 import { ElInput, ElRadioButton, ElRadioGroup } from "element-plus";
 import { IconLayoutColumns, IconLayoutRows } from "@tabler/icons-vue";
@@ -60,7 +61,7 @@ import videoPlayer from "./videoPlayer.vue";
 const props = defineProps<{ tool: MediaTool; source: NodeMediaValue; src: string; values: Record<string, string | number>; attachments?: MediaToolAttachment[] }>();
 const emit = defineEmits<{ updateValues: [values: Record<string, string | number>]; ready: [ready: boolean] }>();
 const formId = useId();
-const positions = { topLeft: "左上", topRight: "右上", center: "居中", bottomLeft: "左下", bottomRight: "右下" };
+const positions = markMessages({ topLeft: "左上", topRight: "右上", center: "居中", bottomLeft: "左下", bottomRight: "右下" });
 type Position = keyof typeof positions;
 const stage = ref<HTMLDivElement>();
 const layerElement = ref<HTMLDivElement>();

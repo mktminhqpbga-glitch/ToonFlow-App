@@ -11,7 +11,7 @@
             <div v-if="cropping" class="cropGrid" aria-hidden="true" />
             <div class="selectionOutline" aria-hidden="true" />
             <button v-for="(label, corner) in corners" :key="corner" type="button" class="corner" :data-corner="corner"
-              :aria-label="'调整选区' + label + '角，使用方向键微调'" :title="'调整' + label + '角'" />
+              :aria-label="'调整选区' + translate(label) + '角，使用方向键微调'" :title="'调整' + translate(label) + '角'" />
           </div>
           <i v-for="(box, index) in boxes" :key="index" class="detectedLine" :style="boxStyle(box)" />
           <svg v-if="blurring" width="0" height="0" class="filterDefinitions" aria-hidden="true">
@@ -70,7 +70,7 @@
 
 <script setup lang="ts">
 import { computed, inject, onScopeDispose, ref, shallowRef, useId, watch } from "vue";
-import { translate } from "@toonflow/i18n/vue";
+import { markMessages, translate } from "@toonflow/i18n/vue";
 import { ElButton, ElRadioButton, ElRadioGroup } from "element-plus";
 import { IconBlur, IconGridDots } from "@tabler/icons-vue";
 import { useNodeModel } from "@toonflow/nodes-scaffold/nodeModel";
@@ -85,7 +85,7 @@ import videoPlayer from "./videoPlayer.vue";
 const props = defineProps<{ tool: MediaTool; source: NodeMediaValue; src: string; values: Record<string, string | number> }>();
 const emit = defineEmits<{ updateValues: [values: Record<string, string | number>]; ready: [ready: boolean] }>();
 const choiceField = computed(() => props.tool.fields?.find(field => field.key === props.tool.menuField));
-const corners = { nw: "左上", ne: "右上", sw: "左下", se: "右下" };
+const corners = markMessages({ nw: "左上", ne: "右上", sw: "左下", se: "右下" });
 type Corner = keyof typeof corners;
 type Mode = Corner | "move" | "draw";
 type Point = { x: number; y: number };

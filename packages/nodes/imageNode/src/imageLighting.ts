@@ -1,6 +1,7 @@
 import { z } from "@toonflow/nodes-scaffold/runtime";
+import { markMessages } from "@toonflow/i18n/vue";
 
-export const lightingPresets = [
+export const lightingPresets = markMessages([
   { id: "film", label: "柔曝胶片", prompt: "airy high-key exposure with gently faded highlights, broad soft illumination and a subtle analogue-film finish", settings: { azimuth: 0, elevation: 25, brightness: 85, lightColor: "#fff3dd", rimLight: false } },
   { id: "blue", label: "冰蓝背光", prompt: "a cool blue backlight separating the silhouette from the scene, restrained frontal fill and a luminous atmospheric edge", settings: { azimuth: 0, elevation: 20, brightness: 25, lightColor: "#ffffff", rimLight: true, rimAzimuth: -180, rimElevation: 20, rimBrightness: 70, rimColor: "#72a7ff" } },
   { id: "portrait", label: "经典肖像", prompt: "a sculpted portrait key light from the upper side, a small triangular highlight on the shadowed cheek and rich painterly tonal depth", settings: { azimuth: -45, elevation: 35, brightness: 50, lightColor: "#ffffff", rimLight: false } },
@@ -9,7 +10,7 @@ export const lightingPresets = [
   { id: "noir", label: "暗影悬疑", prompt: "restrained low-key illumination, dense shadow areas and selective highlights for a tense monochromatic cinematic mood", settings: { azimuth: -90, elevation: 30, brightness: 15, lightColor: "#ffffff", rimLight: false } },
   { id: "golden", label: "金色柔光", prompt: "gentle late-afternoon golden light, smooth luminous skin highlights and delicate warm reflections with natural shadow detail", settings: { azimuth: -45, elevation: 15, brightness: 65, lightColor: "#ffd28a", rimLight: false } },
   { id: "steel", label: "冷灰银幕", prompt: "muted steel-blue and slate-grey cinematic lighting, controlled saturation, crisp tonal separation and subtle cool shadows", settings: { azimuth: 45, elevation: 25, brightness: 40, lightColor: "#b7c9db", rimLight: false } },
-] as const;
+] as const);
 
 const lightingSchema = z.object({
   azimuth: z.number().finite().transform(value => ((value + 180) % 360 + 360) % 360 - 180).catch(0),

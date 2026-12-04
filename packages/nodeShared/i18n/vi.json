@@ -210,5 +210,19 @@
   "Generate audio": "Tạo âm thanh",
   "Output format": "Định dạng đầu ra",
   "参考 {0}": "Tham chiếu {0}",
-  "参考 {0}：{1}": "Tham chiếu {0}: {1}"
+  "参考 {0}：{1}": "Tham chiếu {0}: {1}",
+  "没有可提交的生成任务": "Không có tác vụ tạo nào để gửi",
+  "模型检测失败": "Kiểm tra mô hình thất bại",
+  "请先完成或取消素材处理": "Hãy hoàn tất hoặc hủy xử lý tư liệu trước",
+  "画布或节点素材已变化，请重新操作": "Bảng vẽ hoặc tư liệu của nút đã thay đổi. Hãy thao tác lại",
+  "此处理结果缺少对应的节点类型": "Kết quả xử lý thiếu loại nút tương ứng",
+  "处理未生成结果": "Xử lý không tạo ra kết quả",
+  "处理结果路径无效": "Đường dẫn kết quả xử lý không hợp lệ",
+  "结果节点插件已变化，请重新操作": "Plugin nút kết quả đã thay đổi. Hãy thao tác lại",
+  "已生成 {0} 个结果节点": "Đã tạo {0} nút kết quả",
+  "素材处理失败": "Xử lý tư liệu thất bại",
+  "临时素材清理失败": "Không thể dọn tư liệu tạm",
+  "无法读取画布素材": "Không thể đọc tư liệu trên bảng vẽ",
+  "未收到素材处理进度": "Chưa nhận được tiến trình xử lý tư liệu",
+  "素材处理连接已断开": "Kết nối xử lý tư liệu đã ngắt"
 }

@@ -104,6 +104,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { ElButton, ElOption, ElSelect, ElSlider, ElSwitch } from "element-plus";
+import { t } from "@toonflow/i18n/vue";
 import * as three from "three";
 import { getPanoramaViews, type PanoramaCapture, type PanoramaMode } from "../imagePanorama";
 
@@ -436,7 +437,7 @@ async function capture() {
           const output = document.createElement("canvas");
           output.width = width * (combined ? columns : 1);
           output.height = height * (combined ? count / columns : 1);
-          outputs.push({ canvas: output, label: combined ? `${count}宫格全景截图` : view.label });
+          outputs.push({ canvas: output, label: combined ? t`${count}宫格全景截图` : view.label });
         }
         const output = outputs[outputs.length - 1]!.canvas;
         const context = output.getContext("2d");

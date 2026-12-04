@@ -10,8 +10,8 @@
         <strong>旋转</strong>
         <div class="choices">
           <el-button v-for="option in rotationOptions" :key="option.value" size="small" :icon="option.icon"
-            :type="angle === option.value ? 'primary' : 'default'" :aria-pressed="angle === option.value" :aria-label="option.label"
-            @click="emit('updateValues', { angle: option.value })">{{ option.label }}</el-button>
+            :type="angle === option.value ? 'primary' : 'default'" :aria-pressed="angle === option.value" :aria-label="translate(option.label)"
+            @click="emit('updateValues', { angle: option.value })">{{ translate(option.label) }}</el-button>
         </div>
       </div>
       <div class="settingGroup" role="group" aria-label="旋转后翻转">
@@ -36,9 +36,9 @@
         </div>
       </div>
       <div class="sizeFields">
-        <label v-for="dimension in sizeFields" :key="dimension.key"><span>{{ dimension.label }}（px）</span>
+        <label v-for="dimension in sizeFields" :key="dimension.key"><span>{{ translate(dimension.label) }}（px）</span>
           <el-input-number :modelValue="Number(values[dimension.key]) || undefined" :min="2" :max="8192" :step="2" :precision="0"
-            controlsPosition="right" size="small" :aria-label="dimension.label"
+            controlsPosition="right" size="small" :aria-label="translate(dimension.label)"
             @update:modelValue="value => emit('updateValues', { [dimension.key]: value ?? '' })" />
         </label>
       </div>
@@ -47,6 +47,7 @@
 </template>
 
 <script setup lang="ts">
+import { translate } from "@toonflow/i18n/vue";
 import { computed, ref, watch } from "vue";
 import { ElButton, ElInputNumber } from "element-plus";
 import { IconFlipHorizontal, IconFlipVertical, IconRotate, IconRotateClockwise, IconRotate2, IconSquare } from "@tabler/icons-vue";

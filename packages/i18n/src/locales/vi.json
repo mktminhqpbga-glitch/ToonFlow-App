@@ -846,7 +846,7 @@
   "该文件不是文本内容，无法在编辑器中打开": "Tệp không phải là nội dung văn bản và không thể mở được bằng trình chỉnh sửa",
   "该文件不是有效的 UTF-8 文本，无法在编辑器中打开": "Tệp này không phải là văn bản UTF-8 hợp lệ và không thể mở được trong trình chỉnh sửa",
   "该文件夹不为空，请重新选择空文件夹；已有项目请使用“新建项目”入口或点击项目列表打开。": "Thư mục này không trống. Vui lòng chọn thư mục trống. Để mở dự án có sẵn, hãy dùng “Dự án mới” hoặc chọn từ danh sách dự án.",
-  "该文件夹里的“白模预演.json”不是白模预演场景，请换一个文件夹": "“白模预演.json” trong thư mục này không phải là cảnh Previs mô hình trắng. Vui lòng chọn thư mục khác.",
+  "该文件夹里的“白模预演.json”不是白模预演场景，请换一个文件夹": "Tệp cảnh JSON trong thư mục này không phải cảnh Previs mô hình trắng. Hãy chọn thư mục khác.",
   "该文件由系统管理，不能直接编辑": "File này do hệ thống quản lý và không thể chỉnh sửa trực tiếp.",
   "该作品暂未提供可播放的视频": "Tác phẩm này chưa có video có thể phát",
   "高": "Cao",

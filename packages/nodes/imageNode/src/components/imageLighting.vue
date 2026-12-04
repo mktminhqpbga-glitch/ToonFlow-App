@@ -24,7 +24,7 @@
             @selectLight="selectLight"
             @aspectRatio="sourceRatio = $event" />
           <div class="directionButtons" role="group" :aria-label="`${activeLightLabel}方向`">
-            <button v-for="direction in directions" :key="direction.label" type="button" :disabled="busy" :aria-pressed="activeAzimuth === direction.azimuth && activeElevation === direction.elevation" @click="setDirection(direction)">{{ direction.label }}</button>
+            <button v-for="direction in directions" :key="direction.label" type="button" :disabled="busy" :aria-pressed="activeAzimuth === direction.azimuth && activeElevation === direction.elevation" @click="setDirection(direction)">{{ translate(direction.label) }}</button>
           </div>
         </div>
         <div class="parameterColumn">
@@ -45,7 +45,7 @@
       <div class="presetSection">
         <span class="sectionLabel">光影预设</span>
         <div class="presetGrid" role="group" aria-label="光影预设">
-          <button v-for="preset in lightingPresets" :key="preset.id" type="button" :class="{ active: settings.preset === preset.id }" :disabled="busy" :aria-pressed="settings.preset === preset.id" @click="selectPreset(preset)">{{ preset.label }}</button>
+          <button v-for="preset in lightingPresets" :key="preset.id" type="button" :class="{ active: settings.preset === preset.id }" :disabled="busy" :aria-pressed="settings.preset === preset.id" @click="selectPreset(preset)">{{ translate(preset.label) }}</button>
         </div>
       </div>
       <div class="smartSection">
@@ -59,6 +59,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
+import { markMessages, translate } from "@toonflow/i18n/vue";
 import { useNode } from "@vue-flow/core";
 import { ElButton, ElInput, ElSwitch } from "element-plus";
 import { IconSun, IconX } from "@tabler/icons-vue";
@@ -81,11 +82,11 @@ const activeColor = computed({ get: () => activeLight.value === "key" ? settings
 const generating = ref(false);
 const busy = computed(() => props.disabled || generating.value);
 const sourceRatio = ref(0);
-const directions = [
+const directions = markMessages([
   { label: "前光", azimuth: 0, elevation: 0 }, { label: "左光", azimuth: -90, elevation: 0 },
   { label: "右光", azimuth: 90, elevation: 0 }, { label: "背光", azimuth: -180, elevation: 0 },
   { label: "顶光", azimuth: 0, elevation: 90 }, { label: "底光", azimuth: 0, elevation: -90 },
-];
+]);
 
 watch(() => settings.value.rimLight, enabled => { if (!enabled) activeLight.value = "key"; });
 watch(() => {

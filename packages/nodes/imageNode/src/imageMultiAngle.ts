@@ -1,6 +1,7 @@
 import { z } from "@toonflow/nodes-scaffold/runtime";
+import { markMessages } from "@toonflow/i18n/vue";
 
-export const multiAnglePresets = [
+export const multiAnglePresets = markMessages([
   { id: "front", label: "正面", settings: { azimuth: 0, elevation: 0 } },
   { id: "back", label: "背面", settings: { azimuth: -180, elevation: 0 } },
   { id: "leftFront", label: "左前", settings: { azimuth: -45, elevation: 0 } },
@@ -11,7 +12,7 @@ export const multiAnglePresets = [
   { id: "rightBack", label: "右后", settings: { azimuth: 135, elevation: 0 } },
   { id: "high", label: "俯拍", settings: { azimuth: 0, elevation: 60 } },
   { id: "low", label: "仰拍", settings: { azimuth: 0, elevation: -60 } },
-] as const;
+] as const);
 
 export const multiAngleFocalLengths = { standard: 50, wide: 24 } as const;
 
@@ -33,8 +34,10 @@ export function readMultiAngleSettings(value: unknown): MultiAngleSettings {
 }
 
 export function getMultiAngleShot(distance: number) {
-  return distance <= 3.5 ? "近景" : distance >= 7 ? "远景" : "中景";
+  return distance <= 3.5 ? shotLabels[0] : distance >= 7 ? shotLabels[2] : shotLabels[1];
 }
+
+const shotLabels = markMessages(["近景", "中景", "远景"] as const);
 
 export function getMultiAngleCameraPosition(value: Pick<MultiAngleSettings, "azimuth" | "elevation" | "distance">) {
   const settings = readMultiAngleSettings(value);

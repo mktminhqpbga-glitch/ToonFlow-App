@@ -11,11 +11,11 @@
       <div class="angleWorkspace">
         <div class="presetColumn" role="group" aria-label="常用视角">
           <span>常用视角</span>
-          <button v-for="preset in multiAnglePresets" :key="preset.id" type="button" :aria-pressed="activePreset?.id === preset.id" :disabled="busy" @click="selectPreset(preset)">{{ preset.label }}</button>
+          <button v-for="preset in multiAnglePresets" :key="preset.id" type="button" :aria-pressed="activePreset?.id === preset.id" :disabled="busy" @click="selectPreset(preset)">{{ translate(preset.label) }}</button>
         </div>
         <div class="stageColumn">
           <div class="stageHeader">
-            <span>{{ activePreset?.label ?? '自定义' }}</span>
+            <span>{{ activePreset ? translate(activePreset.label) : '自定义' }}</span>
             <div class="viewSwitch" role="group" aria-label="预览模式">
               <button type="button" :aria-pressed="settings.viewMode === 'orbit'" :disabled="busy" @click="settings.viewMode = 'orbit'">空间总览</button>
               <button type="button" :aria-pressed="settings.viewMode === 'camera'" :disabled="busy" @click="settings.viewMode = 'camera'">参考平面</button>
@@ -43,13 +43,13 @@
           <input v-model.number="settings.elevation" type="range" min="-80" max="80" step="1" :disabled="busy" aria-label="相机垂直俯仰" />
         </div>
         <div class="rangeControl">
-          <div class="rangeHeader"><span>拍摄距离</span><label class="numberControl"><input :value="settings.distance.toFixed(1)" type="number" min="2" max="10" step="0.1" :disabled="busy" aria-label="拍摄距离数值" @change="setParameter($event, 'distance')" /><span>{{ getMultiAngleShot(settings.distance) }}</span></label></div>
+          <div class="rangeHeader"><span>拍摄距离</span><label class="numberControl"><input :value="settings.distance.toFixed(1)" type="number" min="2" max="10" step="0.1" :disabled="busy" aria-label="拍摄距离数值" @change="setParameter($event, 'distance')" /><span>{{ translate(getMultiAngleShot(settings.distance)) }}</span></label></div>
           <input v-model.number="settings.distance" type="range" min="2" max="10" step="0.1" :disabled="busy" aria-label="相机拍摄距离" />
         </div>
       </div>
       <div class="lensRow">
         <div class="lensControl"><span>镜头</span><div class="lensSwitch" role="group" aria-label="镜头类型"><button type="button" :aria-pressed="settings.lens === 'standard'" :disabled="busy" @click="settings.lens = 'standard'">标准</button><button type="button" :aria-pressed="settings.lens === 'wide'" :disabled="busy" @click="settings.lens = 'wide'">广角</button></div></div>
-        <span class="angleSummary">相对原图 · {{ Math.round(settings.azimuth) }}° / {{ Math.round(settings.elevation) }}° · {{ getMultiAngleShot(settings.distance) }}</span>
+        <span class="angleSummary">相对原图 · {{ Math.round(settings.azimuth) }}° / {{ Math.round(settings.elevation) }}° · {{ translate(getMultiAngleShot(settings.distance)) }}</span>
       </div>
       <imageVariationGenerator
         v-model:generating="generating"
@@ -59,7 +59,7 @@
         :prompt="buildMultiAnglePrompt(settings)"
         :disabled="props.disabled"
         label="更换视角"
-        buttonLabel="生成新视角"
+        :buttonLabel="translate('生成新视角')"
         @generated="emit('close')" />
     </section>
   </teleport>
@@ -67,6 +67,7 @@
 
 <script setup lang="ts">
 import { computed, ref } from "vue";
+import { translate } from "@toonflow/i18n/vue";
 import { useNode } from "@vue-flow/core";
 import { ElButton } from "element-plus";
 import { IconCameraRotate, IconRestore, IconX } from "@tabler/icons-vue";

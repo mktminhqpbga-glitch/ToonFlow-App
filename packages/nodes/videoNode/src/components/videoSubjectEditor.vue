@@ -10,7 +10,7 @@
     <span v-if="sizeError || error" class="feedback" role="alert">{{ sizeError || error }}</span>
     <label v-if="reframe" class="aspectField"><span>成片比例</span>
       <el-radio-group :modelValue="values.aspect" size="small" aria-label="成片比例" @update:modelValue="value => emit('updateValues', { aspect: String(value) })">
-        <el-radio-button v-for="option in tool.fields?.[0]?.options" :key="option.value" :value="option.value">{{ option.label }}</el-radio-button>
+        <el-radio-button v-for="option in tool.fields?.[0]?.options" :key="option.value" :value="option.value">{{ translate(option.label) }}</el-radio-button>
       </el-radio-group>
     </label>
     <div class="sliderField">
@@ -23,6 +23,7 @@
 </template>
 
 <script setup lang="ts">
+import { translate } from "@toonflow/i18n/vue";
 import { computed, onScopeDispose, ref, shallowRef, useId, watch } from "vue";
 import { ElButton, ElRadioButton, ElRadioGroup, ElSlider } from "element-plus";
 import { useNodeModel } from "@toonflow/nodes-scaffold/nodeModel";
