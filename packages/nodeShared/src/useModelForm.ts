@@ -1,8 +1,9 @@
 import { computed, watch, type Ref } from "vue";
 import formCreate, { type Rule } from "@form-create/element-ui";
 import { findNodeModel, type NodeMediaModel } from "@toonflow/nodes-scaffold/runtime";
+import { imageRatioOptions, imageSizeOptions } from "@toonflow/providers";
 
-export function useModelForm(data: Ref<{ model: string; other: Record<string, unknown> }>, model: Ref<NodeMediaModel | undefined>) {
+export function useModelForm(data: Ref<{ model: string; other: Record<string, unknown> }>, model: Ref<NodeMediaModel | undefined>, preserve: string[] = []) {
   let previousModel = data.value.model;
 
   watch([() => data.value.model, model], ([modelKey, selectedModel]) => {
@@ -13,7 +14,8 @@ export function useModelForm(data: Ref<{ model: string; other: Record<string, un
       if (values !== data.value.other) data.value.other = values;
       return;
     }
-    data.value.other = getModelFormValues(selectedModel, values);
+    const retained = Object.fromEntries(preserve.filter(field => Object.hasOwn(data.value.other, field)).map(field => [field, data.value.other[field]]));
+    data.value.other = { ...getModelFormValues(selectedModel, values), ...retained };
   }, { immediate: true, flush: "sync" });
 }
 
@@ -28,16 +30,14 @@ export function getModelFormValues(model: NodeMediaModel, values: Record<string,
 }
 
 export function useImageModelForm(data: Ref<{ model: string; other: Record<string, unknown>; size: string; ratio: string }>, model: Ref<NodeMediaModel | undefined>) {
-  useModelForm(data, model);
-  const sizeOptions = computed(() => model.value?.imageSizes?.length ? model.value.imageSizes : ["2K"]);
-  const ratioOptions = computed(() => model.value?.imageRatios?.length ? model.value.imageRatios : ["16:9"]);
+  useModelForm(data, model, ["quality"]);
+  const sizeOptions = computed(() => imageSizeOptions(model.value, data.value.size));
+  const ratioOptions = computed(() => imageRatioOptions(model.value, data.value.ratio));
   watch(model, choice => {
     if (!choice) return;
-    // ACT: 现有分辨率使用 K 单位；出现其他单位时再统一换算，未知名称排在数值选项之后。
-    if (!sizeOptions.value.includes(data.value.size)) data.value.size = sizeOptions.value.toSorted((left, right) =>
-      (Number.parseFloat(left) || Infinity) - (Number.parseFloat(right) || Infinity)
-    )[0]!;
-    if (!ratioOptions.value.includes(data.value.ratio)) data.value.ratio = ratioOptions.value.includes("16:9") ? "16:9" : ratioOptions.value[0]!;
+    // Giữ lựa chọn đã lưu; giá trị chưa được mô hình khai báo sẽ gửi qua prompt.
+    if (!data.value.size) data.value.size = choice.imageSizes?.[0] || "2K";
+    if (!data.value.ratio) data.value.ratio = choice.imageRatios?.[0] || "16:9";
   }, { flush: "sync" });
   return { sizeOptions, ratioOptions };
 }

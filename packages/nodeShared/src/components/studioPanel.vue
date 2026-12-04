@@ -2,10 +2,11 @@
   <section ref="studioRoot" class="mediaStudio" :class="{ embeddedStudio: embedded }" :aria-label="title">
     <header class="studioHeader">
       <div class="studioTitle"><span class="studioMark"><icon-photo v-if="kind === 'image'" :size="22" /><icon-video v-else :size="22" /></span><div><h1>{{ title }}</h1><p>AI và tài nguyên Toonflow · {{ runningCount }} đang tạo · {{ waitingCount }} đang chờ</p></div></div>
-      <div class="headerActions"><el-button :icon="IconHistory" @click="historyVisible = !historyVisible" :aria-pressed="historyVisible">Lịch sử · {{ jobs.length }}</el-button><el-button :icon="IconSettings" :aria-pressed="settingsVisible" @click="settingsVisible = !settingsVisible">Thông số</el-button><el-button :icon="IconRefresh" :loading="modelsLoading" aria-label="Làm mới mô hình và trạng thái tác vụ" @click="refresh">Làm mới</el-button></div>
+      <div class="headerActions"><el-button :icon="IconSettings" :aria-pressed="settingsVisible" @click="settingsVisible = !settingsVisible">Thông số</el-button><el-button :icon="IconRefresh" :loading="modelsLoading" aria-label="Làm mới mô hình và trạng thái tác vụ" @click="refresh">Làm mới</el-button></div>
     </header>
     <el-alert v-if="error" class="studioNotice" :title="error" type="error" showIcon closable @close="error = ''" />
-    <div class="studioBody" :class="{ settingsClosed: !settingsVisible, historyOpen: historyVisible }">
+    <div class="studioBody" :class="{ settingsClosed: !settingsVisible }">
+      <aside class="studioHistory" aria-label="Lịch sử tác vụ"><div class="sectionHeading"><h2><icon-history :size="16" /> Lịch sử tác vụ</h2></div><div class="historyToolbar"><el-select v-model="historyFilter" size="small" aria-label="Lọc lịch sử"><el-option label="Tất cả tác vụ" value="all" /><el-option v-for="(label, state) in stateLabels" :key="state" :label="label" :value="state" /></el-select><span>{{ filteredJobs.length }} tác vụ</span></div><div v-if="visibleJobs.length" class="taskList"><button v-for="job in visibleJobs" :key="job.id" type="button" class="taskRow" :class="{ selected: selectedJob?.id === job.id }" @click="selectJob(job)"><span class="taskIcon"><icon-photo v-if="kind === 'image'" :size="20" /><icon-video v-else :size="20" /></span><span class="taskDescription"><strong>{{ job.prompt }}</strong><small>{{ job.modelLabel }}</small><small>{{ formatDate(job.createdAt) }}</small></span><el-tag :type="statusTag(job.state)" size="small">{{ stateLabels[job.state] }}</el-tag></button></div><el-empty v-if="!visibleJobs.length" description="Chưa có tác vụ phù hợp" :imageSize="84" /><el-button v-if="filteredJobs.length > shown" text @click="shown += 20">Xem thêm</el-button></aside>
       <aside v-if="settingsVisible" class="studioSettings" aria-label="Mô hình và thông số tạo" @dragover.prevent @drop="dropFiles">
         <nav class="settingsTabs" aria-label="Các phần thiết lập"><button v-for="tab in [{id:'model',label:'Thiết lập'},{id:'context',label:'Phong cách'},{id:'references',label:'Tham chiếu'}]" :key="tab.id" type="button" :class="{active:activePanel===tab.id}" :aria-pressed="activePanel===tab.id" @click="activePanel=tab.id">{{ tab.label }}<small v-if="tab.id==='references' && references.length">{{ references.length }}</small></button></nav>
         <div v-show="activePanel === 'model'">
@@ -14,13 +15,13 @@
           <p v-if="selected" class="fieldHint">{{ selected.providerLabel }} · {{ selected.label }}</p>
           <el-alert v-else-if="!modelsLoading" title="Chọn mô hình để bắt đầu" type="info" :closable="false" />
         </section>
-        <section class="settingsSection"><h2>Thông số đầu ra</h2><div class="studioOptions">
+        <section class="settingsSection"><h2>Thông số đầu ra</h2><imageOutputOptions v-if="kind === 'image'" allowDefault v-model:size="draft.size" v-model:ratio="draft.ratio" v-model:other="draft.other" :model="selected" :sizes="sizes" :ratios="ratios" :disabled="busy || !ready" @update:size="persist" @update:ratio="persist" @update:other="persist" /><div v-else class="studioOptions">
           <label class="fieldLabel">Tỷ lệ<el-select v-model="draft.ratio" placeholder="Theo mô hình" :disabled="busy" @change="persist"><el-option label="Mặc định" value="" /><el-option v-for="item in ratios" :key="item" :label="item" :value="item" /></el-select></label>
           <label class="fieldLabel">Độ phân giải<el-select v-model="draft.size" placeholder="Theo mô hình" :disabled="busy" @change="persist"><el-option label="Mặc định" value="" /><el-option v-for="item in sizes" :key="item" :label="item === 'auto' ? 'Tự động' : item" :value="item" /></el-select></label>
           <label v-if="kind === 'video'" class="fieldLabel">Thời lượng<el-select v-model="draft.duration" placeholder="Theo mô hình" :disabled="busy" @change="persist"><el-option label="Mặc định" value="" /><el-option v-for="item in durations" :key="item" :label="`${item} giây`" :value="item" /></el-select></label>
         </div>
           <label v-if="kind === 'video'" class="fieldLabel">Chế độ tham chiếu<el-select :modelValue="JSON.stringify(draft.mode)" :disabled="busy" @update:modelValue="value => { draft.mode = JSON.parse(value); }" @change="persist"><el-option v-for="item in modes" :key="JSON.stringify(item.value)" :value="JSON.stringify(item.value)" :label="item.label" /></el-select></label>
-          <modelForm v-model="draft.other" :rules="selected?.rules" :disabled="busy" @update:modelValue="persist" />
+          <modelForm v-if="kind === 'video'" v-model="draft.other" :rules="selected?.rules" :disabled="busy" @update:modelValue="persist" />
         </section>
         <details class="settingsSection"><summary>Tạo hàng loạt và hàng chờ</summary><div class="studioOptions"><label class="fieldLabel">Số tác vụ<el-input-number v-model="draft.count" :min="1" :max="100" :disabled="busy" @change="persist" /></label><label class="fieldLabel">Chạy cùng lúc<el-select v-model="draft.queueLimit" :disabled="busy" @change="changeQueueLimit"><el-option v-for="limit in 10" :key="limit" :value="limit" :label="String(limit)" /></el-select></label></div><el-checkbox v-model="draft.batch" :disabled="busy" @change="persist">Mỗi dòng prompt là một tác vụ</el-checkbox></details>
         </div>
@@ -48,7 +49,7 @@
           <footer class="composerFooter"><div class="studioEstimate"><el-button text size="small" :loading="quoting" :disabled="busy || !selected || !draft.prompt.trim()" @click="estimate">Ước tính chi phí</el-button><span>{{ quote?.price || 'Theo nhà cung cấp' }}</span><small v-if="quote?.tips">{{ quote.tips }}</small></div><el-button class="createButton" type="primary" nativeType="submit" :icon="IconSparkles" :loading="busy && !quoting" :disabled="busy || !ready || !selected || !draft.prompt.trim()">{{ busy && !quoting ? 'Đang gửi…' : kind === 'image' ? 'Tạo ảnh' : 'Tạo video' }}</el-button></footer>
         </form>
       </div>
-      <aside v-if="historyVisible" class="studioHistory" aria-label="Lịch sử tác vụ"><div class="sectionHeading"><h2>Lịch sử tác vụ</h2><el-button text :icon="IconX" aria-label="Đóng lịch sử" @click="historyVisible=false" /></div><div class="historyToolbar"><el-select v-model="historyFilter" size="small" aria-label="Lọc lịch sử"><el-option label="Tất cả tác vụ" value="all" /><el-option v-for="(label, state) in stateLabels" :key="state" :label="label" :value="state" /></el-select><span>{{ filteredJobs.length }} tác vụ</span></div><div class="taskList"><button v-for="job in visibleJobs" :key="job.id" type="button" class="taskRow" :class="{ selected: selectedJob?.id === job.id }" @click="selectJob(job); historyVisible = false"><span class="taskIcon"><icon-photo v-if="kind === 'image'" :size="20" /><icon-video v-else :size="20" /></span><span class="taskDescription"><strong>{{ job.prompt }}</strong><small>{{ job.modelLabel }}</small><small>{{ formatDate(job.createdAt) }}</small></span><el-tag :type="statusTag(job.state)" size="small">{{ stateLabels[job.state] }}</el-tag></button></div><el-empty v-if="!visibleJobs.length" description="Chưa có tác vụ phù hợp" :imageSize="84" /><el-button v-if="filteredJobs.length > shown" text @click="shown += 20">Xem thêm</el-button></aside>
+
     </div>
 
     <el-dialog v-model="writerVisible" title="Trợ lý viết prompt" width="min(920px,95vw)" appendToBody :closeOnClickModal="false" :closeOnPressEscape="!busy" :showClose="!busy" class="studioWriterDialog">
@@ -71,12 +72,13 @@ import type { StudioContext, StudioReference, StudioStyle } from "../studioConte
 import { findNodeModel, getNodeModelKey, subscribeNodeModels, useNodeModelMemory } from "@toonflow/nodes-scaffold/nodeAi";
 import stylePicker from "./stylePicker.vue";
 import modelSelect from "./modelSelect.vue";
+import imageOutputOptions from "./imageOutputOptions.vue";
 import modelForm from "./modelForm.vue";
 import studioPreview from "./studioPreview.vue";
 import { describeStudioError } from "../studioRequests";
 import { getMediaMimeType } from "../mediaTypes";
 import { pendingPrompt, finishPrompt, type PromptTransfer } from "../promptTransfer";
-import { getVideoRatios } from "@toonflow/providers";
+import { getVideoRatios, imageRatioOptions, imageSizeOptions } from "@toonflow/providers";
 const props = defineProps<{ kind: "image" | "video"; context: StudioContext; embedded?: boolean }>();
 const studioRoot = ref<HTMLElement>();
 type Job = { id: string; createdAt: number; prompt: string; modelLabel: string; state: "notSubmitted" | "pending" | "running" | "interrupted" | "succeeded" | "failed" | "cancelled"; request: NodeVideoRequest & { size?: string }; results: NodeMediaResult[]; startedAt?: number; finishedAt?: number; error?: string; contextSnapshot?: { style: string; references: StudioReference[] } };
@@ -102,8 +104,8 @@ const modeLabels: Record<string, string> = { text: "Từ văn bản", singleImag
 const modes = computed(() => (selected.value?.mode?.length ? selected.value.mode : ["text"]).map(value => ({ value, label: Array.isArray(value) ? `Tham chiếu đa phương tiện (${value.map(part => part.replace(/^imageReference:(\d+)$/, "tối đa $1 ảnh").replace(/^videoReference:(\d+)$/, "tối đa $1 video").replace(/^audioReference:(\d+)$/, "tối đa $1 tệp âm thanh")).join(", ")})` : modeLabels[value] || value })));
 const durations = computed(() => [...new Set(selected.value?.durationResolutionMap?.flatMap(item => item.duration) ?? [])]);
 const compatible = computed(() => selected.value?.durationResolutionMap?.filter(item => !draft.duration || item.duration.includes(Number(draft.duration))) ?? []);
-const ratios = computed(() => props.kind === "image" ? selected.value?.imageRatios ?? [] : getVideoRatios(selected.value?.durationResolutionMap, draft.duration || undefined, draft.size || undefined));
-const sizes = computed(() => props.kind === "image" ? selected.value?.imageSizes ?? [] : [...new Set(compatible.value.flatMap(item => item.resolution))]);
+const ratios = computed(() => props.kind === "image" ? imageRatioOptions(selected.value, draft.ratio) : getVideoRatios(selected.value?.durationResolutionMap, draft.duration || undefined, draft.size || undefined));
+const sizes = computed(() => props.kind === "image" ? imageSizeOptions(selected.value, draft.size) : [...new Set(compatible.value.flatMap(item => item.resolution))]);
 const shown = ref(20);
 const historyFilter = ref("all");
 const filteredJobs = computed(() => [...jobs.value].reverse().filter(job => historyFilter.value === "all" || job.state === historyFilter.value));
@@ -115,7 +117,6 @@ const runningCount = computed(() => jobs.value.filter(job => job.state === "runn
 const waitingCount = computed(() => jobs.value.filter(job => job.state === "pending").length);
 const modelsLoading = ref(false);
 const writerVisible = ref(false);
-const historyVisible = ref(false);
 const settingsVisible = ref(true);
 const referencesVisible = ref(false);
 const quoting = ref(false);
@@ -263,7 +264,7 @@ async function documentPrompt(prompt: string, sharedStyle?: string) {
   }
   const media = references.value.filter(item => /^(image|video)\//.test(item.mimeType));
   const mapping = media.map(item => `${referenceNumber(item)}: ${item.label} (${item.mimeType.startsWith("image/") ? "ảnh" : "video"}).`).join("\n");
-  return `Đọc toàn bộ tài liệu và tham chiếu bên dưới trước khi thực hiện yêu cầu. Đây là tác vụ độc lập, không có ngữ cảnh từ cuộc trò chuyện trước. Tạo trực tiếp sản phẩm được yêu cầu.\n\nTÀI LIỆU PHONG CÁCH\n${styleText}\n${draft.style}\n${props.context.referenceText?.() ?? ""}\n${texts.join("\n\n")}\n\nDANH SÁCH THAM CHIẾU\n${mapping}\n\nTHÔNG SỐ ĐẦU RA\nLoại: ${props.kind === "image" ? "ảnh" : "video"}; mô hình: ${selected.value?.label || "chưa chọn"}; tỷ lệ: ${draft.ratio || "mặc định của mô hình"}; độ phân giải: ${draft.size || "mặc định của mô hình"}${props.kind === "video" ? `; thời lượng: ${draft.duration ? `${draft.duration} giây` : "mặc định của mô hình"}; chế độ: ${modes.value.find(item => JSON.stringify(item.value) === JSON.stringify(draft.mode))?.label || JSON.stringify(draft.mode)}` : ""}. Không thay đổi các thông số đã chọn.\n\nYÊU CẦU TẠO\n${prompt}`;
+  return `Đọc toàn bộ tài liệu và tham chiếu bên dưới trước khi thực hiện yêu cầu. Đây là tác vụ độc lập, không có ngữ cảnh từ cuộc trò chuyện trước. Tạo trực tiếp sản phẩm được yêu cầu.\n\nTÀI LIỆU PHONG CÁCH\n${styleText}\n${draft.style}\n${props.context.referenceText?.() ?? ""}\n${texts.join("\n\n")}\n\nDANH SÁCH THAM CHIẾU\n${mapping}\n\nTHÔNG SỐ ĐẦU RA\nLoại: ${props.kind === "image" ? "ảnh" : "video"}; mô hình: ${selected.value?.label || "chưa chọn"}; tỷ lệ: ${draft.ratio || "mặc định của mô hình"}; độ phân giải: ${draft.size || "mặc định của mô hình"}${props.kind === "image" && draft.other.quality ? `; chất lượng: ${String(draft.other.quality)}` : ""}${props.kind === "video" ? `; thời lượng: ${draft.duration ? `${draft.duration} giây` : "mặc định của mô hình"}; chế độ: ${modes.value.find(item => JSON.stringify(item.value) === JSON.stringify(draft.mode))?.label || JSON.stringify(draft.mode)}` : ""}. Không thay đổi các thông số đã chọn.\n\nYÊU CẦU TẠO\n${prompt}`;
 }
 async function prepareRequests() {
     const model = selected.value;
@@ -409,13 +410,13 @@ async function useReference(result: NodeMediaResult) { if (!draft.references.som
   .studioMark { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 13px; background: var(--el-color-primary-light-9); color: var(--el-color-primary); flex-shrink: 0; }
   .headerActions,.referenceActions,.resultActions { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; :deep(.el-button) { margin-left: 0; } }
   .studioNotice { flex-shrink: 0; max-height: 98px; overflow: auto; :deep(.el-alert__title) { white-space: pre-wrap; line-height: 1.5; overflow-wrap: anywhere; } }
-  .studioBody { flex: 1; min-height: 0; display: grid; position: relative; grid-template-columns: 300px minmax(0,1fr); gap: 16px; &.settingsClosed { grid-template-columns: minmax(0,1fr); } &.historyOpen { grid-template-columns: 300px minmax(0,1fr) 260px; } &.settingsClosed.historyOpen { grid-template-columns: minmax(0,1fr) 260px; } }
-  .studioSettings { min-height: 0; overflow: auto; border: 1px solid var(--el-border-color-light); border-radius: var(--studioRadius); background: var(--el-bg-color-overlay); scrollbar-gutter: stable; }
+  .studioBody { flex: 1; min-height: 0; display: grid; position: relative; --historyWidth: 230px; grid-template-columns: var(--historyWidth) minmax(0,1fr) 280px; grid-template-areas: "history workspace settings"; gap: 14px; &.settingsClosed { grid-template-columns: var(--historyWidth) minmax(0,1fr); grid-template-areas: "history workspace"; } }
+  .studioSettings { grid-area: settings; min-height: 0; overflow: auto; border: 1px solid var(--el-border-color-light); border-radius: var(--studioRadius); background: var(--el-bg-color-overlay); scrollbar-gutter: stable; }
   .settingsSection { padding: 16px; border-bottom: 1px solid var(--el-border-color-lighter); &:last-child { border-bottom: 0; } h2 { margin: 0; font-size: 13px; font-weight: 650; } > summary { cursor: pointer; font-size: 12px; font-weight: 650; } :deep(.el-checkbox) { max-width: 100%; height: auto; margin-top: 12px; .el-checkbox__label { white-space: normal; font-size: 12px; } } }
   .settingsTabs { display: flex; position: sticky; top: 0; z-index: 2; gap: 3px; padding: 10px; background: var(--el-bg-color-overlay); border-bottom: 1px solid var(--el-border-color-lighter); button { flex: 1; border: 0; padding: 9px 5px; border-radius: 8px; font: inherit; font-size: 12px; cursor: pointer; color: var(--el-text-color-secondary); background: transparent; &.active { color: var(--el-color-primary); background: var(--el-color-primary-light-9); font-weight: 600; } small { margin-left: 3px; } } }
   .contextSection :deep(.stylePicker) { margin-top: 14px; }
   .contextNote { display: flex; align-items: flex-start; gap: 8px; background: var(--el-fill-color-light); border-radius: 10px; padding: 12px; margin-top: 18px; color: var(--el-text-color-secondary); svg { flex-shrink: 0; } p { margin: 0; font-size: 11px; line-height: 1.7; } }
-  .studioHistory { min-height: 0; padding: 14px; border: 1px solid var(--el-border-color-light); border-radius: var(--studioRadius); background: var(--el-bg-color-overlay); display: flex; flex-direction: column; gap: 12px; .taskList { max-height: none; flex: 1; min-height: 0; align-content: start; } .taskRow { flex-wrap: wrap; gap: 8px; .taskDescription { min-width: 130px; } } .sectionHeading h2 { font-size: 13px; margin: 0; } .historyToolbar { margin: 0; flex-wrap: wrap; gap: 6px; font-size: 11px; .el-select { width: 100%; } } }
+  .studioHistory { .el-empty { flex: 1; min-height: 0; padding: 12px 0; } grid-area: history; min-height: 0; padding: 14px; border: 1px solid var(--el-border-color-light); border-radius: var(--studioRadius); background: var(--el-bg-color-overlay); display: flex; flex-direction: column; gap: 12px; .taskList { max-height: none; flex: 1; min-height: 0; align-content: start; } .taskRow { flex-wrap: wrap; gap: 8px; .taskDescription { min-width: 0; flex-basis: 100%; } } .sectionHeading h2 { display: flex; align-items: center; gap: 6px; font-size: 13px; margin: 0; } .historyToolbar { margin: 0; flex-wrap: wrap; gap: 6px; font-size: 11px; .el-select { width: 100%; } } }
   .composerSummary { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 5px; max-width: 50%; color: var(--el-text-color-secondary); font-size: 11px; span { display: flex; align-items: center; gap: 4px; border-radius: 6px; padding: 4px 6px; background: var(--el-fill-color-light); } }
   .startActions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 10px; .el-button { margin: 0; } }
   .referencePanel { padding: 16px; h2 { font-size: 13px; margin: 0; } .referenceArea { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; margin: 14px 0; } .referenceItem { width: auto; min-width: 0; } .referenceAdd { min-height: 110px; } .referenceOrder { display: flex; justify-content: center; .el-button { margin: 0; } } }
@@ -423,7 +424,7 @@ async function useReference(result: NodeMediaResult) { if (!draft.references.som
   .fieldLabel { display: grid; gap: 7px; margin: 14px 0 0; font-size: 12px; font-weight: 600; .el-select,.el-input-number { width: 100%; } }
   .fieldHint { margin: 10px 0 0; color: var(--el-text-color-secondary); font-size: 11px; line-height: 1.6; overflow-wrap: anywhere; }
   .studioOptions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 0 10px; }
-  .studioWorkspace { min-width: 0; min-height: 0; display: grid; grid-template-rows: minmax(0,1fr) auto; gap: 12px; }
+  .studioWorkspace { grid-area: workspace; min-width: 0; min-height: 0; display: grid; grid-template-rows: minmax(0,1fr) auto; gap: 12px; }
   .studioStage { min-width: 0; min-height: 0; display: flex; flex-direction: column; border: 1px solid var(--el-border-color-light); border-radius: var(--studioRadius); background: var(--el-bg-color-overlay); overflow: auto; }
   .stageHeader { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--el-border-color-lighter); font-size: 11px; color: var(--el-text-color-secondary); }
   .resultHeading { display: flex; align-items: center; gap: 8px; min-width: 0; > span { overflow-wrap: anywhere; } }
@@ -454,16 +455,18 @@ async function useReference(result: NodeMediaResult) { if (!draft.references.som
 .studioWriterDialog { display: flex; flex-direction: column; max-height: calc(100dvh - 48px); margin: 24px auto; :deep(.el-dialog__body) { overflow: auto; min-height: 0; } }
 .writerModelRow { display: flex; align-items: end; gap: 8px; margin-bottom: 16px; .fieldLabel { flex: 1; min-width: 0; margin: 0; } .el-button { margin: 0; } }
 .writerColumns { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 20px; margin: 18px 0; h3 { margin: 0 0 10px; font-size: 13px; } .writerOriginal { max-height: 150px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; padding: 12px; background: var(--el-fill-color-light); border-radius: 10px; font-size: 12px; line-height: 1.7; } }
-@container (max-width: 1120px) { .mediaStudio .studioBody.historyOpen { grid-template-columns: 300px minmax(0,1fr); &.settingsClosed { grid-template-columns: minmax(0,1fr); } } .mediaStudio .studioHistory { position: absolute; inset: 0 0 0 auto; z-index: 5; width: min(320px,92%); box-shadow: -8px 0 32px #00000018; } }
+@container (max-width: 1120px) {
+  .mediaStudio .studioBody,.mediaStudio .studioBody.settingsClosed { --historyWidth: 180px; grid-template-columns: var(--historyWidth) minmax(0,1fr); grid-template-areas: "history workspace"; }
+  .mediaStudio .studioSettings { grid-area: auto; position: absolute; inset: 0 0 0 auto; z-index: 4; width: min(320px,calc(100% - var(--historyWidth) - 14px)); box-shadow: -8px 0 28px #00000018; }
+}
 @container (max-width: 760px) {
   .mediaStudio .studioHeader { flex-wrap: wrap; }
-  .mediaStudio .studioBody,.mediaStudio .studioBody.historyOpen { grid-template-columns: minmax(0,1fr); grid-template-rows: minmax(0,1fr); }
-  .mediaStudio .studioSettings { position: absolute; inset: 0 auto 0 0; z-index: 4; width: min(320px,94%); max-height: none; box-shadow: 8px 0 28px #00000018; }
   .mediaStudio .studioTitle h1 { font-size: 20px; }
-  .mediaStudio .composerToolbar { flex-wrap: wrap; > .fieldHint { max-width: 100%; } }
-  .mediaStudio .composerFooter { align-items: end; }
+  .mediaStudio .composerToolbar { flex-wrap: wrap; }
+  .mediaStudio .composerFooter { align-items: end; flex-wrap: wrap; }
   .mediaStudio .composerSummary { max-width: 100%; justify-content: flex-start; }
 }
+@container (max-width: 500px) { .mediaStudio .studioBody,.mediaStudio .studioBody.settingsClosed { --historyWidth: 120px; gap: 8px; } .mediaStudio .studioHistory { padding: 8px; } }
 @media (max-width: 680px) { .writerColumns { grid-template-columns: minmax(0,1fr); gap: 12px; } .writerModelRow { flex-wrap: wrap; .fieldLabel { flex-basis: 100%; } } }
 @media (prefers-reduced-motion: reduce) { .mediaStudio .spinning { animation: none; } }
 @keyframes studioSpin { to { transform: rotate(360deg); } }

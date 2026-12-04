@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./imageOutputOptions": "./src/components/imageOutputOptions.vue",
     "./styleLibrary": "./src/styleLibrary.ts",
     "./stylePicker": "./src/components/stylePicker.vue",
     "./promptTransfer": "./src/promptTransfer.ts",

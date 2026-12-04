@@ -2,7 +2,7 @@ import { t, translateMessage } from "@/lib/i18n";
 import { mkdir, readFile, realpath, stat, unlink } from "@toonflow/file";
 import { join, relative } from "node:path";
 import { createHash } from "node:crypto";
-import { aspectRatioPattern, getQuoteTotal, type Provider, type ProviderTaskData } from "@toonflow/providers";
+import { aspectRatioPattern, getQuoteTotal, resolveImageSettings, type Provider, type ProviderTaskData } from "@toonflow/providers";
 import type { GeneratedMedia, MediaGenerationRequest, MediaModel, MediaReference } from "@toonflow/tools-scaffold/runtime";
 import conf from "@/utils/conf";
 import { getAccountProvider } from "@/utils/ai/provider";
@@ -158,7 +158,7 @@ function resumableAssets(assets: MediaAsset[], mediaType: "image" | "video" | "a
   }) : undefined;
 }
 
-async function prepareRequest<T>(directory: string | undefined, mediaType: "image" | "video" | "audio", request: MediaGenerationRequest,
+async function prepareRequest<T>(directory: string | undefined, mediaType: "image" | "video" | "audio", request: MediaGenerationRequest & { quality?: string },
   read: (cwd: string, reference: MediaReference, type: string, signal?: AbortSignal) => Promise<T>, signal?: AbortSignal) {
   // ACT: 仅向已适配引用映射的内置供应商传递，其他第三方适配器仍接收原有公共参数。
   const referenceOrder = mediaType === "video" && ["toonflow", "apiMart", "metaso", "compshare"].includes(request.providerId) ? request.referenceOrder : undefined;
@@ -187,7 +187,7 @@ async function prepareRequest<T>(directory: string | undefined, mediaType: "imag
     type: "audio" as const, model: request.modelId, text: request.prompt, images, audios: await references(request.audios, "audio"), other: request.other,
     voice: request.voice, speed: request.speed, volume: request.volume, pitch: request.pitch, language: request.language, format: request.format, sampleRate: request.sampleRate,
   };
-  if (mediaType === "image") return { type: "image" as const, model: request.modelId, prompt: request.prompt, images, ratio: request.ratio, size: request.size, other: request.other };
+  if (mediaType === "image") return { type: "image" as const, model: request.modelId, prompt: request.prompt, images, ratio: request.ratio, size: request.size, quality: request.quality, other: request.other };
   return {
     type: "video" as const, model: request.modelId, prompt: request.prompt, images, other: request.other,
     ...(referenceOrder ? { referenceOrder } : {}),
@@ -203,13 +203,14 @@ async function configuredProvider(request: MediaGenerationRequest, mediaType: "i
   if (modelGateway.enabled() || modelRouteCipher) {
     const { upstream } = await modelGateway.resolve(mediaType, request.providerId, request.modelId, modelRouteCipher, request);
     const provider = await loadMediaProviderSource(upstream.source, upstream.config, signal, undefined, directory, saveTaskData, upstream.cloud);
-    return { provider, request: { ...request, providerId: provider.id, modelId: upstream.upstreamModelId } };
+    const input = { ...request, providerId: provider.id, modelId: upstream.upstreamModelId };
+    return { provider, request: mediaType === "image" && !resume ? resolveImageSettings(provider.models.find(model => model.id === input.modelId), input) : input };
   }
   const info = await getMediaProvider(request.providerId);
   if (!resume && !info.models.some(model => model.id === request.modelId && model.type === mediaType)) invalid("所选媒体模型不存在或类型不匹配，请重新选择");
   const configurations = record(conf.get("settings", {}).mediaProviderConfigs);
   const provider = await loadMediaProviderSource(info.source, record(configurations[info.id]), signal, undefined, directory, saveTaskData);
-  return { provider, request };
+  return { provider, request: mediaType === "image" && !resume ? resolveImageSettings(info.models.find(model => model.id === request.modelId), request) : request };
 }
 
 async function preparePriceRequest(directory: string | undefined, mediaType: "image" | "video" | "audio", request: MediaGenerationRequest, signal?: AbortSignal) {
@@ -233,9 +234,9 @@ export async function getMediaPrice(directory: string | undefined, mediaType: "i
     const quote = await modelGateway.quoteRequest(mediaType, request.providerId, request.modelId, request);
     return { ...quote, price: `${quote.amount} ${quote.currency}`, tips: translateMessage("平台售价，按实际用量结算"), totalAmount: getQuoteTotal(quote.amount) };
   }
-  const { provider } = await configuredProvider(request, mediaType, signal, directory);
+  const { provider, request: upstreamRequest } = await configuredProvider(request, mediaType, signal, directory);
   if (!provider.getPrice) return null;
-  const prepared = await preparePriceRequest(directory, mediaType, request, signal);
+  const prepared = await preparePriceRequest(directory, mediaType, upstreamRequest, signal);
   signal?.throwIfAborted();
   // 参考视频提交前会被截取时，按截取后的时长估价，不超过文件实际时长。
   if (prepared.type === "video" && videoDurations) prepared.videos = prepared.videos?.map((video, index) => videoDurations[index] === undefined ? video

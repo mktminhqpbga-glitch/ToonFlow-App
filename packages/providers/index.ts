@@ -1,4 +1,5 @@
 /// <reference path="./types.d.ts" />
+export { imageQualityChoices, imageSettingRule, imageSettingViaApi, imageRatioOptions, imageSizeOptions, imagePromptSettings, resolveImageSettings } from "./imageSettings";
 
 export type Provider = ProviderDefinition;
 export type ProviderPrice = NonNullable<Awaited<ReturnType<NonNullable<Provider["getPrice"]>>>>;

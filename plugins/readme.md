@@ -56,19 +56,25 @@ Chọn dự án ngay trên đầu mỗi trang plugin. Cấu hình nhà cung cấ
 
 Kết quả có thể tải bản gốc, lưu vào thư viện chung hoặc đưa lên Canvas. Hai xưởng cũng hoạt động như node Canvas: nhận ảnh, video, tệp và văn bản ngữ cảnh qua cổng vào; cổng ra được cập nhật khi tạo xong.
 
-Hai plugin xưởng phiên bản 1.3.0 dùng cùng ngôn ngữ giao diện, màu và điều khiển của Toonflow. Cột bên trái có ba phần Thiết lập / Phong cách / Tham chiếu; vùng giữa dành cho sản phẩm; ô prompt và nút tạo giữ ở đáy vùng làm việc. Lịch sử mở thành bảng bên cạnh, tự chuyển thành bảng phủ ở màn hình hẹp. Trên màn hình hẹp, phần thiết lập cũng mở thành bảng phủ theo yêu cầu để giữ chỗ cho kết quả và prompt. Tham chiếu có số thứ tự và nút đổi thứ tự; ảnh đầu/cuối của video được lấy theo thứ tự đã chọn. Giữ hàng chờ, thumbnail ảnh/video/TXT, năm bản nháp, ước tính giá, dùng lại thông số, lưu kho và Canvas.
+Hai plugin xưởng phiên bản 1.3.1 dùng cùng ngôn ngữ giao diện, màu và điều khiển của Toonflow. Bảng thông số có ba phần Thiết lập / Phong cách / Tham chiếu; vùng giữa dành cho sản phẩm; ô prompt và nút tạo giữ ở đáy vùng làm việc. Lịch sử tác vụ được ghim cố định ở cột trái, luôn hiển thị và không có nút đóng/thu gọn; phần thiết lập ở bên phải. Chọn tác vụ không đóng lịch sử. Trên màn hình hẹp, phần thiết lập cũng mở thành bảng phủ theo yêu cầu để giữ chỗ cho kết quả và prompt. Tham chiếu có số thứ tự và nút đổi thứ tự; ảnh đầu/cuối của video được lấy theo thứ tự đã chọn. Giữ hàng chờ, thumbnail ảnh/video/TXT, năm bản nháp, ước tính giá, dùng lại thông số, lưu kho và Canvas.
 
 AI văn bản và AI media tải riêng. Cửa sổ viết prompt tải lại danh mục văn bản khi mở, có trạng thái đang tải/lỗi/chưa cấu hình, nút tải lại và mở đúng Cài đặt AI văn bản. Danh mục tự nhận thông báo cấu hình thay đổi và khi quay lại trang. Khi chưa từng chọn, dùng lựa chọn đã ghi nhớ hoặc mô hình đầu tiên khả dụng; mô hình đã lưu nhưng bị gỡ sẽ yêu cầu chọn lại. Không dùng mô hình ảnh/video thay cho AI văn bản. Prompt đề xuất được xem và sửa trước khi áp dụng, giữ ý tưởng gốc và không tự phát lệnh tạo media.
 
 Hàng chờ tạo trực tiếp chạy trong dịch vụ của từng plugin, tối đa 1–10 yêu cầu cùng lúc theo cài đặt. Biên nhận nằm trong `pluginData/<tên-plugin>/<mã-workspace>/mediaQueue.json`, dùng tác vụ media bền vững của Toonflow. Đóng bảng xưởng vẫn tiếp tục các tác vụ đã được server nhận; mở lại sẽ đọc cùng mã để lấy trạng thái/kết quả. Tác vụ chưa xác nhận có nút Kiểm tra lại; Chạy lại một tác vụ thất bại tạo mã mới. Tắt/gỡ plugin dừng bộ điều phối, giữ biên nhận; các yêu cầu đã gửi vẫn thuộc cơ chế tác vụ media của host. Khi ứng dụng chuyển phiên bản, bộ điều phối tham gia khóa chờ tác vụ để không phát sinh yêu cầu mới trong lúc sao lưu.
 
-Cần cập nhật mã nguồn Toonflow cùng đợt trước khi cài hai tệp plugin 1.3.0, vì host bổ sung các khả năng hàng chờ dùng chung. Bản ứng dụng vẫn là 2.0.12. Không cần cài thêm ứng dụng hoặc dịch vụ trung gian cho hai xưởng tạo trực tiếp.
+Cần cập nhật mã nguồn Toonflow cùng đợt trước khi cài hai tệp plugin 1.3.1, vì host bổ sung các khả năng hàng chờ dùng chung. Bản ứng dụng vẫn là 2.0.12. Không cần cài thêm ứng dụng hoặc dịch vụ trung gian cho hai xưởng tạo trực tiếp.
 
 Yêu cầu được kiểm tra trước khi tạo bản ghi lịch sử mới. Directory là ngữ cảnh dự án, được kiểm tra riêng rồi loại khỏi payload media nghiêm ngặt; lịch sử cũ vẫn được chấp nhận. Chỉ trạng thái có dấu receiptMissing từ kho tác vụ gốc mới hiển thị “Chưa gửi tới AI”. Các lỗi HTTP 404 của nhà cung cấp không được dùng để suy ra mất biên nhận hoặc tự gửi lại. Nút gửi yêu cầu đã lưu dùng cùng ID; backend đối chiếu nội dung và từ chối nếu đổi yêu cầu dưới cùng ID. Hàng chờ trống không giữ khóa xử lý sau khi hoàn tất.
 
 Lịch sử và bản nháp được lưu tại `studioHistory/imageStudio.json` hoặc `studioHistory/videoStudio.json` trong dự án. Mỗi yêu cầu được lưu ID trước khi gửi. Mất kết nối sẽ giữ ID để khôi phục; tạo lại một tác vụ đã thất bại là thao tác riêng. Việc lưu dùng kiểm tra phiên bản tệp để tránh ghi đè lịch sử từ cửa sổ khác.
 
 Tệp `.txt` và nội dung phong cách được chèn đầy đủ trước prompt cho các giao thức chưa nhận tệp văn bản riêng. Giới hạn mỗi tài liệu là 100 KB; tài liệu vượt giới hạn được báo lỗi thay vì cắt bớt. Mỗi tác vụ có danh sách tham chiếu được đánh số. Prompt, mô hình, tỷ lệ, kích thước, thời lượng và tham chiếu được chụp lại theo từng tác vụ.
+
+## Thông số ảnh trong Canvas và xưởng
+
+Canvas và xưởng ảnh dùng chung bộ chọn tỷ lệ, độ phân giải và chất lượng. Các tỷ lệ phổ biến cùng 1K/2K/4K vẫn chọn được khi mô-đun không khai báo imageRatios/imageSizes; lựa chọn cũ được giữ lại. Mỗi nút ghi rõ Qua API hoặc Qua prompt. Chất lượng mặc định không ép thay đổi; mô-đun không có cấu hình chất lượng sẽ có lựa chọn Thấp/Trung bình/Cao để gửi qua prompt.
+
+Server đối chiếu với khả năng của mô-đun trước khi gọi tạo ảnh: thông số được khai báo hỗ trợ đi qua trường API tương ứng; giá trị chưa được khai báo được ghi đầy đủ cuối prompt và không ép vào trường API không hỗ trợ. Chất lượng dùng chung được lưu trong other.quality, chỉ chuyển thành trường quality của nhà cung cấp khi mô-đun có quy tắc tương ứng. Cơ chế này áp dụng ở tầng gửi ảnh chung, bao gồm Canvas, xưởng và các tác vụ Huobao dùng cùng host. Không tự thử gửi lại sau lỗi nhà cung cấp. Gửi qua prompt là yêu cầu cho AI, không bảo đảm đúng số pixel hoặc vượt giới hạn thực của mô hình. Cần cập nhật server, node tạo ảnh Canvas và hai plugin cùng đợt.
 
 ## Kho phong cách chung
 
