@@ -137,7 +137,7 @@ async function reuseJob(job: Job) {
   draft.prompt = job.prompt; stashPrompt();
   draft.model = JSON.stringify([job.request.providerId, job.request.modelId]);
   draft.ratio = job.request.ratio ?? ""; draft.size = job.request.resolution ?? job.request.size ?? ""; draft.duration = job.request.duration ?? ""; draft.mode = job.request.mode ?? "text"; draft.other = JSON.parse(JSON.stringify(job.request.other ?? {}));
-  draft.styleId = ""; if (job.contextSnapshot) draft.style = job.contextSnapshot.style;
+  draft.styleId = ""; draft.style = job.contextSnapshot?.style ?? "";
   draft.references = (job.contextSnapshot ? JSON.parse(JSON.stringify(job.contextSnapshot.references)) as StudioReference[] : undefined) ?? [...job.request.images ?? [], ...job.request.videos ?? [], ...job.request.firstFrame ? [job.request.firstFrame] : [], ...job.request.lastFrame ? [job.request.lastFrame] : []].map((item, index) => ({ ...item, label: `Tham chiếu ${index + 1}` }));
   await persist();
 }

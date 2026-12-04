@@ -8,11 +8,10 @@
         </el-option>
       </el-option-group>
     </modelSelect>
-    <el-popover trigger="click" placement="top" :width="220" :disabled="busy || !selectedModel" :showArrow="false">
+    <el-popover trigger="click" placement="top" :width="360" :disabled="busy || !selectedModel" :showArrow="false">
       <template #reference><el-button class="sizeButton" text :disabled="busy || !selectedModel" :aria-label="`${label}输出设置`">{{ settings.ratio || '比例' }} · {{ settings.size || '分辨率' }}</el-button></template>
       <div class="variationSettings nodrag nopan nowheel" @pointerdown.stop @mousedown.stop @wheel.stop @keydown.stop>
-        <label>分辨率<el-select v-model="settings.size" :disabled="busy" :aria-label="`${label}分辨率`"><el-option v-for="size in sizeOptions" :key="size" :label="size" :value="size" /></el-select></label>
-        <label>比例<el-select v-model="settings.ratio" :disabled="busy" :aria-label="`${label}比例`" @change="ratioFromSource = false"><el-option v-for="ratio in ratioOptions" :key="ratio" :label="ratio" :value="ratio" /></el-select></label>
+        <imageOutputOptions v-model:size="settings.size" v-model:ratio="settings.ratio" v-model:other="settings.other" :model="selectedModel" :sizes="sizeOptions" :ratios="ratioOptions" :disabled="busy" @update:ratio="ratioFromSource = false" />
       </div>
     </el-popover>
     <el-button type="primary" :icon="IconSparkles" :loading="generating" :disabled="busy || modelsLoading || !source || !selectedModel || !prompt.trim()" @click="generate">{{ buttonLabel ?? '生成图片' }}</el-button>
@@ -20,19 +19,21 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onScopeDispose, ref, watch } from "vue";
+import { computed, onMounted, onScopeDispose, ref, shallowRef, watch } from "vue";
 import { useNode, useVueFlow } from "@vue-flow/core";
-import { ElButton, ElOption, ElOptionGroup, ElPopover, ElSelect } from "element-plus";
+import { ElButton, ElOption, ElOptionGroup, ElPopover } from "element-plus";
 import { IconSparkles } from "@tabler/icons-vue";
 import { getNodeModelKey, useNodeAi, useNodeModelSelection, useNodeToolsContext, type NodeMediaModel, type NodeMediaValue } from "@toonflow/nodes-scaffold/runtime";
 import { groupNodeModels } from "@toonflow/node-shared/groupNodeModels";
 import modelLabel from "@toonflow/node-shared/modelLabel";
 import modelSelect from "@toonflow/node-shared/modelSelect";
+import imageOutputOptions from "@toonflow/node-shared/imageOutputOptions";
+import { useImageModelForm } from "@toonflow/node-shared/useModelForm";
 import { showNodeError } from "@toonflow/node-shared/showNodeError";
 import { useImageVariationNode } from "../useImageVariationNode";
 
 const props = defineProps<{
-  settings: { model: string; size: string; ratio: string };
+  settings: { model: string; size: string; ratio: string; other: Record<string, unknown> };
   source?: NodeMediaValue;
   aspectRatio: number;
   prompt: string;
@@ -47,13 +48,12 @@ const { findNode, getEdges } = useVueFlow();
 const ai = useNodeAi({ onModelsChanged: () => void refreshModels() });
 const getNodeTools = useNodeToolsContext();
 const createVariation = useImageVariationNode();
-const models = ref<NodeMediaModel[]>([]);
+const models = shallowRef<NodeMediaModel[]>([]);
 const modelsLoading = ref(false);
 const busy = computed(() => props.disabled || generating.value);
 const modelGroups = computed(() => groupNodeModels(models.value));
 const selectedModel = useNodeModelSelection(models, computed({ get: () => props.settings.model, set: value => { props.settings.model = value; } }));
-const sizeOptions = computed(() => selectedModel.value?.imageSizes?.length ? selectedModel.value.imageSizes : ["2K"]);
-const ratioOptions = computed(() => selectedModel.value?.imageRatios?.length ? selectedModel.value.imageRatios : ["16:9"]);
+const { sizeOptions, ratioOptions } = useImageModelForm(computed(() => props.settings), selectedModel);
 let generationController: AbortController | undefined;
 let disposed = false;
 let inheritModelConfig = true;
@@ -66,8 +66,6 @@ function nearestRatio() {
 
 watch(selectedModel, choice => {
   if (!choice) return;
-  if (!sizeOptions.value.includes(props.settings.size)) props.settings.size = sizeOptions.value.toSorted((left, right) => (Number.parseFloat(left) || Infinity) - (Number.parseFloat(right) || Infinity))[0]!;
-  if (!ratioOptions.value.includes(props.settings.ratio)) props.settings.ratio = nearestRatio();
   if (ratioFromSource && props.aspectRatio) { props.settings.ratio = nearestRatio(); ratioFromSource = false; }
 }, { flush: "sync" });
 watch(() => props.aspectRatio, value => {
@@ -84,10 +82,12 @@ async function refreshModels() {
     const result = await ai.getMediaModels();
     if (disposed) return;
     if (inheritModelConfig) {
+      const inheritOther = !props.settings.model;
       for (const key of ["model", "size", "ratio"] as const) {
         const value = node.data[key];
-        if (typeof value === "string" && value.trim()) props.settings[key] = value;
+        if (!props.settings[key] && typeof value === "string" && value.trim()) props.settings[key] = value;
       }
+      if (inheritOther && node.data.other && typeof node.data.other === "object" && !Array.isArray(node.data.other)) props.settings.other = { ...node.data.other, ...props.settings.other };
       ratioFromSource = !props.settings.ratio;
       inheritModelConfig = false;
     }

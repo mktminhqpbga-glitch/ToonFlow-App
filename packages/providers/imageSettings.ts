@@ -15,7 +15,7 @@ export function imageSettingRule(model: ImageCapabilities | undefined, field: st
   }
   return find(model?.rules);
 }
-function ruleValues(model: ImageCapabilities | undefined, field: string) {
+function ruleValues(model: ImageCapabilities | undefined, field: string): string[] {
   const options = imageSettingRule(model, field)?.options;
   return Array.isArray(options) ? options.flatMap(item => typeof item?.value === "string" ? [item.value] : []) : [];
 }

@@ -1,9 +1,12 @@
 <template>
   <section class="huobaoPlugin">
-    <header><div><h1>Huobao Drama <small>v5.0.4</small></h1><p>{{ status?.phase || 'Đang kiểm tra plugin…' }} · Tích hợp trong MacFlow</p></div><div><button :disabled="busy || status?.starting || status?.installing" @click="act('open')">{{ status?.running ? 'Đang chạy' : 'Mở Huobao' }}</button><button :disabled="busy || (!status?.running && !status?.starting && !status?.installing)" @click="act('stop')">Dừng</button></div></header>
+    <header><div><h1>Huobao Drama <small>v5.0.4</small></h1><p>{{ status?.installing ? 'Đang cài Huobao…' : status?.starting ? 'Đang mở Huobao…' : status?.phase || 'Đang kiểm tra plugin…' }} · Tích hợp trong MacFlow</p></div><div><button :disabled="busy || status?.starting || status?.installing" @click="act('open')">{{ status?.installing || status?.starting ? 'Đang chuẩn bị…' : status?.running ? 'Đang chạy' : 'Mở Huobao' }}</button><button :disabled="busy || (!status?.running && !status?.starting && !status?.installing)" @click="act('stop')">Dừng</button></div></header>
     <p v-if="error || status?.error" role="alert">{{ error || status?.error }}</p>
+    <p v-if="statusError" role="alert">{{ statusError }}</p>
     <details><summary>Cài đặt kết nối AI và từng bước</summary><p>Dùng mô hình từ cấu hình Toonflow. Khóa API của nhà cung cấp được giữ trong Toonflow.</p>
-      <label v-for="type in ['text', 'image', 'video']" :key="type">{{ type === 'text' ? 'AI viết kịch bản và prompt' : type === 'image' ? 'AI tạo ảnh' : 'AI tạo video' }}<select v-model="settings.selected[type]"><option value="">Chưa chọn</option><option v-for="model in models.filter(item => item.type === type)" :key="model.id" :value="model.id">{{ model.label }}</option></select></label>
+      <button :disabled="busy || modelsLoading" @click="loadModels(true)">{{ modelsLoading ? 'Đang tải mô hình…' : 'Làm mới mô hình AI' }}</button>
+      <p v-if="modelsError" role="alert">{{ modelsError }}</p>
+      <label v-for="type in ['text', 'image', 'video']" :key="type">{{ type === 'text' ? 'AI viết kịch bản và prompt' : type === 'image' ? 'AI tạo ảnh' : 'AI tạo video' }}<select v-model="settings.selected[type]" :disabled="busy || modelsLoading"><option value="">Chưa chọn</option><option v-for="model in models.filter(item => item.type === type)" :key="model.id" :value="model.id">{{ model.label }}</option></select></label>
       <label>Kho phong cách dùng chung</label><stylePicker v-model="settings.styleId" v-model:localText="settings.style" :context="pageContext" plugin="huobaoDrama" :disabled="busy" @saved="act('syncStyles')" />
       <label>Bước viết lại prompt<textarea v-model="settings.rewriteInstructions" rows="3" /></label><label>Bước tạo ảnh<textarea v-model="settings.imageInstructions" rows="3" /></label><label>Bước tạo video<textarea v-model="settings.videoInstructions" rows="3" /></label>
       <button :disabled="busy" @click="act('sync', settings)">Lưu và đồng bộ cấu hình</button>
@@ -17,13 +20,18 @@
 </template>
 <script setup lang="ts">
 import { onMounted, onScopeDispose, reactive, ref } from "vue";
+import { subscribeNodeModels } from "@toonflow/nodes-scaffold/nodeAi";
 import type { StudioContext } from "@toonflow/node-shared/studioContext";
 import stylePicker from "@toonflow/node-shared/stylePicker";
+import { describeStudioError } from "@toonflow/node-shared/studioRequests";
 const props = defineProps<{ pageContext: StudioContext }>();
 type Status = { phase: string; error: string; installed: boolean; installing: boolean; starting: boolean; running: boolean; url?: string; dataDirectory: string; sharedLibrary?: string; settings: typeof settings };
 const settings = reactive({ style: "", styleId: "", rewriteInstructions: "Đọc đầy đủ tài liệu phong cách và mô tả các đối tượng trước khi viết prompt. Tạo prompt chi tiết, thống nhất cho một tác vụ độc lập.", imageInstructions: "Tạo ảnh trực tiếp theo phong cách và đầy đủ các tham chiếu đã đánh số.", videoInstructions: "Tạo video trực tiếp, giữ nguyên thời lượng, tỷ lệ, độ phân giải và danh tính các nhân vật.", selected: {} as Record<string, string> });
 const status = ref<Status>();
 const models = ref<{ id: string; label: string; type: string }[]>([]);
+const modelsLoading = ref(false);
+const modelsError = ref("");
+const statusError = ref("");
 const busy = ref(false);
 const error = ref("");
 const frame = ref<HTMLIFrameElement>();
@@ -31,7 +39,12 @@ const frameRevision = ref(0);
 const parentOrigin = window.location.origin;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let disposed = false;
-onScopeDispose(() => { disposed = true; clearTimeout(timer); window.removeEventListener("message", pickForHuobao); });
+let statusVersion = 0;
+let modelVersion = 0;
+const lifetime = new AbortController();
+const unsubscribeModels = subscribeNodeModels(() => { if (!disposed) void loadModels(); });
+function refreshModelsOnFocus() { if (!disposed) void loadModels(true); }
+onScopeDispose(() => { disposed = true; lifetime.abort(); clearTimeout(timer); unsubscribeModels(); window.removeEventListener("focus", refreshModelsOnFocus); window.removeEventListener("message", pickForHuobao); });
 async function pickForHuobao(event: MessageEvent) {
   const target = frame.value?.contentWindow;
   if (!target || !status.value?.url || event.source !== target || event.origin !== new URL(status.value.url, parentOrigin).origin) return;
@@ -45,26 +58,48 @@ async function pickForHuobao(event: MessageEvent) {
   } catch (cause) { target?.postMessage({ type: "toonflow:assets-picked", id, error: cause instanceof Error ? cause.message : "Không chọn được tài nguyên." }, event.origin); }
 }
 async function refresh() {
-  try { const value = await props.pageContext.action("huobaoDrama", "status") as Status; if (!disposed) status.value = value; }
-  catch (cause) { if (!disposed) error.value = cause instanceof Error ? cause.message : "Không đọc được trạng thái Huobao."; }
-  finally { if (!disposed) { clearTimeout(timer); timer = setTimeout(refresh, status.value?.installing || status.value?.starting ? 2500 : 10000); } }
+  if (disposed || busy.value) return;
+  const version = ++statusVersion;
+  try { const value = await props.pageContext.action("huobaoDrama", "status") as Status; if (!disposed && version === statusVersion) { status.value = value; statusError.value = ""; } }
+  catch (cause) { if (!disposed && version === statusVersion) statusError.value = cause instanceof Error ? cause.message : "Không đọc được trạng thái Huobao."; }
+  finally { if (!disposed && version === statusVersion) { clearTimeout(timer); timer = setTimeout(refresh, status.value?.installing || status.value?.starting ? 2500 : 10000); } }
+}
+async function loadModels(fresh = false) {
+  if (disposed) return;
+  const version = ++modelVersion;
+  modelsLoading.value = true;
+  const results = await Promise.allSettled([props.pageContext.ai.getMediaModels(lifetime.signal, fresh), props.pageContext.ai.getModels(lifetime.signal, fresh)]);
+  if (disposed || version !== modelVersion) return;
+  const [media, text] = results;
+  models.value = [
+    ...(media.status === "fulfilled" ? media.value.map(item => ({ id: `${item.routeId ?? item.modelId}@${item.providerId}`, label: `${item.providerLabel} · ${item.label}`, type: item.type })) : models.value.filter(item => item.type !== "text")),
+    ...(text.status === "fulfilled" ? text.value.map(item => ({ id: `${item.routeId ?? item.modelId}@${item.providerId}`, label: `${item.providerLabel} · ${item.label}`, type: "text" })) : models.value.filter(item => item.type === "text")),
+  ];
+  const failures: string[] = [];
+  results.forEach((result, index) => {
+    if (result.status === "rejected") failures.push(`${index === 1 ? "AI văn bản" : "AI ảnh/video"}: ${describeStudioError(result.reason instanceof Error ? result.reason.message : undefined, result.reason?.status)}`);
+  });
+  modelsError.value = failures.join("\n");
+  modelsLoading.value = false;
 }
 onMounted(async () => {
   window.addEventListener("message", pickForHuobao);
+  window.addEventListener("focus", refreshModelsOnFocus);
+  const version = statusVersion;
   await refresh();
+  if (disposed) return;
   if (status.value?.settings) Object.assign(settings, status.value.settings, { selected: status.value.settings.selected ?? {} });
-  try {
-    const [media, text] = await Promise.all([props.pageContext.ai.getMediaModels(), props.pageContext.ai.getModels()]);
-    models.value = [...media, ...text.map(item => ({ ...item, type: "text" }))].map(item => ({ id: `${item.routeId ?? item.modelId}@${item.providerId}`, label: `${item.providerLabel} · ${item.label}`, type: item.type }));
-    if (!disposed && status.value) await act('open');
-  } catch (cause) { error.value = cause instanceof Error ? cause.message : "Không tải được cấu hình AI MacFlow."; }
+  void loadModels();
+  if (status.value && statusVersion === version + 1) await act('open');
 });
 async function act(action: string, args: Record<string, unknown> = {}) {
-  if (busy.value) return;
+  if (disposed || busy.value) return;
+  ++statusVersion;
+  clearTimeout(timer);
   busy.value = true; error.value = "";
-  try { const value = await props.pageContext.action("huobaoDrama", action, args) as Status; if (!disposed) { status.value = value; if (action === 'sync' || action === 'open') frameRevision.value++; clearTimeout(timer); timer = setTimeout(refresh, value.starting || value.installing ? 2500 : 10000); } }
-  catch (cause) { error.value = cause instanceof Error ? cause.message : "Không thực hiện được thao tác Huobao."; }
-  finally { busy.value = false; }
+  try { const value = await props.pageContext.action("huobaoDrama", action, args) as Status; if (!disposed) { status.value = value; statusError.value = ""; if (action === 'sync' || action === 'open') frameRevision.value++; } }
+  catch (cause) { if (!disposed) error.value = cause instanceof Error ? cause.message : "Không thực hiện được thao tác Huobao."; }
+  finally { busy.value = false; if (!disposed) { clearTimeout(timer); timer = setTimeout(refresh, status.value?.starting || status.value?.installing ? 2500 : 10000); } }
 }
 </script>
 <style scoped lang="scss">

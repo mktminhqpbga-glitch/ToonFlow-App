@@ -25,6 +25,7 @@ const multiAngleSchema = z.object({
   model: z.string().catch(""),
   size: z.string().catch(""),
   ratio: z.string().catch(""),
+  other: z.record(z.string(), z.unknown()).catch({}),
 });
 
 export type MultiAngleSettings = z.infer<typeof multiAngleSchema>;
