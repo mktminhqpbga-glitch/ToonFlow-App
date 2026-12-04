@@ -10,7 +10,7 @@
     :downloadUrl="previewUrl"
     :downloadName="outputFile?.url.split(/[\\/]/).at(-1)"
     @fullscreen="previewVisible = true"
-    :bottomWidth="660"
+    :bottomWidth="multiAngleVisible ? 760 : 660"
     :mediaAspect="previewUrl || inpaintGuideUrl ? imageAspect : 0">
     <template v-if="editor?.mode" #top><div ref="paintToolbar" /></template>
 <template #topActions>
