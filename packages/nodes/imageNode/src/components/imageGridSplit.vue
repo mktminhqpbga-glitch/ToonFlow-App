@@ -4,7 +4,7 @@
     virtualTriggering
     :virtualRef="trigger"
     placement="bottom-start"
-    :width="340"
+    :width="380"
     :persistent="false"
     :showArrow="false"
     :disabled="disabled || !src"

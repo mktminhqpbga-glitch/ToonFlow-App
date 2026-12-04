@@ -124,7 +124,7 @@
       <template #footer><el-button @click="agreementVisible = false">关闭</el-button></template>
     </el-dialog>
 
-    <el-dialog v-model="ordersVisible" title="充值记录" width="min(1000px, calc(100vw - 32px))" alignCenter appendToBody destroyOnClose>
+    <el-dialog v-model="ordersVisible" title="充值记录" width="min(1400px, calc(100vw - 32px))" alignCenter appendToBody destroyOnClose>
       <div class="ordersSection" :aria-busy="ordersLoading">
         <el-alert v-if="ordersError" :title="ordersError" type="error" :closable="false" showIcon>
           <el-button size="small" @click="loadOrders()">重试</el-button>
@@ -134,16 +134,16 @@
             <el-table-column label="订单" minWidth="220">
               <template #default="{ row }"><div class="orderIdentity"><strong>{{ row.name }}</strong><span>{{ row.orderNumber }}</span><span v-if="row.remark">{{ row.remark }}</span></div></template>
             </el-table-column>
-            <el-table-column label="类型 / 支付方式" minWidth="125">
+            <el-table-column label="类型 / 支付方式" minWidth="245">
               <template #default="{ row }"><div class="orderFields"><span>{{ orderTypeLabel(row.type) }}</span><span>{{ paymentLabel(row.paymentMethod) }}</span></div></template>
             </el-table-column>
-            <el-table-column label="支付 / 到账金额" minWidth="125">
+            <el-table-column label="支付 / 到账金额" minWidth="245">
               <template #default="{ row }"><div class="orderFields"><span>{{ formatMoney(row.amount) }}</span><span>{{ formatMoney(row.points) }}</span></div></template>
             </el-table-column>
-            <el-table-column label="赠送金额 / 有效期" minWidth="175">
+            <el-table-column label="赠送金额 / 有效期" minWidth="210">
               <template #default="{ row }"><div v-if="row.bonusAmount !== undefined" class="orderFields"><span>{{ formatMoney(row.bonusAmount) }}</span><span v-if="row.bonusAmount > 0">{{ row.bonusActivityName }}<br />{{ bonusExpiry(row) }}</span></div></template>
             </el-table-column>
-            <el-table-column label="状态" width="90">
+            <el-table-column label="状态" width="250">
               <template #default="{ row }"><el-tag :type="statusType(row.status)" size="small">{{ statusLabel(row.status) }}</el-tag></template>
             </el-table-column>
             <el-table-column label="创建 / 支付时间" minWidth="170">

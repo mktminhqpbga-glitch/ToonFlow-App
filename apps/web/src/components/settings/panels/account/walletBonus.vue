@@ -28,13 +28,13 @@
                 </div>
               </template>
             </el-table-column>
-            <el-table-column label="赠送金额" minWidth="110">
+            <el-table-column label="赠送金额" minWidth="140">
               <template #default="{ row }"><span class="batchAmount">{{ formatMoney(row.amount) }}</span></template>
             </el-table-column>
-            <el-table-column label="剩余金额" minWidth="110">
+            <el-table-column label="剩余金额" minWidth="140">
               <template #default="{ row }"><span class="batchAmount">{{ formatMoney(row.available) }}</span></template>
             </el-table-column>
-            <el-table-column label="已使用 / 已过期" minWidth="130">
+            <el-table-column label="已使用 / 已过期" minWidth="180">
               <template #default="{ row }"><div class="batchFields"><span>{{ formatMoney(row.used) }}</span><span>{{ formatMoney(row.expired) }}</span></div></template>
             </el-table-column>
             <el-table-column label="创建 / 到期时间" minWidth="175">

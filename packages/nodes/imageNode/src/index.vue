@@ -5,7 +5,7 @@
     :processing="task"
     :topVisible="node.selected && !task"
     :bottomVisible="node.selected && (lightingVisible || multiAngleVisible || editor?.mode === 'inpaint')"
-    :bottomWidth="multiAngleVisible ? 760 : 660"
+    :bottomWidth="lightingVisible || multiAngleVisible ? 760 : 660"
     topWidth="max-content"
     compactTop
     :downloadUrl="outputFile ? previewUrl : ''"

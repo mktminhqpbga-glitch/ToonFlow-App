@@ -27,12 +27,12 @@
             </div>
           </template>
         </el-table-column>
-        <el-table-column label="状态" width="100">
+        <el-table-column label="状态" width="140">
           <template #default="{ row }">
             <el-tag :type="statusType(row.status)" size="small">{{ statusLabel(row.status) }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="消费 / 耗时" minWidth="110">
+        <el-table-column label="消费 / 耗时" minWidth="180">
           <template #default="{ row }">
             <div class="recordMetrics">
               <span>{{ formatAmount(row.amount) }}</span>
@@ -48,7 +48,7 @@
             </div>
           </template>
         </el-table-column>
-        <el-table-column label="详情" width="65" align="right">
+        <el-table-column label="详情" width="90" align="right">
           <template #default="{ row }"><el-button link type="primary" :aria-label="`查看任务 ${row.taskId} 的详情`" @click="openDetails(row as TaskRecord)">查看</el-button></template>
         </el-table-column>
       </el-table>
