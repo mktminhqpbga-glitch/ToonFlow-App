@@ -13,13 +13,16 @@ export function showNodeError(error: unknown, title: string) {
   const message = typeof detail === "string" && detail.trim() ? detail
     : error instanceof Error ? error.message : typeof error === "string" ? error : title;
   const translatedTitle = translate(title);
+  const sourceMessage = message || title;
+  const translatedMessage = translate(sourceMessage);
+  const displayMessage = translatedMessage === sourceMessage ? sourceMessage.split(/\r?\n/).map(line => translate(line)).join("\n") : translatedMessage;
   const controller = new AbortController();
   ElNotification({
     title: translatedTitle,
     type: "error",
     duration: missingFfmpeg ? 5000 : 0,
     customClass: "nodeErrorNotification",
-    message: h(nodeError, { message: translate(message || title), context: translatedTitle, signal: controller.signal }),
+    message: h(nodeError, { message: displayMessage, context: translatedTitle, signal: controller.signal }),
     onClose: () => controller.abort(),
   });
 }

@@ -224,5 +224,7 @@
   "临时素材清理失败": "Không thể dọn tư liệu tạm",
   "无法读取画布素材": "Không thể đọc tư liệu trên bảng vẽ",
   "未收到素材处理进度": "Chưa nhận được tiến trình xử lý tư liệu",
-  "素材处理连接已断开": "Kết nối xử lý tư liệu đã ngắt"
+  "素材处理连接已断开": "Kết nối xử lý tư liệu đã ngắt",
+  "已达到请求频率或额度限制。": "Đã chạm giới hạn lượt gọi hoặc hạn mức sử dụng.",
+  "上次生成结果未知，可能已接单或扣费；重新生成前请先核对供应商任务。": "Chưa xác định được kết quả của lần tạo trước. Nhà cung cấp có thể đã nhận tác vụ hoặc tính phí; hãy kiểm tra tác vụ bên nhà cung cấp trước khi tạo lại."
 }
