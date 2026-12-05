@@ -78,9 +78,6 @@
           @preview="setReferencePreview"
           @remove="removeReference" />
         <div v-if="referenceError" class="referenceHint referenceError" role="alert">{{ referenceError }}</div>
-        <div v-else-if="frameMode" class="referenceHint">
-          {{ selectedMode === "startFrameOptional" ? "仅一张图片时作为尾帧；两张图片按顺序作为首帧、尾帧" : "图片引用按顺序作为首帧、尾帧" }}
-        </div>
         <promptInput v-if="!data.retake || (sourceFile && trackClips.length)" v-model="editorModel" :text="data.retake ? combinedPromptText : data.prompt" @update:text="value => { if (!data.retake) data.prompt = value; }" :references="promptReferences" :materials="materialMentions" :selectMaterial="selectMaterialReference" :selectAsset="selectAssetReference" expandable />
         <div class="promptFooter">
           <modelSelect
@@ -112,13 +109,11 @@
             v-model:duration="data.duration"
             v-model:resolution="data.resolution"
             v-model:ratio="data.ratio"
-            v-model:mode="data.mode"
             v-model:generateAudio="data.generateAudio"
             v-model:other="data.other"
             :ratios="ratioOptions"
             :retake="data.retake"
             :model="selectedModel"
-            :availableModes="matchingModes.map(mode => JSON.stringify(mode))"
             :disabled="generating || deleting || !selectedModel" />
           <div class="generationActions">
             <mediaPrice v-if="priceInput" :quote="mediaQuote" />
