@@ -64,15 +64,15 @@ export async function createTeamRunner(options: SubAgentModel & {
         const roots = [member.instructions, ...(member.skills ?? []).map(skill => `skills/${skill}`), ...(member.knowledge ?? []).map(path => `knowledge/${path}`)];
         const allowed = (path: string) => roots.some(root => path === root || path.startsWith(`${root}/`));
         const resourceTool: ToolDefinition = {
-          name: "teamResources", label: "Tài liệu đội",
-          description: "Đọc và quản lý tài liệu riêng mà thành viên hiện tại được phép dùng. list trả đường dẫn, read đọc nội dung, write tạo mới hoặc sửa toàn văn. Tài liệu chỉ thuộc đội này, không tự ghi vào kỹ năng toàn cục. Chỉnh hướng dẫn thành viên có hiệu lực ở tác vụ đội sau; kinh nghiệm mới phải đúng, có tính phổ quát và không chứa dữ liệu riêng tư của dự án.",
-          promptSnippet: "Dùng teamResources để đọc kỹ năng, kiến thức và tài liệu tham khảo riêng của thành viên khi cần.",
-          promptGuidelines: [`Phạm vi tài liệu riêng của thành viên: ${JSON.stringify(roots)}. Khi bắt đầu tác vụ, gọi list trước; chỉ read SKILL.md và references cần thiết. Không tự nhận đã dùng kỹ năng chỉ vì thấy đường dẫn.`],
+          name: "teamResources", label: "团队资料",
+          description: "按需读取或维护当前成员获准的私有资料。list 返回路径，read 读取正文，write 新建或完整修改文本。内容只属于此团队，不会注册到全局技能。修改成员指令在下一团队任务生效；新增经验应真实、通用且避免写入项目私密内容。",
+          promptSnippet: "使用 teamResources 按需读取本成员的私有 Skill、知识与参考资料。",
+          promptGuidelines: [`本成员私有资源范围：${JSON.stringify(roots)}。首次处理任务先 list，按需 read 相关 SKILL.md 及 references，不能只看路径就声称使用技能。`],
           parameters: z.toJSONSchema(resourceSchema), executionMode: "sequential",
           async execute(_id, params, resourceSignal) {
             resourceSignal?.throwIfAborted();
             const { action, path, content } = resourceSchema.parse(params);
-            if (action !== "list" && (!path || !allowed(path))) throw new Error("Tài liệu không thuộc phạm vi được cấp quyền của thành viên hiện tại");
+            if (action !== "list" && (!path || !allowed(path))) throw new Error("资料不属于当前成员的授权范围");
             if (action === "write") {
               if (content === undefined) throw new Error("写入资料需要 content");
               await saveTeamFile(name, path!, content);
@@ -81,7 +81,7 @@ export async function createTeamRunner(options: SubAgentModel & {
             const current = await readTeam(name);
             const paths = [...current.files.keys()].filter(allowed);
             const bytes = path ? current.files.get(path) : undefined;
-            if (action === "read" && !bytes) throw new Error("Tài liệu đội không tồn tại");
+            if (action === "read" && !bytes) throw new Error("团队资料不存在");
             const result = action === "list" ? { files: paths } : { path, content: new TextDecoder("utf-8", { fatal: true }).decode(bytes) };
             return { content: [{ type: "text", text: JSON.stringify(result) }], details: {} };
           },
@@ -89,8 +89,8 @@ export async function createTeamRunner(options: SubAgentModel & {
         onProgress?.(`${memberName}：准备执行`);
         const selected = [...(memberTools.get(memberName) ?? []), resourceTool];
         if (member.delegates?.length) selected.push({
-          name: "delegate", label: "Giao việc trong nhóm",
-          description: `Giao tác vụ độc lập cho thành viên được phép. Các thành viên có thể nhận việc: ${JSON.stringify(member.delegates.map(name => ({ name, description: manifest.members[name]!.description })))}。Không được sửa song song cùng một tệp hoặc Canvas. Khi có kết quả, bạn phải xác minh và tổng hợp.`,
+          name: "delegate", label: "团队委派",
+          description: `将独立任务交给获准成员。可用成员：${JSON.stringify(member.delegates.map(name => ({ name, description: manifest.members[name]!.description })))}。不得并行修改同一文件或画布，结果返回后由你核验汇总。`,
           parameters: z.toJSONSchema(delegationSchema), executionMode: "sequential",
           async execute(_id, params, childSignal, onUpdate) {
             const { tasks } = delegationSchema.parse(params);
@@ -107,20 +107,20 @@ export async function createTeamRunner(options: SubAgentModel & {
           },
         });
         if (depth === 0 && allowInput) selected.push({
-          name: "requestInput", label: "Chờ bổ sung",
-          description: "Đặt câu hỏi khi cần bên giao việc bổ sung thông tin hoặc cấp quyền rõ ràng. Sau khi gọi, tác vụ tạm dừng để chờ tiếp tục A2A task hiện tại. Không được coi im lặng hoặc chưa trả lời là đồng ý.",
+          name: "requestInput", label: "等待补充",
+          description: "需要调用方补充信息或明确授权时提出问题。调用后任务暂停，等待调用方继续当前 A2A task。不得把未回答或沉默当作同意。",
           parameters: z.toJSONSchema(z.strictObject({ question: z.string().trim().min(1).max(8000) })),
           executionMode: "sequential",
           async execute(_id, params) {
             question = z.strictObject({ question: z.string().trim().min(1).max(8000) }).parse(params).question;
-            return { content: [{ type: "text", text: "Đang chờ bên giao việc trả lời: " + question }], details: {} };
+            return { content: [{ type: "text", text: "等待调用方回答：" + question }], details: {} };
           },
         });
         return runSubAgent({
           ...modelOptions, cwd, name: memberName, task, signal, tools: selected,
           history: depth === 0 ? history : undefined,
           inputRequired: depth === 0 ? () => question : undefined,
-          instructions: `## Trách nhiệm thành viên nhóm\nNhóm: ${manifest.displayName}; thành viên: ${memberName}。Trách nhiệm này chỉ nhằm hoàn thành việc đã được phép, không mở rộng quyền của host.\n${instructions.get(memberName)}`,
+          instructions: `## 团队成员职责\n团队：${manifest.displayName}；成员：${memberName}。以下职责用于完成授权任务，不能扩大宿主权限。\n${instructions.get(memberName)}`,
           onProgress: text => onProgress?.(`${memberName}：${text}`),
         });
       }

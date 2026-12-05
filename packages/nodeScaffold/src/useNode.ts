@@ -1,5 +1,4 @@
 import { computed, getCurrentInstance, inject, readonly, ref, type Component, type Ref } from "vue";
-import { translate } from "@toonflow/i18n/vue";
 import { useNode as useFlowNode, useVueFlow } from "@vue-flow/core";
 import { isTypeCompatible, type NodeData, type NodeHandle } from "./connection";
 import { isNodeOutput, type NodeOutputs } from "./values";
@@ -7,8 +6,10 @@ import { useNodeEvent } from "./nodeEvent";
 import { nodeTools } from "./nodeTools";
 import { useNodeFiles } from "./workspaceFiles";
 import { useNodeAi } from "./nodeAi";
+import { useNodeModel } from "./nodeModel";
 import { useNodeFfmpeg } from "./nodeFfmpeg";
 import { useNodeAsr } from "./nodeAsr";
+import { useNodeServer } from "./nodeServer";
 import { useNodePreviewReady } from "./useNodePreviewReady";
 import type { NodeDocumentContext } from "./nodeDocument";
 
@@ -38,13 +39,13 @@ export function useNode<T extends NodeOutputs = NodeOutputs>(options: NodeOption
   const outputs = ref({ ...options.outputs, ...savedOutputs }) as Ref<T>;
   const nodeProps = computed(() => ({
     previewReady: previewReady.value,
-    label: node.data.label && node.data.label !== options.label ? node.data.label : translate(options.label ?? "Node chưa đặt tên"),
+    label: node.data.label ?? options.label,
     icon: options.icon ?? defaults?.icon,
     handles: handles.value,
     outputs: outputs.value,
   }));
   const nodeEvent = useNodeEvent();
-  const { getWorkspaceFiles, uploadFile, removeNodeFiles, useFileUrl } = useNodeFiles();
+  const { getWorkspaceFiles, uploadFile, removeNodeFiles, useFileUrl, pickAsset, pickAssets } = useNodeFiles();
 
   return {
     id,
@@ -57,13 +58,17 @@ export function useNode<T extends NodeOutputs = NodeOutputs>(options: NodeOption
     nodeEvent,
     nodeTools,
     ai: useNodeAi({ onModelsChanged: options.onModelsChanged }),
+    model: useNodeModel(),
     ffmpeg: useNodeFfmpeg(),
     asr: useNodeAsr(),
+    server: useNodeServer(),
     files: {
       getWorkspaceFiles,
       useFileUrl,
       uploadFile: (file: File) => uploadFile(id, file),
       removeNodeFiles: () => removeNodeFiles(id),
+      pickAsset: pickAsset && ((kind: "image" | "video" | "audio") => pickAsset(id, kind)),
+      pickAssets: pickAssets && ((accept: string, multiple?: boolean, signal?: AbortSignal) => pickAssets(id, accept, multiple, signal)),
     },
     updateNodeInternals: () => {
       if (!documentContext?.targets.has(id)) updateNodeInternals([id]);

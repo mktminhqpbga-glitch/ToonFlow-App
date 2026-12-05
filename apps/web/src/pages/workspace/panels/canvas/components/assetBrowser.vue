@@ -1,16 +1,16 @@
 <template>
-  <div class="assetBrowser" role="region" aria-label="Thư viện tài nguyên">
-    <aside class="browserSidebar" aria-label="Thư mục tài nguyên">
+  <div class="assetBrowser" role="region" aria-label="素材库">
+    <aside class="browserSidebar" aria-label="素材目录">
       <button class="allAssets" :class="{ active: folder === '.' }" type="button" :disabled="navigationLocked" @click="navigateTo('.')">
         <icon-layout-grid :size="19" aria-hidden="true" />
-        <span>Tất cả tài nguyên</span>
+        <span>全部素材</span>
         <span class="assetCount">{{ allFiles.length }}</span>
       </button>
-        <div class="directoryHeading"><span>Thư mục</span><span>{{ allEntries.length - allFiles.length }}</span></div>
+      <div class="directoryHeading"><span>文件夹</span><span>{{ allEntries.length - allFiles.length }}</span></div>
       <el-scrollbar class="directoryScroll">
-        <el-tree class="directoryTree" :data="directoryTree" nodeKey="path" :props="{ label: 'name' }" :icon="IconChevronRight" :currentNodeKey="folder === '.' ? undefined : folder" :expandOnClickNode="false" defaultExpandAll highlightCurrent emptyText="" @nodeClick="selectDirectory">
+        <el-tree class="directoryTree" :data="directoryTree" nodeKey="path" :props="{ label: 'name' }" :icon="IconChevronRight" :currentNodeKey="folder === '.' ? undefined : folder" :expandOnClickNode="false" :defaultExpandAll="generalSettings.assetFoldersExpanded" :defaultExpandedKeys="expandedFolders" :autoExpandParent="false" highlightCurrent emptyText="" @nodeClick="selectDirectory" @nodeExpand="(entry: DirectoryEntry) => emit('expandFolder', entry.path)" @nodeCollapse="(entry: DirectoryEntry) => emit('collapseFolder', entry.path)">
           <template #default="{ data, node }">
-            <span class="directoryEntry" :title="data.name" :aria-disabled="navigationLocked" @contextmenu.prevent.stop="emit('menu', $event, data.source)">
+            <span class="directoryEntry" :title="data.name" :aria-disabled="navigationLocked" @contextmenu.prevent.stop="!canSelect && emit('menu', $event, data.source)">
               <component :is="node.expanded && !node.isLeaf ? IconFolderOpen : IconFolder" :size="17" aria-hidden="true" />
               <span>{{ data.name }}</span>
             </span>
@@ -21,8 +21,8 @@
 
     <section class="browserMain">
       <header class="browserHeader">
-        <nav class="breadcrumb" aria-label="Thư mục hiện tại">
-          <button type="button" :disabled="navigationLocked" @click="navigateTo('.')">Thư viện tài nguyên</button>
+        <nav class="breadcrumb" aria-label="当前目录">
+          <button type="button" :disabled="navigationLocked" @click="navigateTo('.')">素材库</button>
           <template v-for="part in breadcrumb" :key="part.path">
             <icon-chevron-right :size="13" aria-hidden="true" />
             <button type="button" :disabled="navigationLocked" :aria-current="part.path === folder ? 'page' : undefined" @click="navigateTo(part.path)">{{ part.name }}</button>
@@ -31,26 +31,18 @@
         <div class="headingRow">
           <div class="directoryTitle">
             <div class="titleLine">
-              <h2>{{ currentDirectory?.name ?? 'Tất cả tài nguyên' }}</h2>
-              <el-button v-if="currentDirectory" class="directoryMore" text :icon="IconDots" :aria-label="'Tùy chọn ' + currentDirectory.name" title="Thao tác thư mục" @click="emit('menu', $event, currentDirectory)" />
+              <h2>{{ currentDirectory?.name ?? '全部素材' }}</h2>
+              <el-button v-if="currentDirectory && !canSelect" class="directoryMore" text :icon="IconDots" :aria-label="'更多 ' + currentDirectory.name" title="目录操作" @click="emit('menu', $event, currentDirectory)" />
             </div>
-            <p>{{ scopeFiles.length }}  tài nguyên<span v-if="scopeDirectories.length"> · {{ scopeDirectories.length }}  thư mục</span></p>
+            <p>{{ scopeFiles.length }} 个素材<span v-if="scopeDirectories.length"> · {{ scopeDirectories.length }} 个文件夹</span></p>
           </div>
           <div class="headerActions">
-            <el-input v-model="searchQuery" class="searchInput" :prefixIcon="IconSearch" placeholder="Tìm theo tên tệp hoặc thư mục" aria-label="Tìm tài nguyên" clearable @keydown.esc.stop="searchQuery = ''" />
-            <el-button class="createButton" :icon="IconFolderPlus" :disabled="newFolderParent !== undefined || loading" @click="emit('startFolder')">Tạo thư mục mới</el-button>
-            <el-button class="uploadButton" type="primary" :icon="IconUpload" :loading="uploading" :disabled="newFolderParent !== undefined || loading || selecting" @click="emit('upload')">Tải lên từ máy</el-button>
+            <el-input v-model="searchQuery" class="searchInput" :prefixIcon="IconSearch" :placeholder="folder === '.' ? '搜索全部素材' : '搜索当前文件夹'" aria-label="搜索素材" clearable @keydown.esc="clearSearch" />
+            <el-button v-if="!canSelect" class="createButton" :icon="IconFolderPlus" :disabled="newFolderParent !== undefined || loading" @click="emit('startFolder')">新建文件夹</el-button>
+            <el-button v-if="!canSelect" class="uploadButton" type="primary" :icon="IconUpload" :loading="uploading" :disabled="newFolderParent !== undefined || loading || selecting" @click="emit('upload')">本地上传</el-button>
           </div>
         </div>
-        <div class="sortRow">
-          <label for="assetSort">Sắp xếp</label>
-          <el-select id="assetSort" v-model="sortOrder" size="small" aria-label="Sắp xếp tài nguyên">
-            <el-option label="Tên A–Z" value="asc" />
-            <el-option label="Tên Z–A" value="desc" />
-          </el-select>
-          <span v-if="searchQuery.trim()" role="status">{{ displayEntries.length }} kết quả</span>
-        </div>
-        <div class="filterRow" role="group" aria-label="Loại tài nguyên">
+        <div v-if="!accept || filters.length > 2" class="filterRow" role="group" aria-label="素材类型">
           <button v-for="item in filters" :key="item.value" class="filterButton" :class="{ active: selectedKind === item.value }" type="button" :aria-pressed="selectedKind === item.value" @click="selectedKind = item.value">
             {{ item.label }}<span>{{ item.count }}</span>
           </button>
@@ -59,35 +51,37 @@
 
       <form v-if="newFolderParent !== undefined" class="newFolderRow" @submit.prevent="emit('saveFolder')">
         <icon-folder-plus :size="20" aria-hidden="true" />
-        <el-input ref="folderInput" v-model="newFolderName" class="folderNameInput" aria-label="Tên thư mục mới" :disabled="folderSaving" @keydown.esc.prevent.stop="emit('cancelFolder')" />
-          <el-button type="primary" nativeType="submit" :loading="folderSaving" :disabled="!newFolderName.trim()">Tạo</el-button>
-          <el-button text :disabled="folderSaving" @click="emit('cancelFolder')">Hủy</el-button>
+        <el-input ref="folderInput" v-model="newFolderName" class="folderNameInput" aria-label="新文件夹名称" :disabled="folderSaving" @keydown.esc.prevent.stop="emit('cancelFolder')" />
+        <el-button type="primary" nativeType="submit" :loading="folderSaving" :disabled="!newFolderName.trim()">创建</el-button>
+        <el-button text :disabled="folderSaving" @click="emit('cancelFolder')">取消</el-button>
       </form>
 
-      <el-scrollbar v-loading="loading" class="assetScroll" aria-label="Danh sách tài nguyên">
+      <el-scrollbar v-loading="loading" class="assetScroll" aria-label="素材列表">
         <div v-if="displayEntries.length" class="assetGrid">
-          <article v-for="entry in displayEntries" :key="entry.path" class="assetCard" :draggable="!canSelect && entry.type === 'file'" @dragstart="emit('drag', $event, entry)" @contextmenu.prevent.stop="emit('menu', $event, entry)">
-            <component :is="canSelect || entry.type === 'directory' || mediaKind(entry) ? 'button' : 'div'" class="assetOpen" :type="canSelect || entry.type === 'directory' || mediaKind(entry) ? 'button' : undefined" :disabled="entry.type === 'directory' ? navigationLocked : canSelect && (selecting || !canSelect(entry))" :aria-label="entry.type === 'directory' ? 'Mở thư mục ' + entry.name : canSelect ? 'Tham chiếu tài nguyên ' + entry.name : mediaKind(entry) ? 'Xem trước tài nguyên ' + entry.name : undefined" @click="openEntry(entry)">
+          <article v-for="entry in displayEntries" :key="entry.path" class="assetCard" :class="{ picked: selectionOrder?.has(entry.path) }" :draggable="!canSelect && entry.type === 'file'" @dragstart="emit('drag', $event, entry)" @contextmenu.prevent.stop="!canSelect && emit('menu', $event, entry)">
+            <component :is="canSelect || entry.type === 'directory' || mediaKind(entry) ? 'button' : 'div'" class="assetOpen" :type="canSelect || entry.type === 'directory' || mediaKind(entry) ? 'button' : undefined" :disabled="entry.type === 'directory' ? navigationLocked : canSelect && (selecting || !canSelect(entry))" :aria-pressed="entry.type === 'file' && selectionOrder ? selectionOrder.has(entry.path) : undefined" :aria-label="entry.type === 'directory' ? '打开文件夹 ' + entry.name : canSelect ? '引用素材 ' + entry.name : mediaKind(entry) ? '预览素材 ' + entry.name : undefined" @click="openEntry(entry)">
               <span class="assetVisual" :class="entry.type === 'directory' ? 'folderVisual' : mediaKind(entry) + 'Visual'">
                 <mentionThumbnail v-if="mediaKind(entry) === 'image'" class="assetImage" :thumbnail="{ url: entry.path, mimeType: getMediaMimeType({ name: entry.path, type: '' }) }" globalAsset><span class="imageError"><icon-photo :size="38" aria-hidden="true" /></span></mentionThumbnail>
                 <icon-folder v-else-if="entry.type === 'directory'" :size="58" stroke="1.25" aria-hidden="true" />
                 <template v-else-if="mediaKind(entry) === 'video'"><mentionThumbnail class="assetVideo" :thumbnail="{ url: entry.path, mimeType: mentionAssetType(entry.path).mimeType }" globalAsset><icon-video class="mediaBackdrop" :size="76" stroke="1" aria-hidden="true" /></mentionThumbnail><span class="playButton"><icon-player-play :size="22" fill="currentColor" aria-hidden="true" /></span></template>
                 <icon-music v-else-if="mediaKind(entry) === 'audio'" :size="52" stroke="1.25" aria-hidden="true" />
                 <icon-file v-else :size="52" stroke="1.25" aria-hidden="true" />
+                <span v-if="selectionOrder?.has(entry.path)" class="selectionBadge" aria-hidden="true">{{ selectionOrder.get(entry.path) }}</span>
                 <span v-if="mediaKind(entry)" class="mediaBadge">{{ typeLabel(entry) }}</span>
               </span>
               <span class="assetName" :title="entry.name">{{ entry.name }}</span>
             </component>
             <div class="cardFooter">
-              <span class="assetDetails" :title="entry.path">{{ entry.type === 'directory' ? `${entry.children?.length ?? 0}  mục` : folder === '.' && entry.path.includes('/') ? entry.path.slice(0, entry.path.lastIndexOf('/')) : typeLabel(entry) }}</span>
-              <el-button class="moreButton" text :icon="IconDots" :aria-label="'Tùy chọn ' + entry.name" title="Thao tác khác" @click="emit('menu', $event, entry)" />
+              <span class="assetDetails" :title="entry.path">{{ entry.type === 'directory' ? `${entry.children?.length ?? 0} 个项目` : folder === '.' && entry.path.includes('/') ? entry.path.slice(0, entry.path.lastIndexOf('/')) : typeLabel(entry) }}</span>
+              <el-button v-if="canSelect && mediaKind(entry)" class="moreButton" text :icon="IconEye" :disabled="selecting" aria-label="预览" title="预览" @click="emit('preview', entry)" />
+              <el-button v-if="!canSelect" class="moreButton" text :icon="IconDots" :aria-label="'更多 ' + entry.name" title="更多操作" @click="emit('menu', $event, entry)" />
             </div>
           </article>
         </div>
         <div v-else-if="!loading" class="emptyState">
           <icon-search v-if="searchQuery.trim()" :size="40" stroke="1.25" aria-hidden="true" />
           <icon-folder v-else :size="44" stroke="1.25" aria-hidden="true" />
-          <span>{{ searchQuery.trim() ? 'Không tìm thấy tài nguyên phù hợp' : 'Chưa có tài nguyên' }}</span>
+          <span>{{ searchQuery.trim() ? '没有找到匹配的素材' : '暂无素材' }}</span>
         </div>
       </el-scrollbar>
     </section>
@@ -95,13 +89,14 @@
 </template>
 
 <script setup lang="ts">
-import { getMediaMimeType } from "@toonflow/node-shared/mediaTypes";
+import { acceptsMediaFile, getMediaMimeType } from "@toonflow/node-shared/mediaTypes";
 import { computed, nextTick, ref, watch } from "vue";
 import { t, translate } from "@toonflow/i18n/vue";
 import type { InputInstance } from "element-plus";
-import { IconChevronRight, IconDots, IconFile, IconFolder, IconFolderOpen, IconFolderPlus, IconLayoutGrid, IconMusic, IconPhoto, IconPlayerPlay, IconSearch, IconUpload, IconVideo } from "@tabler/icons-vue";
+import { IconChevronRight, IconDots, IconEye, IconFile, IconFolder, IconFolderOpen, IconFolderPlus, IconLayoutGrid, IconMusic, IconPhoto, IconPlayerPlay, IconSearch, IconUpload, IconVideo } from "@tabler/icons-vue";
 import { mentionAssetType } from "@toonflow/server/agent/mentionSources";
 import mentionThumbnail from "@/components/agent/mentionThumbnail.vue";
+import { generalSettings } from "@/stores/settings";
 
 type AssetEntry = { name: string; path: string; type: "file" | "directory"; children?: AssetEntry[]; draft?: boolean };
 type MediaKind = "image" | "audio" | "video";
@@ -117,6 +112,9 @@ const props = defineProps<{
   assetUrl: (path: string) => string;
   canSelect?: (entry: AssetEntry) => boolean;
   selecting?: boolean;
+  accept?: string;
+  selectionOrder?: Map<string, number>;
+  expandedFolders: string[];
 }>();
 const folder = defineModel<string>("folder", { default: "." });
 const searchQuery = defineModel<string>("searchQuery", { default: "" });
@@ -130,17 +128,18 @@ const emit = defineEmits<{
   menu: [event: MouseEvent, entry: AssetEntry];
   drag: [event: DragEvent, entry: AssetEntry];
   select: [entry: AssetEntry];
+  expandFolder: [path: string];
+  collapseFolder: [path: string];
 }>();
 
 const folderInput = ref<InputInstance>();
 const selectedKind = ref<"all" | MediaKind | "other">("all");
-const sortOrder = ref<"asc" | "desc">("asc");
 const navigationLocked = computed(() => props.folderSaving || props.newFolderParent !== undefined);
 const allEntries = computed(() => {
   const items: AssetEntry[] = [];
   function collectEntries(entries: AssetEntry[]) {
     for (const entry of entries) {
-      if (entry.draft) continue;
+      if (entry.draft || !matchesAccept(entry)) continue;
       items.push(entry);
       if (entry.children) collectEntries(entry.children);
     }
@@ -148,9 +147,12 @@ const allEntries = computed(() => {
   collectEntries(props.entries);
   return items;
 });
+function matchesAccept(entry: AssetEntry) {
+  return !props.accept || entry.type === "directory" || acceptsMediaFile(props.accept, { name: entry.name, type: "" });
+}
 const allFiles = computed(() => allEntries.value.filter(entry => entry.type === "file"));
 const currentDirectory = computed(() => allEntries.value.find(entry => entry.path === folder.value && entry.type === "directory"));
-const scopeEntries = computed(() => folder.value === "." ? allFiles.value : (currentDirectory.value?.children ?? []).filter(entry => !entry.draft));
+const scopeEntries = computed(() => folder.value === "." ? allFiles.value : (currentDirectory.value?.children ?? []).filter(entry => !entry.draft && matchesAccept(entry)));
 const scopeFiles = computed(() => scopeEntries.value.filter(entry => entry.type === "file"));
 const scopeDirectories = computed(() => scopeEntries.value.filter(entry => entry.type === "directory"));
 const directoryTree = computed(() => {
@@ -166,18 +168,14 @@ const filters = computed(() => [
   { value: "video" as const, label: translate("视频"), count: scopeFiles.value.filter(entry => props.mediaKind(entry) === "video").length },
   { value: "audio" as const, label: translate("音频"), count: scopeFiles.value.filter(entry => props.mediaKind(entry) === "audio").length },
   { value: "other" as const, label: translate("其他"), count: scopeFiles.value.filter(entry => !props.mediaKind(entry)).length },
-]);
+].filter(item => !props.accept || item.value === "all" || item.count > 0));
 const displayEntries = computed(() => {
-  const normalize = (value: string) => value.normalize("NFC").toLocaleLowerCase("vi");
-  const query = normalize(searchQuery.value.trim());
-  const searchEntries = query
-    ? allEntries.value.filter(entry => folder.value === "." || entry.path.startsWith(folder.value + "/")) : scopeEntries.value;
-  return searchEntries.filter(entry => {
-    if (query && !normalize(folder.value === "." ? entry.path : entry.path.slice(folder.value.length + 1)).includes(query)) return false;
+  const query = searchQuery.value.trim().toLocaleLowerCase();
+  return scopeEntries.value.filter(entry => {
+    if (query && !entry.name.toLocaleLowerCase().includes(query)) return false;
     if (selectedKind.value === "all") return true;
     return entry.type === "file" && (props.mediaKind(entry) ?? "other") === selectedKind.value;
-  }).toSorted((left, right) => Number(right.type === "directory") - Number(left.type === "directory")
-    || (sortOrder.value === "asc" ? 1 : -1) * (left.name.localeCompare(right.name, "vi", { numeric: true }) || left.path.localeCompare(right.path)));
+  }).toSorted((left, right) => Number(right.type === "directory") - Number(left.type === "directory") || left.name.localeCompare(right.name, "zh-CN", { numeric: true }));
 });
 
 function selectDirectory(entry: DirectoryEntry) {
@@ -186,7 +184,6 @@ function selectDirectory(entry: DirectoryEntry) {
 
 function navigateTo(path: string) {
   if (navigationLocked.value) return;
-  if (folder.value !== path) searchQuery.value = "";
   folder.value = path;
   selectedKind.value = "all";
 }
@@ -197,6 +194,13 @@ function openEntry(entry: AssetEntry) {
     if (!props.selecting && props.canSelect(entry)) emit("select", entry);
   }
   else if (props.mediaKind(entry)) emit("preview", entry);
+}
+
+function clearSearch(event: Event) {
+  if (searchQuery.value) {
+    event.stopPropagation();
+    searchQuery.value = "";
+  }
 }
 
 function typeLabel(entry: AssetEntry) {
@@ -214,11 +218,15 @@ watch(() => props.newFolderParent, async parent => {
 watch(allEntries, () => {
   if (folder.value !== "." && !currentDirectory.value) folder.value = ".";
 });
+
+// 进入子文件夹时展开其上级目录，保证目录树中的当前位置可见。
+watch(folder, path => {
+  const parent = path.split("/").slice(0, -1).join("/");
+  if (parent) emit("expandFolder", parent);
+});
 </script>
 
 <style scoped lang="scss">
-.sortRow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; color: var(--el-text-color-regular); font-size: 13px; }
-.sortRow :deep(.el-select) { width: 128px; }
 .assetBrowser {
   display: flex;
   flex: 1;
@@ -460,6 +468,7 @@ watch(allEntries, () => {
 
           &:hover { border-color: var(--el-border-color); }
           &:focus-within { border-color: var(--el-color-primary-light-5); }
+          &.picked { border-color: var(--el-color-primary); box-shadow: inset 0 0 0 1px var(--el-color-primary); }
 
           .assetOpen {
             display: block;
@@ -516,6 +525,22 @@ watch(allEntries, () => {
                 background: var(--el-bg-color-overlay);
 
                 svg { margin-left: 2px; }
+              }
+
+              .selectionBadge {
+                position: absolute;
+                inset-block-start: 8px;
+                inset-inline-end: 8px;
+                display: grid;
+                place-items: center;
+                min-width: 24px;
+                height: 24px;
+                padding-inline: 5px;
+                border-radius: 12px;
+                background: var(--el-color-primary);
+                color: var(--el-color-white);
+                font-size: 12px;
+                font-weight: 600;
               }
 
               .mediaBadge {

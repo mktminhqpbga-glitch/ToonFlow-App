@@ -2,19 +2,24 @@ import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { Rule } from "@form-create/element-ui";
 import type { BrowserFfmpegRequest, FfmpegFactory, FfmpegRemoteEvent } from "@toonflow/ffmpeg/types";
 import type { Stats } from "@toonflow/file";
+import type { LocalModelClient } from "@toonflow/plugin-server/localModelClient";
 import { z } from "zod";
+import { localModelDefinitionsSchema, type LocalModelDefinition } from "@toonflow/plugin-server/localModels";
 
 export type { ToolDefinition } from "@earendil-works/pi-coding-agent";
+export { localModelId, packLocalTensor, unpackLocalTensor } from "@toonflow/plugin-server/localModelClient";
+export type { LocalModelDefinition, LocalModelItem, LocalModelRunRequest, LocalModelRunResult, LocalModelTensor, LocalModelTensorType } from "@toonflow/plugin-server/localModelClient";
 export type { FfmpegFactory, FfmpegCommand, FfprobeData } from "@toonflow/ffmpeg/types";
 
 export const asrRequestSchema = z.strictObject({
   path: z.string().min(1).max(4096).refine(path => !/^(?:[\\/]|[a-z][a-z\d+.-]*:)/i.test(path)
-    && !path.replaceAll("\\", "/").split("/").includes(".."), "Đường dẫn âm thanh phải nằm trong workspace"),
+    && !path.replaceAll("\\", "/").split("/").includes(".."), "音频路径必须位于工作区内"),
   lang: z.string().min(1).max(100).optional(),
 });
 
 export const toolNameSchema = z.string().max(96).regex(/^[a-z][a-zA-Z0-9]*$/);
 export const toolMetadataSchema = z.object({
+  localModels: localModelDefinitionsSchema.optional(),
   name: toolNameSchema,
   version: z.string().trim().min(1).max(100).default(""),
   displayName: z.string().trim().min(1).max(100),
@@ -22,13 +27,14 @@ export const toolMetadataSchema = z.object({
   prompt: z.string().max(20000).default(""),
   readme: z.string().max(200000).default(""),
   components: z.array(z.string().max(96).regex(/^[a-z][a-zA-Z0-9_]*$/)).max(100)
-    .refine(names => new Set(names).size === names.length, "Tên component công cụ không được trùng").default([]),
+    .refine(names => new Set(names).size === names.length, "工具组件名称不能重复").default([]),
   author: z.string().max(100),
   github: z.string().refine(value => !value || (URL.canParse(value) && new URL(value).origin === "https://github.com" && !new URL(value).username && !new URL(value).password)),
   configRules: z.array(z.record(z.string(), z.json())).max(100),
 });
 
 export interface ToolMetadata {
+  localModels?: LocalModelDefinition[];
   name: string;
   version?: string;
   displayName: string;
@@ -78,7 +84,6 @@ export interface CanvasContext extends CanvasInfo {
 }
 
 export interface MediaModel {
-  configured?: boolean;
   rules?: Rule[];
   supportsPrice?: boolean;
   providerId: string;
@@ -88,10 +93,8 @@ export interface MediaModel {
   type: "image" | "video" | "audio";
   mode?: unknown;
   imageSizes?: string[];
-  localImageSizing?: boolean;
   imageRatios?: string[];
-  durationResolutionMap?: { duration: number[]; resolution: string[] }[];
-  referenceLimits?: { maxReferences: number; maxReferenceBytes: number; allowedMimeTypes: string[] };
+  durationResolutionMap?: { duration: number[]; resolution: string[]; ratio?: string[] }[];
   audio?: boolean | "optional";
   voices?: { title: string; voice: string }[];
 }
@@ -208,6 +211,11 @@ export interface ToolFiles {
 }
 
 export interface ToolContext {
+  model: LocalModelClient & {
+    register(definition: LocalModelDefinition): Promise<void>;
+    update(definition: LocalModelDefinition): Promise<void>;
+    remove(id: string): Promise<void>;
+  };
   /** 平台要求模型请求统一路由时，阻止插件直接使用独立供应商凭据。 */
   requireDirectModelAccess?(): void;
   asr: {

@@ -1,9 +1,10 @@
 import axios from "axios";
-import { normalizeLocale } from "@toonflow/i18n";
+import type { Locale } from "@toonflow/i18n";
 import { computed, nextTick, ref, watch } from "vue";
 import { ElMessage } from "element-plus";
 import { getNodeModelKey, invalidateNodeModels, readNodeModels, subscribeNodeModels } from "@toonflow/nodes-scaffold/nodeAi";
 import { canvasShortcutFields, defaultCanvasShortcuts, getShortcutBindings, isShortcutAllowed, normalizeShortcut, type CanvasShortcuts } from "@/lib/canvasShortcuts";
+import { resolveCanvasLayout } from "@/lib/canvasLayouts";
 import { normalizeNodeMenu, type StoredNodeMenuItem } from "@toonflow/server/nodeMenu";
 import { nodeToolPermissionsSchema } from "@toonflow/tool-canvas/runtime";
 import type { ReasoningEfforts, ThinkingLevel } from "@toonflow/server/modelReasoning";
@@ -38,30 +39,21 @@ export const settingsStorage = {
     if (stores && Object.hasOwn(stores, key)) return JSON.stringify(stores[key]);
     if (publicWeb.value) return null;
     // ACT: 只迁移当前来源可读取的旧缓存，保留原值；不同端口的 localStorage 不能互读。
-    try {
-      const value = localStorage.getItem(key);
-      if (value !== null) settingsStorage.setItem(key, value);
-      return value;
-    } catch { return null; }
+    const value = localStorage.getItem(key);
+    if (value !== null) settingsStorage.setItem(key, value);
+    return value;
   },
   setItem(key: string, value: string) {
     settings.value.stores = { ...(settings.value.stores as Record<string, unknown> | undefined), [key]: JSON.parse(value) };
   },
 };
 
-export const uiLanguages = [
-  { code: "en", name: "English", flag: "us" },
-  { code: "zh-CN", name: "简体中文", flag: "cn" },
-  { code: "vi", name: "Tiếng Việt", flag: "vn" },
-] as const;
-type UiLanguage = (typeof uiLanguages)[number]["code"];
-export const defaultUiSettings = { theme: "dark", language: "vi" as UiLanguage, primaryColor: "#409eff", fontScale: 100, mobileScale: 75, radius: 8, startupAnimation: true };
+export const defaultUiSettings = { theme: "dark", language: "vi", primaryColor: "#409eff", fontScale: 100, mobileScale: 75, radius: 8, startupAnimation: true };
 export const uiSettings = computed(() => {
   const raw = settings.value.ui;
   const ui = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
-  const language = normalizeLocale(ui.language);
   return {
-    language: uiLanguages.find(option => option.code === (language === "zh-TW" ? "zh-CN" : language))?.code ?? defaultUiSettings.language,
+    language: "vi" as Locale | "system",
     theme: ui.theme === "light" || ui.theme === "dark" || ui.theme === "system" ? ui.theme : defaultUiSettings.theme,
     primaryColor: typeof ui.primaryColor === "string" && /^#[\da-f]{6}$/i.test(ui.primaryColor) ? ui.primaryColor : defaultUiSettings.primaryColor,
     fontScale: typeof ui.fontScale === "number" && Number.isFinite(ui.fontScale) ? Math.min(125, Math.max(85, ui.fontScale)) : defaultUiSettings.fontScale,
@@ -89,6 +81,8 @@ export const generalSettings = computed(() => {
   return {
     nodeMenu: normalizeNodeMenu(general.nodeMenu),
     agentNotificationsEnabled: general.agentNotificationsEnabled !== false,
+    assetFoldersExpanded: general.assetFoldersExpanded === true,
+    canvasLayoutMode: resolveCanvasLayout(general.canvasLayoutMode),
     canvasCompositingEnabled: general.canvasCompositingEnabled === true,
     canvasEdgeAnimationEnabled: general.canvasEdgeAnimationEnabled !== false,
     canvasEdgeColorMode: general.canvasEdgeColorMode === "none" || general.canvasEdgeColorMode === "custom" ? general.canvasEdgeColorMode : "theme",
@@ -106,6 +100,38 @@ export const generalSettings = computed(() => {
 export function updateGeneralSettings(patch: Omit<Partial<typeof generalSettings.value>, "nodeMenu"> & { nodeMenu?: StoredNodeMenuItem[] }) {
   const current = settings.value.general;
   settings.value = { ...settings.value, general: { ...(current && typeof current === "object" && !Array.isArray(current) ? current : {}), ...patch } };
+}
+
+type MediaCostReminder = { remindersEnabled: boolean; reminderAmount: number };
+
+function isSettingsRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+export function getMediaCostReminder(providerId?: string): MediaCostReminder {
+  const reminders = settings.value.mediaCostReminders;
+  const saved = providerId !== undefined && isSettingsRecord(reminders) && Object.hasOwn(reminders, providerId) ? reminders[providerId] : undefined;
+  const preference = isSettingsRecord(saved) ? saved : {};
+  const amount = preference.reminderAmount;
+  return {
+    remindersEnabled: preference.remindersEnabled !== false,
+    reminderAmount: typeof amount === "number" && Number.isFinite(amount) && amount >= 0 ? amount : 30,
+  };
+}
+
+export async function saveMediaCostReminder(providerId: string, preference: MediaCostReminder) {
+  if (typeof providerId !== "string" || !providerId.trim()) throw new Error("供应商 ID 无效");
+  if (!preference || typeof preference.remindersEnabled !== "boolean" || !Number.isFinite(preference.reminderAmount) || preference.reminderAmount < 0) {
+    throw new Error("当前供应商配置格式无效");
+  }
+  const { remindersEnabled, reminderAmount } = preference;
+  await saveSettings(current => {
+    const reminders = current.mediaCostReminders;
+    if (reminders !== undefined && !isSettingsRecord(reminders)) throw new Error("媒体供应商配置格式无效");
+    const saved = reminders && Object.hasOwn(reminders, providerId) ? reminders[providerId] : undefined;
+    if (isSettingsRecord(saved) && saved.remindersEnabled === remindersEnabled && saved.reminderAmount === reminderAmount) return;
+    return { mediaCostReminders: { ...reminders, [providerId]: { remindersEnabled, reminderAmount } } };
+  });
 }
 
 export const privacySettings = computed(() => {
@@ -128,7 +154,6 @@ export const customProviders = computed<CustomProvider[]>(() => {
   const accountProvider = settings.value.toonflowProvider as CustomProvider | null | undefined;
   if (toonflowAccountToken.value && (accountProvider?.id === "Toonflow" || accountProvider?.id === "toonflow")) providers.unshift(accountProvider);
   return providers.filter((item): item is CustomProvider => !!item && typeof item.id === "string" && typeof item.label === "string" && Array.isArray(item.models)
-    && !/^(?:aibr|aibridge|aibridgelocal)$/i.test(item.id)
     && item.models.every((model: CustomProviderModel) => !!model && typeof model.id === "string" && typeof model.label === "string"));
 });
 
@@ -169,10 +194,9 @@ export async function refreshToonflowProvider() {
   }
 }
 
-type ResolvedAiModel = { legacyProviderIds?: string[]; supportsAgent?: boolean; providerId: string; providerLabel: string; modelId: string; routeId?: string; label: string; contextWindow: number; reasoningLevels: ThinkingLevel[] };
+type ResolvedAiModel = { providerId: string; providerLabel: string; modelId: string; routeId?: string; label: string; contextWindow: number; reasoningLevels: ThinkingLevel[] };
 const availableModels = ref<ResolvedAiModel[]>([]);
-export const mac2ApiTextChoices = computed(() => availableModels.value.filter(model => model.providerId === "mac2ApiText"));
-export const modelChoices = computed(() => availableModels.value.filter(model => model.supportsAgent !== false).map(model => ({ ...model, value: getNodeModelKey(model) })));
+export const modelChoices = computed(() => availableModels.value.map(model => ({ ...model, value: getNodeModelKey(model) })));
 
 function applyModelReasoning(models: ResolvedAiModel[]) {
   availableModels.value = models;
@@ -191,17 +215,17 @@ subscribeNodeModels(type => {
 
 export async function loadSettings() {
   if (settingsReady) return;
-  const { data, headers } = await axios.get("/api/settings/get", { headers: { "Cache-Control": "no-cache", "x-toonflow-workspace": "1" }, timeout: 15000 });
+  const { data, headers } = await axios.get("/api/settings/get", { headers: { "Cache-Control": "no-cache", "x-toonflow-workspace": "1" } });
   if (settingsReady) return;
-  if (data?.code !== 200 || !data.data || typeof data.data !== "object" || Array.isArray(data.data)) {
-    throw new Error("Không đọc được cài đặt. Hãy mở lại MacFlow.");
+  if (data.code !== 200 || !data.data || typeof data.data !== "object" || Array.isArray(data.data)) {
+    throw new Error("读取设置失败");
   }
   settings.value = data.data;
   settingsRevision = headers["x-toonflow-settings-revision"] === undefined ? undefined : Number(headers["x-toonflow-settings-revision"]);
+  await refreshModelChoices();
   // 等初始化引发的监听执行完，再允许自动保存。
   await nextTick();
   settingsReady = true;
-  void refreshModelChoices().catch(() => {});
   void refreshToonflowProvider();
 }
 
@@ -217,7 +241,7 @@ export function saveSettings(update?: (current: Record<string, unknown>) => Reco
     const requestedProviders = providerFields.map(field => JSON.stringify(requestedSettings[field]));
     const requestedNodeMenu = JSON.stringify(((patch?.general ?? settings.value.general) as { nodeMenu?: unknown } | undefined)?.nodeMenu);
     const { data, headers } = await axios.put<{ code: number; data: { customProviders?: CustomProvider[]; mediaProviderConfigs?: Record<string, unknown>; toonflowProvider?: CustomProvider | null; nodeMenu?: StoredNodeMenuItem[] | null; aiModels?: ResolvedAiModel[]; multiTenantEnabled?: boolean } | null }>(
-      "/api/settings/save", { settings: requestedSettings, ...(settingsRevision === undefined ? {} : { expectedRevision: settingsRevision }) }, { signal, timeout: 20000, headers: { "x-toonflow-workspace": "1" } },
+      "/api/settings/save", { settings: requestedSettings, ...(settingsRevision === undefined ? {} : { expectedRevision: settingsRevision }) }, { signal, headers: { "x-toonflow-workspace": "1" } },
     );
     signal?.throwIfAborted();
     if (data.code !== 200) throw new Error("保存设置失败");
@@ -266,7 +290,7 @@ watch(settings, () => {
   if (!settingsReady || applyingSettings) return;
   void saveSettings().catch(error => {
     ElMessage.error(axios.isAxiosError(error) && error.response?.status === 409
-      ? "Cài đặt đã thay đổi ở cửa sổ khác. Hãy tải lại trước khi chỉnh tiếp." : "Chưa lưu được cài đặt. Hãy kiểm tra kết nối rồi thử lại.");
+      ? "设置已更新，请重新读取后保存" : "设置保存失败，请稍后重试");
   });
 }, { deep: true, flush: "sync" });
 

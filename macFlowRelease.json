@@ -1,4 +1,0 @@
-{
-  "version": "2.0.5",
-  "notes": "Hợp nhất Muse Text trùng endpoint và khóa; giữ model cũ riêng biệt; nhận diện model cũ an toàn; Huobao không tự đổi cấu hình văn bản, không tự retry Agent và báo lỗi AI rõ bằng tiếng Việt."
-}

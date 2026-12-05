@@ -1,0 +1,1 @@
+{"name":"toonflowHuobaoDramaPlugin","version":"5.0.4","type":"module","dependencies":{"@toonflow/nodes-scaffold":"workspace:*","@toonflow/node-shared":"workspace:*","@toonflow/i18n":"workspace:*","@toonflow/assets":"workspace:*"}}

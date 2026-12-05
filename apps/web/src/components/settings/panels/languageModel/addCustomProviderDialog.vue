@@ -1,135 +1,176 @@
 <template>
   <el-dialog
     v-model="visible"
-    :title="provider ? 'Sửa nhà cung cấp' : 'Thêm nhà cung cấp tùy chỉnh'"
-    width="min(760px, 94vw)"
+    class="providerDialog"
+    :title="provider ? '编辑供应商' : '添加供应商'"
+    :width="provider ? 'min(760px, calc(100vw - 32px))' : 'min(960px, calc(100vw - 32px))'"
     alignCenter
     appendToBody
     destroyOnClose
     :closeOnClickModal="false"
-    :closeOnPressEscape="!saving"
-    :showClose="!saving"
+    :closeOnPressEscape="!saving && !builtinSaving"
+    :showClose="!saving && !builtinSaving"
     @closed="resetForm">
-    <el-scrollbar maxHeight="65vh">
-      <el-form ref="providerForm" :model="form" :rules="rules" labelPosition="top" :disabled="saving" class="customProviderForm">
-        <div class="formGrid">
-          <el-form-item label="Provider ID" prop="id"><el-input v-model="form.id" placeholder="Ví dụ myProvider" /></el-form-item>
-          <el-form-item label="Tên hiển thị" prop="label"><el-input v-model="form.label" placeholder="Tên hiển thị của nhà cung cấp" /></el-form-item>
-          <el-form-item label="Địa chỉ API" prop="apiUrl"><el-input v-model="form.apiUrl" dir="ltr" placeholder="https://api.example.com/v1" /></el-form-item>
-          <el-form-item label="Giao thức API" prop="protocol">
-            <el-select v-model="form.protocol" aria-label="Giao thức API">
-              <el-option v-for="protocol in protocols" :key="protocol" :label="protocol" :value="protocol" />
-            </el-select>
-          </el-form-item>
-        </div>
-        <el-form-item label="Khóa API" prop="apiKey">
-          <el-input v-model="form.apiKey" type="password" dir="ltr" showPassword autocomplete="off" placeholder="Có thể để trống nếu dịch vụ nội bộ không yêu cầu xác thực" />
-        </el-form-item>
-        <el-form-item label="Header yêu cầu tùy chỉnh" prop="headers" class="requestHeaders">
-          <div class="headersEditor">
-            <div v-for="item in form.headers" :key="item.key" class="headerRow">
-              <el-input v-model="item.name" class="headerName" dir="ltr" autocomplete="off" placeholder="Tên header" aria-label="Tên header" />
-              <el-input v-model="item.value" type="password" dir="ltr" showPassword autocomplete="off" placeholder="Giá trị header (có thể để trống)" aria-label="Giá trị header" />
-              <el-button text type="danger" :icon="IconTrash" aria-label="Xóa header" @click="form.headers = form.headers.filter(header => header.key !== item.key)" />
-            </div>
-            <el-button text :icon="IconPlus" @click="addRequestHeader">Thêm header</el-button>
-          </div>
-        </el-form-item>
-        <div class="modelHeader">
-          <el-text tag="strong">Danh sách mô hình</el-text>
-          <el-button :icon="IconDownload" :loading="fetching" @click="fetchModels()">Lấy danh sách mô hình</el-button>
-        </div>
-        <div class="modelList">
-          <div v-for="item in models" :key="item.key" class="modelItem">
-            <div class="modelRow">
-              <el-input v-model="item.id" placeholder="ID mô hình" aria-label="ID mô hình" />
-              <el-input v-model="item.label" placeholder="Tên hiển thị" aria-label="Tên hiển thị của mô hình" />
-              <el-button
-                text
-                :icon="expandedModels.has(item.key) ? IconChevronUp : IconChevronDown"
-                :aria-expanded="expandedModels.has(item.key)"
-                aria-label="Mở rộng cấu hình mô hình"
-                @click="expandedModels.has(item.key) ? expandedModels.delete(item.key) : expandedModels.add(item.key)" />
-              <el-button
-                text
-                type="danger"
-                :icon="IconTrash"
-                aria-label="Xóa mô hình"
-                @click="models = models.filter((model) => model.key !== item.key)" />
-            </div>
-            <div v-if="expandedModels.has(item.key)" class="modelSettings">
-              <div class="formGrid tokenSettings">
-                <el-form-item label="Cửa sổ ngữ cảnh">
-                  <el-input-number
-                    v-model="item.contextWindow"
-                    :min="1"
-                    :max="Number.MAX_SAFE_INTEGER"
-                    :precision="0"
-                    controlsPosition="right"
-                    placeholder="Chưa đặt"
-                    aria-label="Cửa sổ ngữ cảnh" />
-                </el-form-item>
-                <el-form-item label="Số token đầu ra tối đa">
-                  <el-input-number
-                    v-model="item.maxOutputTokens"
-                    :min="1"
-                    :max="Number.MAX_SAFE_INTEGER"
-                    :precision="0"
-                    controlsPosition="right"
-                    placeholder="Chưa đặt"
-                    aria-label="Số token đầu ra tối đa" />
-                </el-form-item>
-              </div>
-              <el-form-item class="reasoningMode" label="Mức độ suy luận">
-                <el-select :modelValue="getReasoningMode(item)" aria-label="Cách cấu hình mức độ suy luận" @update:modelValue="setReasoningMode(item, $event)">
-                  <el-option label="Theo danh mục mô hình" value="inherit" />
-                  <el-option label="Tắt mức độ suy luận" value="disabled" />
-                  <el-option label="Mức tùy chỉnh" value="custom" />
+    <el-tabs v-if="!provider" v-model="addMode" class="providerTabs">
+      <el-tab-pane label="内置供应商" name="builtin" :disabled="busy" />
+      <el-tab-pane label="自定义供应商" name="custom" :disabled="busy" />
+    </el-tabs>
+    <div class="providerLayout" :class="{ providerEditing: !!provider || addMode === 'custom' }">
+      <aside v-if="!provider && addMode === 'builtin'" class="providerSidebar" aria-label="选择厂商">
+        <button
+          v-for="item in vendors"
+          :key="item.id"
+          class="providerItem"
+          type="button"
+          :title="item.description || item.name"
+          :disabled="busy"
+          :aria-pressed="addMode === 'builtin' && selectedProvider === item.id"
+          @click="selectedProvider = item.id">
+          <modelIcon :model="item.id" :size="18" />
+          <span>{{ item.name }}</span>
+        </button>
+      </aside>
+      <el-scrollbar class="providerDetails">
+        <template v-if="!provider && addMode === 'builtin'">
+          <section v-if="listLoading || sourceLoading || listError || sourceError || !vendors.length" class="providerContent" :aria-busy="listLoading || sourceLoading">
+            <el-text v-if="listLoading || sourceLoading" type="info">正在获取…</el-text>
+            <template v-else-if="listError || sourceError">
+              <el-alert :title="listError || sourceError" type="error" :closable="false" showIcon />
+              <el-button @click="listError ? listRefresh++ : sourceRefresh++">重试</el-button>
+            </template>
+            <el-text v-else type="info">暂无供应商</el-text>
+          </section>
+          <addProviderDialog
+            v-else
+            ref="builtinForm"
+            v-model="visible"
+            :provider="activeProvider"
+            v-model:saving="builtinSaving"
+            v-model:fetching="builtinFetching" />
+        </template>
+        <section v-else class="providerContent">
+          <el-form ref="providerForm" :model="form" :rules="rules" labelPosition="top" :disabled="saving" class="customProviderForm">
+            <h4 class="sectionTitle">连接配置</h4>
+            <div class="formGrid">
+              <el-form-item label="Provider ID" prop="id"><el-input v-model="form.id" placeholder="例如 myProvider" /></el-form-item>
+              <el-form-item label="显示名称" prop="label"><el-input v-model="form.label" placeholder="供应商的显示名称" /></el-form-item>
+              <el-form-item label="API 地址" prop="apiUrl" required><el-input v-model="form.apiUrl" dir="ltr" placeholder="https://api.example.com/v1" /></el-form-item>
+              <el-form-item label="API 协议" prop="protocol" required>
+                <el-select v-model="form.protocol" aria-label="API 协议">
+                  <el-option v-for="protocol in protocols" :key="protocol" :label="protocol" :value="protocol" />
                 </el-select>
               </el-form-item>
-              <div v-if="getReasoningMode(item) === 'custom'" class="reasoningSettings">
-                <div class="reasoningChoices" aria-label="Các mức suy luận được hỗ trợ">
-                  <el-checkbox
-                    v-for="level in thinkingLevels"
-                    :key="level"
-                    class="reasoningChoice"
-                    border
-                    :modelValue="hasReasoningLevel(item, level)"
-                    @update:modelValue="setReasoningLevel(item, level, !!$event)">
-                    {{ thinkingLevelLabels[level] }}
-                  </el-checkbox>
+            </div>
+            <el-form-item label="API 密钥" prop="apiKey">
+              <el-input v-model="form.apiKey" type="password" dir="ltr" showPassword autocomplete="off" placeholder="本地无鉴权服务可留空" />
+            </el-form-item>
+            <el-form-item label="自定义请求头" prop="headers" class="requestHeaders">
+              <div class="headersEditor">
+                <div v-for="item in form.headers" :key="item.key" class="headerRow">
+                  <el-input v-model="item.name" class="headerName" dir="ltr" autocomplete="off" placeholder="请求头名称" aria-label="请求头名称" />
+                  <el-input v-model="item.value" type="password" dir="ltr" showPassword autocomplete="off" placeholder="请求头值（可留空）" aria-label="请求头值" />
+                  <el-button text type="danger" :icon="IconTrash" aria-label="删除请求头" @click="form.headers = form.headers.filter(header => header.key !== item.key)" />
                 </div>
-                <el-text type="info" size="small">Chọn các mức được hỗ trợ và nhập giá trị cho API; có thể để trống off để không chỉ định mức.</el-text>
-                <div class="reasoningMappings">
-                  <div v-for="level in thinkingLevels.filter(level => hasReasoningLevel(item, level))" :key="level" class="reasoningRow">
-                    <div class="reasoningLevel">
-                      <span>{{ thinkingLevelLabels[level] }}</span>
-                      <span class="reasoningKey">{{ level }}</span>
+                <el-button text :icon="IconPlus" @click="addRequestHeader">添加请求头</el-button>
+              </div>
+            </el-form-item>
+            <div class="modelHeader">
+              <el-text tag="strong">模型列表</el-text>
+              <el-button :icon="IconDownload" :loading="fetching" @click="fetchModels()">获取模型列表</el-button>
+            </div>
+            <div class="modelList">
+              <div v-for="item in models" :key="item.key" class="modelItem">
+                <div class="modelRow">
+                  <el-input v-model="item.id" placeholder="模型 ID" aria-label="模型 ID" />
+                  <el-input v-model="item.label" placeholder="显示名称" aria-label="模型显示名称" />
+                  <el-button
+                    text
+                    :icon="expandedModels.has(item.key) ? IconChevronUp : IconChevronDown"
+                    :aria-expanded="expandedModels.has(item.key)"
+                    aria-label="展开模型设置"
+                    @click="expandedModels.has(item.key) ? expandedModels.delete(item.key) : expandedModels.add(item.key)" />
+                  <el-button
+                    text
+                    type="danger"
+                    :icon="IconTrash"
+                    aria-label="删除模型"
+                    @click="models = models.filter((model) => model.key !== item.key)" />
+                </div>
+                <div v-if="expandedModels.has(item.key)" class="modelSettings">
+                  <div class="formGrid tokenSettings">
+                    <el-form-item label="上下文窗口">
+                      <el-input-number
+                        v-model="item.contextWindow"
+                        :min="1"
+                        :max="Number.MAX_SAFE_INTEGER"
+                        :precision="0"
+                        controlsPosition="right"
+                        placeholder="未设置"
+                        aria-label="上下文窗口" />
+                    </el-form-item>
+                    <el-form-item label="最大输出 token">
+                      <el-input-number
+                        v-model="item.maxOutputTokens"
+                        :min="1"
+                        :max="Number.MAX_SAFE_INTEGER"
+                        :precision="0"
+                        controlsPosition="right"
+                        placeholder="未设置"
+                        aria-label="最大输出 token" />
+                    </el-form-item>
+                  </div>
+                  <el-form-item class="reasoningMode" label="思考强度档位">
+                    <el-select :modelValue="getReasoningMode(item)" aria-label="思考强度配置方式" @update:modelValue="setReasoningMode(item, $event)">
+                      <el-option label="继承模型目录" value="inherit" />
+                      <el-option label="禁用思考强度" value="disabled" />
+                      <el-option label="自定义档位" value="custom" />
+                    </el-select>
+                  </el-form-item>
+                  <div v-if="getReasoningMode(item) === 'custom'" class="reasoningSettings">
+                    <div class="reasoningChoices" aria-label="支持的思考档位">
+                      <el-checkbox
+                        v-for="level in thinkingLevels"
+                        :key="level"
+                        class="reasoningChoice"
+                        border
+                        :modelValue="hasReasoningLevel(item, level)"
+                        @update:modelValue="setReasoningLevel(item, level, !!$event)">
+                        {{ thinkingLevelLabels[level] }}
+                      </el-checkbox>
                     </div>
-                    <el-input
-                      :modelValue="getReasoningValue(item, level)"
-                      :placeholder="level === 'off' ? 'Để trống để dùng mặc định của giao thức' : 'Giá trị API, ví dụ ' + level"
-                      :aria-label="level + ' - giá trị API'"
-                      @update:modelValue="setReasoningValue(item, level, $event)" />
+                    <el-text type="info" size="small">勾选支持的档位并填写接口值；off 可留空，不指定强度值。</el-text>
+                    <div class="reasoningMappings">
+                      <div v-for="level in thinkingLevels.filter(level => hasReasoningLevel(item, level))" :key="level" class="reasoningRow">
+                        <div class="reasoningLevel">
+                          <span>{{ thinkingLevelLabels[level] }}</span>
+                          <span class="reasoningKey">{{ level }}</span>
+                        </div>
+                        <el-input
+                          :modelValue="getReasoningValue(item, level)"
+                          :placeholder="level === 'off' ? '留空使用协议默认值' : '接口值，例如 ' + level"
+                          :aria-label="level + ' 接口值'"
+                          @update:modelValue="setReasoningValue(item, level, $event)" />
+                      </div>
+                    </div>
                   </div>
                 </div>
               </div>
             </div>
-          </div>
-        </div>
-        <el-button class="manualAdd" :icon="IconPlus" @click="addManualModel">Thêm mô hình thủ công</el-button>
-        <el-alert v-if="formError" :title="formError" type="error" :closable="false" showIcon />
-      </el-form>
-    </el-scrollbar>
+            <el-button class="manualAdd" :icon="IconPlus" @click="addManualModel">手动添加模型</el-button>
+            <el-alert v-if="formError" :title="formError" type="error" :closable="false" showIcon />
+          </el-form>
+        </section>
+      </el-scrollbar>
+    </div>
     <template #footer>
-      <el-button :disabled="saving" @click="visible = false">Hủy</el-button>
-      <el-button type="primary" :loading="saving" :disabled="fetching" @click="addProvider">
-        {{ provider ? "Lưu thay đổi" : "Xác nhận thêm nhà cung cấp" }}
+      <el-button :disabled="saving || builtinSaving" @click="visible = false">取消</el-button>
+      <el-button type="primary" :loading="saving || builtinSaving" :disabled="!provider && addMode === 'builtin' ? !builtinForm?.canSubmit : fetching" @click="submitProvider">
+        {{ provider ? "保存修改" : "添加供应商" }}
       </el-button>
     </template>
   </el-dialog>
-  <el-dialog v-model="resultsVisible" title="Chọn mô hình cần thêm" width="min(680px, 92vw)" alignCenter appendToBody destroyOnClose>
-    <el-input v-model="modelSearch" clearable :prefixIcon="IconSearch" placeholder="Tìm ID hoặc tên hiển thị của mô hình" aria-label="Tìm mô hình" />
+  <el-dialog v-model="resultsVisible" title="选择要添加的模型" width="min(680px, 92vw)" alignCenter appendToBody destroyOnClose>
+    <el-input v-model="modelSearch" clearable :prefixIcon="IconSearch" placeholder="搜索模型 ID 或显示名称" aria-label="搜索模型" />
     <div class="modelResults">
       <el-auto-resizer>
         <template #default="{ height, width }">
@@ -145,10 +186,10 @@
         </template>
       </el-auto-resizer>
     </div>
-    <el-text type="info">{{ filteredModels.length }} kết quả, đã chọn {{ selectedIds.size }} mô hình</el-text>
+    <el-text type="info">{{ filteredModels.length }} 个结果，已勾选 {{ selectedIds.size }} 个</el-text>
     <template #footer>
-      <el-button @click="resultsVisible = false">Hủy</el-button>
-        <el-button type="primary" :disabled="!selectedIds.size" @click="addSelectedModels">Thêm mô hình đã chọn ({{ selectedIds.size }})</el-button>
+      <el-button @click="resultsVisible = false">取消</el-button>
+      <el-button type="primary" :disabled="!selectedIds.size" @click="addSelectedModels">添加勾选的模型（{{ selectedIds.size }}）</el-button>
     </template>
   </el-dialog>
 </template>
@@ -167,11 +208,21 @@ import {
   IconSearch,
 } from "@tabler/icons-vue";
 import { saveSettings, type CustomProvider, type CustomProviderModel } from "@/stores/settings";
-import { languageProviders } from "@toonflow/providers";
+import { useBuiltinProviders, type BuiltinLanguageProvider } from "@/lib/builtinProviders";
+import { modelIcon } from "@toonflow/model-icons";
 import { thinkingLevels, type ThinkingLevel, type ReasoningEfforts } from "@toonflow/server/modelReasoning";
+import addProviderDialog from "./addProviderDialog.vue";
 
 const props = defineProps<{ provider?: CustomProvider }>();
 const visible = defineModel<boolean>({ default: false });
+const addMode = ref<"builtin" | "custom">("builtin");
+const { vendors, selectedProvider, activeProvider, listLoading, sourceLoading, listError, sourceError, listRefresh, sourceRefresh } = useBuiltinProviders<BuiltinLanguageProvider>(
+  "language", () => visible.value && !props.provider && addMode.value === "builtin",
+);
+const builtinForm = ref<InstanceType<typeof addProviderDialog>>();
+const builtinSaving = ref(false);
+const builtinFetching = ref(false);
+const busy = computed(() => saving.value || fetching.value || builtinSaving.value || builtinFetching.value);
 const providerForm = ref<FormInstance>();
 const form = reactive({ id: "", label: "", apiUrl: "", protocol: "openai-completions", apiKey: "", headers: [] as { key: string; name: string; value: string }[] });
 const models = ref<(CustomProviderModel & { key: string })[]>([]);
@@ -180,7 +231,7 @@ const fetchedModels = shallowRef<CustomProviderModel[]>([]);
 const selectedIds = ref(new Set<string>());
 const modelSearch = ref("");
 const saving = ref(false);
-const thinkingLevelLabels: Record<ThinkingLevel, string> = { off: "Tắt", minimal: "Tối thiểu", low: "Thấp", medium: "Trung bình", high: "Cao", xhigh: "Rất cao", max: "Cao nhất" };
+const thinkingLevelLabels: Record<ThinkingLevel, string> = { off: "关闭", minimal: "最小", low: "低", medium: "中", high: "高", xhigh: "极高", max: "最高" };
 const protocols = ["openai-completions", "openai-responses", "anthropic-messages"];
 const addedIds = computed(() => new Set(models.value.map((item) => item.id.trim())));
 const filteredModels = computed(() => {
@@ -202,8 +253,8 @@ const resultColumns = computed<Column[]>(() => [
         },
       }),
   },
-  { key: "id", dataKey: "id", title: "ID mô hình", width: 240, flexGrow: 1 },
-  { key: "label", dataKey: "label", title: "Tên hiển thị", width: 200, flexGrow: 1 },
+  { key: "id", dataKey: "id", title: "模型 ID", width: 240, flexGrow: 1 },
+  { key: "label", dataKey: "label", title: "显示名称", width: 200, flexGrow: 1 },
 ]);
 const resultsVisible = ref(false);
 const fetching = ref(false);
@@ -211,10 +262,10 @@ const formError = ref("");
 let request: AbortController | undefined;
 const rules: FormRules = {
   id: [
-    { required: true, message: "Hãy nhập Provider ID", trigger: "blur" },
-    { pattern: /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/, message: "Chỉ hỗ trợ chữ cái, chữ số, dấu chấm, gạch dưới và gạch ngang", trigger: "blur" },
+    { required: true, message: "请输入 Provider ID", trigger: "blur" },
+    { pattern: /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/, message: "仅支持字母、数字、点、下划线和短横线", trigger: "blur" },
   ],
-  label: [{ required: true, whitespace: true, message: "Hãy nhập tên hiển thị", trigger: "blur" }],
+  label: [{ required: true, whitespace: true, message: "请输入显示名称", trigger: "blur" }],
   apiUrl: [
     {
       validator: (_rule, value, callback) => {
@@ -223,7 +274,7 @@ const rules: FormRules = {
           if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash) throw new Error();
           callback();
         } catch {
-          callback(new Error("Hãy nhập địa chỉ gốc HTTP API hợp lệ, không chứa tham số truy vấn"));
+          callback(new Error("请输入有效的 HTTP API 基础地址，不包含查询参数"));
         }
       },
       trigger: "blur",
@@ -240,6 +291,7 @@ const rules: FormRules = {
 
 watch(visible, (value) => {
   if (value) {
+    addMode.value = props.provider ? "custom" : "builtin";
     resetForm();
     if (props.provider) {
       const { models: providerModels, id, label, apiUrl, protocol, apiKey, headers } = props.provider;
@@ -247,11 +299,17 @@ watch(visible, (value) => {
       form.headers = Object.entries(headers ?? {}).map(([name, value]) => ({ key: crypto.randomUUID(), name, value }));
       models.value = providerModels.map((item) => ({ ...item, key: crypto.randomUUID() }));
     }
-  } else {
-    request?.abort();
-    resultsVisible.value = false;
   }
 }, { immediate: true });
+watch([visible, addMode], ([isVisible, mode]) => {
+  if (isVisible && mode === "custom") return;
+  request?.abort();
+  request = undefined;
+  fetching.value = false;
+  resultsVisible.value = false;
+  formError.value = "";
+  providerForm.value?.clearValidate();
+}, { flush: "sync" });
 onBeforeUnmount(() => request?.abort());
 watch([() => form.id, () => form.apiUrl, () => form.protocol, () => form.apiKey], () => request?.abort());
 watch(() => form.headers, () => request?.abort(), { deep: true });
@@ -267,6 +325,10 @@ function resetForm() {
   formError.value = "";
 }
 
+function submitProvider() {
+  return !props.provider && addMode.value === "builtin" ? builtinForm.value?.addProvider() : addProvider();
+}
+
 function addRequestHeader() {
   form.headers.push({ key: crypto.randomUUID(), name: "", value: "" });
 }
@@ -277,10 +339,10 @@ function getProviderHeaders() {
   for (const item of form.headers) {
     const name = item.name.trim();
     if (!name && /^[\t ]*$/.test(item.value)) continue;
-    if (!name) throw new Error("Hãy nhập tên header");
-    if (!/^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/.test(name)) throw new Error("Tên header chỉ được chứa chữ cái, chữ số và ký tự token HTTP");
-    if (names.has(name.toLowerCase())) throw new Error("Tên header không được trùng (không phân biệt chữ hoa và chữ thường)");
-    if (!/^[\t\x20-\x7e\x80-\xff]*$/.test(item.value)) throw new Error("Giá trị header không được chứa ký tự điều khiển, xuống dòng hoặc ký tự ngoài Latin1");
+    if (!name) throw new Error("请输入请求头名称");
+    if (!/^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/.test(name)) throw new Error("请求头名称只能包含字母、数字和 HTTP 标记字符");
+    if (names.has(name.toLowerCase())) throw new Error("请求头名称不能重复（不区分大小写）");
+    if (!/^[\t\x20-\x7e\x80-\xff]*$/.test(item.value)) throw new Error("请求头值不能包含控制字符、换行或非 Latin1 字符");
     names.add(name.toLowerCase());
     entries.push([name, item.value]);
   }
@@ -288,19 +350,20 @@ function getProviderHeaders() {
 }
 
 async function fetchModels() {
-  if (fetching.value || !(await providerForm.value?.validateField(["apiUrl", "headers"]).catch(() => false))) return;
+  if (saving.value || fetching.value || !visible.value || addMode.value !== "custom") return;
   fetching.value = true;
   formError.value = "";
   const controller = new AbortController();
   request = controller;
   try {
+    if (!(await providerForm.value?.validateField(["apiUrl", "headers"]).catch(() => false)) || controller.signal.aborted) return;
     const { data } = await axios.post(
       "/api/providers/models",
       { apiUrl: form.apiUrl.trim(), protocol: form.protocol, apiKey: form.apiKey.trim(), headers: getProviderHeaders() },
       { signal: controller.signal, timeout: 35000 }
     );
     if (controller.signal.aborted) return;
-    if (data.code !== 200 || !Array.isArray(data.data)) throw new Error(data.message || "Không lấy được danh sách mô hình");
+    if (data.code !== 200 || !Array.isArray(data.data)) throw new Error(data.message || "获取模型列表失败");
     fetchedModels.value = data.data;
     selectedIds.value = new Set();
     modelSearch.value = "";
@@ -308,13 +371,16 @@ async function fetchModels() {
   } catch (error) {
     if (!controller.signal.aborted) {
       formError.value = axios.isAxiosError(error)
-        ? error.response?.data?.message || "Không lấy được danh sách mô hình, hãy kiểm tra cấu hình kết nối"
+        ? error.response?.data?.message || "获取模型列表失败，请检查连接配置"
         : error instanceof Error
         ? error.message
-        : "Không lấy được danh sách mô hình";
+        : "获取模型列表失败";
     }
   } finally {
-    fetching.value = false;
+    if (request === controller) {
+      request = undefined;
+      fetching.value = false;
+    }
   }
 }
 
@@ -365,14 +431,15 @@ async function addProvider() {
   if (fetching.value) return;
   formError.value = "";
   if (saving.value || !(await providerForm.value?.validate().catch(() => false))) return;
+  if (!visible.value || addMode.value !== "custom") return;
   if (form.id.toLowerCase() === "toonflow") {
-    formError.value = "ID toonflow được dành riêng cho nhà cung cấp tài khoản, hãy chọn ID khác";
+    formError.value = "toonflow 为账号供应商保留 ID，请使用其他 ID";
     return;
   }
   const providerId = props.provider?.id;
   const ids = models.value.map((item) => item.id.trim());
   if (ids.some((id) => !id) || new Set(ids).size !== ids.length) {
-    formError.value = "ID mô hình không được trống hoặc trùng lặp";
+    formError.value = "模型 ID 不能为空或重复";
     return;
   }
   if (
@@ -380,18 +447,18 @@ async function addProvider() {
       [item.contextWindow, item.maxOutputTokens].some((value) => value != null && (!Number.isSafeInteger(value) || value < 1))
     )
   ) {
-    formError.value = "Giới hạn token phải là số nguyên dương hoặc để trống";
+    formError.value = "token 限制必须为正整数或留空";
     return;
   }
   for (const item of models.value) {
     const efforts = item.reasoningEfforts;
     if (!efforts) continue;
     if (!Object.keys(efforts).some(level => level !== "off")) {
-      formError.value = `${item.id} cần bật ít nhất một mức suy luận hoặc chọn Theo danh mục / Tắt`;
+      formError.value = `${item.id} 请至少启用一个思考档位，或选择继承目录 / 禁用`;
       return;
     }
     if (Object.entries(efforts).some(([level, value]) => !(level === "off" && value === null) && (typeof value !== "string" || !value.trim()))) {
-      formError.value = `${item.id} phải có giá trị API cho mức suy luận, chỉ off được để trống`;
+      formError.value = `${item.id} 的思考档位接口值不能为空，只有 off 可以留空`;
       return;
     }
   }
@@ -416,29 +483,28 @@ async function addProvider() {
     };
     await saveSettings(settings => {
       const existing = settings.customProviders;
-      if (existing !== undefined && !Array.isArray(existing)) throw new Error("Định dạng cấu hình nhà cung cấp đã lưu không hợp lệ");
-      if (languageProviders.some(item => item.id !== providerId && item.id.toLowerCase() === updatedProvider.id.toLowerCase())
-        || existing?.some(item => typeof item?.id === "string" && item.id !== providerId && item.id.toLowerCase() === updatedProvider.id.toLowerCase())) {
-        throw new Error("Provider ID đã tồn tại");
+      if (existing !== undefined && !Array.isArray(existing)) throw new Error("已保存的供应商配置格式不正确");
+      if (existing?.some(item => typeof item?.id === "string" && item.id !== providerId && item.id.toLowerCase() === updatedProvider.id.toLowerCase())) {
+        throw new Error("Provider ID 已存在");
       }
-      if (providerId && !existing?.some(item => item.id === providerId)) throw new Error("Nhà cung cấp không còn tồn tại");
+      if (providerId && !existing?.some(item => item.id === providerId)) throw new Error("供应商已不存在");
       return { customProviders: providerId
         ? existing!.map(item => item.id === providerId ? { ...item, ...updatedProvider } : item)
         : [...(existing ?? []), updatedProvider] };
     });
     visible.value = false;
   } catch (error) {
-    formError.value = error instanceof Error ? error.message : "Lưu thất bại, vui lòng thử lại; nội dung đã nhập vẫn được giữ";
+    formError.value = error instanceof Error ? error.message : "保存失败，请重试；当前填写的内容已保留";
   } finally {
     saving.value = false;
   }
 }
 </script>
 
+<style lang="scss" src="../../providerDialog.scss"></style>
+
 <style lang="scss" scoped>
 .customProviderForm {
-  padding-right: 12px;
-
   .requestHeaders {
     .headersEditor {
       width: 100%;

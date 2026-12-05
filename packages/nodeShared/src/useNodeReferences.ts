@@ -5,6 +5,7 @@ import { isTypeCompatible, validateConnection, type NodeData } from "@toonflow/n
 import { useNodeEvent } from "@toonflow/nodes-scaffold/nodeEvent";
 import { isNodeOutput, type NodeInputValue, type NodeMediaValue } from "@toonflow/nodes-scaffold/values";
 import type { MentionItem } from "x-sender";
+import { t, translate } from "@toonflow/i18n/vue";
 
 export type ReferenceMention = MentionItem & { value: string; label?: string; dataType?: string; previewable?: boolean };
 export type MaterialMention = {
@@ -47,8 +48,8 @@ export function useNodeReferences(handleId = "in") {
           label: findNode<NodeData>(item.source)?.data.label?.trim() || item.source,
           dataType: item.dataType,
           name: item.dataType === "AUDIO"
-            ? `Tham chiếu ${index + 1}：${findNode<NodeData>(item.source)?.data.label?.trim() || item.value?.url.split(/[\\/]/).pop() || "Âm thanh"}`
-            : `Tham chiếu ${index + 1}`,
+            ? t`参考 ${index + 1}：${findNode<NodeData>(item.source)?.data.label?.trim() || item.value?.url.split(/[\\/]/).pop() || translate("音频")}`
+            : t`参考 ${index + 1}`,
           value: `{{ref ${index + 1}}}`,
           avatar: item.dataType === "AUDIO" ? audioAvatar : previews.value.get(referenceKey(item)) || undefined,
           previewable: item.dataType === "IMAGE" || item.dataType === "VIDEO",
@@ -96,7 +97,7 @@ export function useNodeReferences(handleId = "in") {
 
   async function selectAssetReference() {
     if (disposed || findNode(id) !== node) return;
-    if (!selectNodeAsset) throw new Error("Canvas hiện tại không hỗ trợ chọn từ thư viện tài nguyên chung.");
+    if (!selectNodeAsset) throw new Error("当前画布未提供全局素材库选择能力");
     const source = await selectNodeAsset(id, handleId);
     await nextTick();
     if (!disposed && source) return referenceMentions.value.find(item => item.id === referenceKey(source));
