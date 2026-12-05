@@ -142,7 +142,7 @@ import { findNodeModel, getNodeModelIdentity, getNodeModelKey, nodeSkeleton, nod
 import { groupNodeModels } from "@toonflow/node-shared/groupNodeModels";
 import { getVideoRatios } from "@toonflow/providers";
 import { t, translate } from "@toonflow/i18n/vue";
-import { matchesVideoMode, videoModeLabel } from "./videoModes";
+import { matchesVideoMode, chooseVideoMode, videoModeLabel } from "./videoModes";
 import modelLabel from "@toonflow/node-shared/modelLabel";
 import modelSelect from "@toonflow/node-shared/modelSelect";
 import { showNodeError } from "@toonflow/node-shared/showNodeError";
@@ -472,14 +472,12 @@ function sourceRatio(ratios: string[]) {
   return ratios.filter(ratio => Number.isFinite(distance(ratio))).sort((left, right) => distance(left) - distance(right))[0];
 }
 
-// ACT: 引用改变时只替换不适用的模式；普通媒体优先作为参考，避免自动变成首尾帧。
-watch([selectedModel, matchingModes, () => data.value.mode], ([choice, matches]) => {
-  if (!choice || matches.some((item) => JSON.stringify(item) === data.value.mode)) return;
-  const modes = choice.mode ?? [];
-  const mode = matches.find(Array.isArray) ?? matches.find((item) => item === "singleImage")
-    ?? matches.find((item) => item === "endFrameOptional") ?? matches[0]
-    ?? modes.find((item) => JSON.stringify(item) === data.value.mode) ?? modes.find(Array.isArray) ?? modes[0];
-  data.value.mode = mode === undefined ? "" : JSON.stringify(mode);
+// ACT: Không còn bộ chọn chế độ; không giữ lại mode cũ không phù hợp với tài liệu và model.
+watch([selectedModel, mediaCounts, () => data.value.mode], ([choice, counts]) => {
+  if (!choice) return;
+  const mode = chooseVideoMode(choice.mode ?? [], counts);
+  const nextMode = mode === undefined ? "" : JSON.stringify(mode);
+  if (data.value.mode !== nextMode) data.value.mode = nextMode;
 }, { flush: "sync" });
 // ACT: 参数在节点内归一化，未选中、未挂载底部设置时也可由 Agent 直接生成。
 watch([selectedModel, () => data.value.duration, () => data.value.resolution, () => data.value.ratio, clipLength, sourceAspect], ([choice]) => {
@@ -487,9 +485,24 @@ watch([selectedModel, () => data.value.duration, () => data.value.resolution, ()
   const durations = getDurations(choice);
   // 重拍的时长跟随当前片段，只用来筛选可选的分辨率和比例。
   if (data.value.retake) data.value.duration = requestDuration(clipLength.value, choice) ?? durations[0];
-  else if (!durations.includes(data.value.duration!)) data.value.duration = durations[0];
+  else if (!durations.includes(data.value.duration!)) {
+    const requested = data.value.duration;
+    data.value.duration = requested != null && Number.isFinite(requested)
+      ? durations.reduce<number | undefined>((closest, item) => closest === undefined || Math.abs(item - requested) < Math.abs(closest - requested) ? item : closest, undefined)
+      : durations.includes(10) ? 10 : durations[0];
+  }
   const resolutions = getResolutions(choice, data.value.duration);
-  if (!resolutions.includes(data.value.resolution)) data.value.resolution = resolutions[0] ?? "";
+  if (!resolutions.includes(data.value.resolution)) {
+    const resolutionPixels = (value: string) => {
+      const raw = value.trim().toLowerCase();
+      if (/^\d+(?:\.\d+)?k$/.test(raw)) return Number.parseFloat(raw) * 1024;
+      return Number.parseFloat(raw) || NaN;
+    };
+    const previous = resolutionPixels(data.value.resolution);
+    data.value.resolution = Number.isFinite(previous) && resolutions.length
+      ? resolutions.reduce((closest, item) => Math.abs(resolutionPixels(item) - previous) < Math.abs(resolutionPixels(closest) - previous) ? item : closest)
+      : resolutions.includes("720p") ? "720p" : resolutions[0] ?? "";
+  }
   data.value.ratio = (data.value.retake && sourceRatio(ratioOptions.value)) || selectRatio(ratioOptions.value, data.value.ratio);
   if (choice.audio !== "optional") data.value.generateAudio = choice.audio === true;
 }, { flush: "sync" });
@@ -834,14 +847,13 @@ nodeTools.register({
 
 nodeTools.register({
   name: "setConfig",
-  description: "修改此视频生成节点的模型、时长、分辨率、比例、模式、声音或自定义配置 other；先用 getConfig 查询能力，providerId 与 modelId 必须同时提供；other 按目标模型 rules 的 field 和值要求填写，仅更新传入字段，其余保留，切换模型时使用新模型默认值；mode 使用返回的原始字符串或数组，须匹配当前引用；不修改提示词、不启动生成",
+  description: "修改此视频生成节点的模型、时长、分辨率、比例、声音或自定义配置 other；生成模式根据已有参考素材自动选择，不需要配置；先用 getConfig 查询能力，providerId 与 modelId 必须同时提供；other 按目标模型 rules 的 field 和值要求填写，仅更新传入字段，其余保留，切换模型时使用新模型默认值；不修改提示词、不启动生成",
   parameters: z.strictObject({
     providerId: z.string().min(1).optional(),
     modelId: z.string().min(1).optional(),
     duration: z.number().positive().optional(),
     resolution: z.string().min(1).optional(),
     ratio: z.string().min(1).optional(),
-    mode: z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]).optional(),
     generateAudio: z.boolean().optional(),
     other: z.record(z.string(), z.json()).optional(),
   }).refine((args) => (args.providerId === undefined) === (args.modelId === undefined), "providerId 与 modelId 必须同时提供"),
@@ -863,14 +875,12 @@ nodeTools.register({
     const ratios = getVideoRatios(choice.durationResolutionMap, duration, resolution);
     if (args.ratio !== undefined && !ratios.includes(args.ratio)) throw new Error(`当前模型不支持比例 ${args.ratio}，可选：${ratios.join("、")}`);
     const ratio = args.ratio ?? selectRatio(ratios, data.value.ratio);
-    if (args.mode !== undefined && !getMatchingModes(choice).some((item) => JSON.stringify(item) === JSON.stringify(args.mode))) throw new Error("所选模式不受当前模型支持或不适用于当前引用，请根据模型能力及已连接素材选择");
     if (args.generateAudio !== undefined && choice.audio !== "optional" && args.generateAudio !== (choice.audio === true)) throw new Error("当前模型不支持切换声音，请查看 getConfig 返回的 audio 能力");
     const other = getModelFormValues(choice, choice === selectedModel.value ? data.value.other : {}, args.other);
     data.value.model = getNodeModelKey(choice);
     data.value.duration = duration;
     data.value.resolution = resolution;
     data.value.ratio = ratio;
-    if (args.mode !== undefined) data.value.mode = JSON.stringify(args.mode);
     if (args.generateAudio !== undefined) data.value.generateAudio = args.generateAudio;
     data.value.other = other;
     return getConfig();

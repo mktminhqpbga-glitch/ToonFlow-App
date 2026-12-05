@@ -16,6 +16,24 @@ export function matchesVideoMode(mode: VideoMode, counts: ReferenceCounts) {
   return ["endFrameOptional", "startFrameOptional"].includes(mode) && image >= 1 && image <= 2;
 }
 
+/** Tự chọn chế độ dựa trên tham chiếu thực tế, không giữ chế độ cũ do người dùng từng chọn. */
+export function chooseVideoMode(modes: readonly VideoMode[], counts: ReferenceCounts): VideoMode | undefined {
+  const matching = modes.filter(mode => matchesVideoMode(mode, counts));
+  if (!matching.length) return;
+  if (counts.image + counts.video + counts.audio === 0) return matching.find(mode => mode === "text");
+  // Một ảnh được gửi như ảnh tham chiếu, không tự ép thành khung đầu/cuối.
+  if (counts.image === 1 && !counts.video && !counts.audio) {
+    return matching.find(mode => mode === "singleImage")
+      ?? matching.find(Array.isArray)
+      ?? matching.find(mode => mode === "endFrameOptional")
+      ?? matching.find(mode => mode === "startFrameOptional");
+  }
+  return matching.find(Array.isArray)
+    ?? matching.find(mode => mode === "startEndRequired")
+    ?? matching.find(mode => mode === "endFrameOptional")
+    ?? matching.find(mode => mode === "startFrameOptional");
+}
+
 export function videoModeLabel(mode: VideoMode) {
   if (Array.isArray(mode)) {
     const limit = (type: string) => Number(mode.find(item => item.startsWith(`${type}Reference:`))?.split(":")[1] ?? 0);
