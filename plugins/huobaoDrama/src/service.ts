@@ -20,7 +20,7 @@ interface Host extends StyleLibraryHost {
   complete(providerId: string, modelId: string, context: Context, signal: AbortSignal): Promise<AssistantMessage>;
 }
 type Settings = { style?: string; styleId?: string; imageInstructions?: string; videoInstructions?: string; rewriteInstructions?: string; selected?: Record<string, string> };
-type State = { host: Host; phase: string; error: string; initializing?: Promise<void>; starting?: Promise<void>; setupAbort?: AbortController; setupChild?: Bun.Subprocess; installing?: Promise<void>; child?: Bun.Subprocess; bridge?: Bun.Server<undefined>; origin?: string; proxyToken?: string; settings: Settings; models: Model[]; node?: string; npm?: string; runtimeMajor?: number; installed?: boolean };
+type State = { host: Host; phase: string; error: string; initializing?: Promise<void>; starting?: Promise<void>; syncingStyles?: Promise<void>; startAbort?: AbortController; enabled?: boolean; recover?: boolean; retryAt?: number; sessionId?: string; setupAbort?: AbortController; setupChild?: Bun.Subprocess; installing?: Promise<void>; child?: Bun.Subprocess; bridge?: Bun.Server<undefined>; origin?: string; proxyToken?: string; settings: Settings; models: Model[]; node?: string; npm?: string; runtimeMajor?: number; installed?: boolean };
 const key = Symbol.for("toonflow.huobaoDrama504");
 const global = globalThis as typeof globalThis & { [key]?: Map<string, State> };
 const states = global[key] ??= new Map<string, State>();
@@ -65,14 +65,14 @@ async function nodeRuntime(state: State) {
     }
   }
   if (!["darwin", "linux"].includes(process.platform) || !["x64", "arm64"].includes(process.arch)) throw new Error("Cần Node.js 22 trở lên và npm để cài plugin trên hệ điều hành này.");
-  const checksum = await fetch("https://nodejs.org/dist/latest-v22.x/SHASUMS256.txt").then(response => { if (!response.ok) throw new Error("Không tải được thông tin Node.js."); return response.text(); });
+  const checksum = await fetch("https://nodejs.org/dist/latest-v22.x/SHASUMS256.txt", { signal: AbortSignal.any([state.setupAbort!.signal, AbortSignal.timeout(30000)]) }).then(response => { if (!response.ok) throw new Error("Không tải được thông tin Node.js."); return response.text(); });
   const suffix = `${process.platform}-${process.arch}.tar.gz`;
   const match = checksum.split("\n").map(line => line.trim().split(/\s+/)).find(parts => parts[1]?.endsWith(suffix));
   if (!match) throw new Error("Không tìm được bộ Node.js phù hợp.");
   const filename = match[1]!;
   await mkdir(runtime, { recursive: true });
   const archive = resolve(runtime, filename);
-  const content = new Uint8Array(await fetch(`https://nodejs.org/dist/latest-v22.x/${filename}`).then(response => { if (!response.ok) throw new Error("Không tải được Node.js."); return response.arrayBuffer(); }));
+  const content = new Uint8Array(await fetch(`https://nodejs.org/dist/latest-v22.x/${filename}`, { signal: AbortSignal.any([state.setupAbort!.signal, AbortSignal.timeout(120000)]) }).then(response => { if (!response.ok) throw new Error("Không tải được Node.js."); return response.arrayBuffer(); }));
   if (createHash("sha256").update(content).digest("hex") !== match[0]) throw new Error("Bộ cài Node.js không khớp mã kiểm tra.");
   await writeAtomic(archive, content);
   await command(["tar", "-xzf", archive, "-C", runtime], runtime, state);
@@ -84,6 +84,7 @@ async function nodeRuntime(state: State) {
 async function install(state: State) {
   state.setupAbort = new AbortController();
   await nodeRuntime(state);
+  state.setupAbort.signal.throwIfAborted();
   if (await resourceReady()) { state.installed = true; state.phase = "Sẵn sàng"; return; }
   state.installed = false;
   installation ??= (async () => {
@@ -258,11 +259,16 @@ async function handleBridge(request: Request, state: State, token: string): Prom
     return new Response("Không tìm thấy đường dẫn.", { status: 404 });
   } catch (cause) { return Response.json({ error: { message: cause instanceof Error ? cause.message : "Không xử lý được yêu cầu Huobao." } }, { status: 400 }); }
 }
-async function start(state: State) {
+async function start(state: State, signal: AbortSignal) {
+  signal.throwIfAborted();
   if (state.child && state.child.exitCode === null) return;
   if (state.installing) await state.installing;
+  signal.throwIfAborted();
   await install(state);
+  signal.throwIfAborted();
+  state.phase = "Đang nạp mô hình AI MacFlow";
   state.models = (await state.host.models()).map(model => ({ ...model, bridgeId: `${model.routeId ?? model.modelId}@${model.providerId}` }));
+  signal.throwIfAborted();
   const token = randomBytes(32).toString("hex");
   state.bridge?.stop(true);
   state.bridge = Bun.serve({ hostname: "127.0.0.1", port: 0, maxRequestBodySize: 150 * 1024 * 1024, idleTimeout: 255, fetch: request => handleBridge(request, state, token) });
@@ -275,18 +281,28 @@ async function start(state: State) {
   if (!state.host.pageProxyBase || typeof state.host.sharedAssetsDirectory !== "function") throw new Error("Hãy cập nhật và khởi động lại MacFlow trước khi dùng plugin Huobao mới.");
   state.phase = "Kết nối kho tài nguyên MacFlow";
   await connectSharedStorage(data, await state.host.sharedAssetsDirectory());
+  signal.throwIfAborted();
   await cp(resolve(resourceRoot, "backend/workspace"), resolve(data, "workspace"), { recursive: true, force: false });
+  signal.throwIfAborted();
   const log = await open(resolve(state.host.dataDirectory, "huobao.log"), "a");
-  try { state.child = Bun.spawn([state.node!, resolve(resourceRoot, "backend/dist/entry/server.mjs")], { cwd: resourceRoot, env: { ...process.env, ...mediaEnvironment(), HUOBAO_VERSION: "5.0.4", HUOBAO_DATA_DIR: data, STORAGE_PATH: resolve(data, "static"), HUOBAO_DESKTOP: "0", HUOBAO_ACCESS_TOKEN: state.proxyToken, SQLITE_PATH: resolve(data, "huobao.sqlite3"), WORKSPACE_PATH: resolve(data, "workspace"), FRONTEND_DIST: resolve(resourceRoot, "frontend/.output/public"), PORT: String(port), TOONFLOW_BRIDGE_ORIGIN: `http://127.0.0.1:${state.bridge.port}`, TOONFLOW_BRIDGE_TOKEN: token }, stdout: log.fd, stderr: log.fd }); }
+  let child: Bun.Subprocess;
+  try { signal.throwIfAborted(); child = Bun.spawn([state.node!, resolve(resourceRoot, "backend/dist/entry/server.mjs")], { cwd: resourceRoot, env: { ...process.env, ...mediaEnvironment(), HUOBAO_VERSION: "5.0.4", HUOBAO_DATA_DIR: data, STORAGE_PATH: resolve(data, "static"), HUOBAO_DESKTOP: "0", HUOBAO_ACCESS_TOKEN: state.proxyToken, SQLITE_PATH: resolve(data, "huobao.sqlite3"), WORKSPACE_PATH: resolve(data, "workspace"), FRONTEND_DIST: resolve(resourceRoot, "frontend/.output/public"), PORT: String(port), TOONFLOW_BRIDGE_ORIGIN: `http://127.0.0.1:${state.bridge.port}`, TOONFLOW_BRIDGE_TOKEN: token }, stdout: log.fd, stderr: log.fd }); state.child = child; }
   finally { await log.close(); }
+  void child.exited.then(code => {
+    if (state.child !== child || signal.aborted) return;
+    state.retryAt = Date.now() + 30000;
+    state.phase = "Mất kết nối Huobao";
+    state.error = `Tiến trình Huobao đã dừng (mã ${code}). Đang chờ kết nối lại; xem huobao.log để biết nguyên nhân.`;
+  });
   for (let index = 0; index < 60; index++) {
-    if (state.child.exitCode !== null) throw new Error("Huobao dừng khi khởi động. Xem huobao.log trong thư mục dữ liệu plugin.");
-    try { const response = await fetch(`${state.origin}/api/v1/health`, { signal: AbortSignal.timeout(1500) }); if (response.ok && (await response.json() as { version?: string }).version === "5.0.4") { state.phase = "Đang chạy"; return; } } catch {}
+    signal.throwIfAborted();
+    if (child.exitCode !== null) throw new Error("Huobao dừng khi khởi động. Xem huobao.log trong thư mục dữ liệu plugin.");
+    try { const response = await fetch(`${state.origin}/api/v1/health`, { signal: AbortSignal.any([signal, AbortSignal.timeout(1500)]) }); if (response.ok && (await response.json() as { version?: string }).version === "5.0.4") { signal.throwIfAborted(); state.sessionId = crypto.randomUUID(); state.recover = true; state.retryAt = 0; state.error = ""; state.phase = "Đang chạy"; return; } } catch {}
     await new Promise(resolve => setTimeout(resolve, 500));
   }
-  state.child.kill(); throw new Error("Huobao chưa sẵn sàng sau thời gian khởi động.");
+  child.kill(); throw new Error("Huobao chưa sẵn sàng sau thời gian khởi động.");
 }
-function stop(state: State) { state.setupAbort?.abort(); state.setupChild?.kill(); state.child?.kill(); state.child = undefined; state.bridge?.stop(true); state.bridge = undefined; state.origin = undefined; state.phase = "Đã dừng"; }
+function stop(state: State) { state.startAbort?.abort(); state.setupAbort?.abort(); state.setupChild?.kill(); state.child?.kill(); state.child = undefined; state.bridge?.stop(true); state.bridge = undefined; state.origin = undefined; state.phase = "Đã dừng"; }
 process.once("exit", () => { for (const state of states.values()) stop(state); });
 async function stopAndWait(state: State) {
   const children = [state.child, state.setupChild].filter((child): child is Bun.Subprocess => !!child);
@@ -296,7 +312,27 @@ async function stopAndWait(state: State) {
     try { await child.exited; } finally { clearTimeout(force); }
   }));
 }
-export async function disposePage() { for (const state of states.values()) await stopAndWait(state); }
+function ensureStarted(state: State) {
+  if (state.starting) return state.starting;
+  if (state.child && state.child.exitCode === null) return Promise.resolve();
+  const controller = new AbortController();
+  state.startAbort = controller;
+  state.error = "";
+  state.phase = state.recover ? "Đang kết nối lại Huobao…" : "Đang mở Huobao…";
+  const pending = start(state, controller.signal).catch(async cause => {
+    const cancelled = controller.signal.aborted;
+    await stopAndWait(state);
+    if (!cancelled) {
+      state.error = cause instanceof Error ? cause.message : "Không mở được Huobao.";
+      state.phase = "Chưa mở được Huobao";
+      state.retryAt = Date.now() + 30000;
+    }
+    throw cause;
+  }).finally(() => { if (state.starting === pending) state.starting = undefined; });
+  state.starting = pending;
+  return pending;
+}
+export async function disposePage() { for (const state of states.values()) { state.enabled = false; await stopAndWait(state); await state.starting?.catch(() => {}); await state.installing; } }
 export async function pageAction(action: string, args: Record<string, unknown>, host: Host) {
   if (isStyleLibraryAction(action)) return styleLibraryAction(action, args, host);
   let state = states.get(host.directory);
@@ -311,7 +347,7 @@ export async function pageAction(action: string, args: Record<string, unknown>, 
   await state.initializing;
   state.installed = await resourceReady();
   state.host = host;
-  if (action === "stop") await stopAndWait(state);
+  if (action === "stop") { state.enabled = false; state.recover = false; await stopAndWait(state); await state.starting?.catch(() => {}); await state.installing; }
   if (action === "sync") {
     if (args.styleId !== undefined && (typeof args.styleId !== "string" || args.styleId && !/^[a-f0-9-]{36}$/.test(args.styleId))) throw new Error("Mã phong cách chung không hợp lệ.");
     if (args.styleId) await styleLibraryAction("styleRead", { id: args.styleId }, host);
@@ -323,16 +359,24 @@ export async function pageAction(action: string, args: Record<string, unknown>, 
     const settings = { style: String(args.style || ""), styleId: String(args.styleId || ""), imageInstructions: String(args.imageInstructions || ""), videoInstructions: String(args.videoInstructions || ""), rewriteInstructions: String(args.rewriteInstructions || ""), selected };
     await writeAtomic(resolve(host.dataDirectory, "settings.json"), JSON.stringify(settings));
     state.settings = settings;
-    if (state.child && state.child.exitCode === null) { await stopAndWait(state); await start(state); }
+    if (state.starting) await state.starting;
+    if (state.child && state.child.exitCode === null) { await stopAndWait(state); await ensureStarted(state); }
   }
   if (action === "install" && !state.installing) { const current = state; current.error = ""; current.installing = install(current).catch(cause => { current.error = cause instanceof Error ? cause.message : "Không cài được Huobao."; current.phase = "Cài đặt chưa hoàn tất"; }).finally(() => { current.installing = undefined; }); }
-  if (action === "start") { state.error = ""; try { const current = state; current.starting ??= start(current).finally(() => { current.starting = undefined; }); await current.starting; } catch (cause) { stop(state); state.error = cause instanceof Error ? cause.message : "Không khởi động được Huobao."; throw cause; } }
-  if (action === "syncStyles" || action === "open" && state.child && state.child.exitCode === null) await syncStyles(state);
-  if (action === "open" && !state.starting && (!state.child || state.child.exitCode !== null)) {
-    const current = state; current.error = "";
-    current.starting = start(current).catch(async cause => { const cancelled = current.setupAbort?.signal.aborted; await stopAndWait(current); if (!cancelled) { current.error = cause instanceof Error ? cause.message : "Không mở được Huobao."; current.phase = "Chưa mở được Huobao"; } }).finally(() => { current.starting = undefined; });
+  if (action === "start") { state.enabled = true; await ensureStarted(state); }
+  if (action === "syncStyles") await syncStyles(state);
+  if (action === "open" && state.child?.exitCode === null && !state.starting) {
+    const current = state;
+    const sessionId = current.sessionId;
+    current.syncingStyles ??= syncStyles(current).catch(cause => {
+      if (current.sessionId === sessionId && current.child?.exitCode === null) current.error = cause instanceof Error ? cause.message : "Chưa đồng bộ được kho phong cách Huobao.";
+    }).finally(() => { current.syncingStyles = undefined; });
   }
-  return { version: "5.0.4", phase: state.phase, error: state.error, installing: !!state.installing, starting: !!state.starting, installed: state.installed, running: !!state.child && state.child.exitCode === null && state.phase === "Đang chạy", url: host.pageProxyBase, dataDirectory: host.dataDirectory, sharedLibrary: `plugins/huobaoDrama/${createHash("sha256").update(host.directory).digest("hex").slice(0, 24)}`, settings: state.settings };
+  if (action === "open" || action === "status" && state.enabled && state.recover && Date.now() >= (state.retryAt ?? 0)) {
+    if (action === "open") state.enabled = true;
+    if (!state.installing) void ensureStarted(state).catch(() => {});
+  }
+  return { version: "5.0.4", enabled: state.enabled, sessionId: state.sessionId, phase: state.phase, error: state.error, installing: !!state.installing || !!state.starting && !state.installed, starting: !!state.starting, installed: state.installed, running: !!state.child && state.child.exitCode === null && state.phase === "Đang chạy", url: host.pageProxyBase, dataDirectory: host.dataDirectory, sharedLibrary: `plugins/huobaoDrama/${createHash("sha256").update(host.directory).digest("hex").slice(0, 24)}`, settings: state.settings };
 }
 
 function proxyState(scope: string) {

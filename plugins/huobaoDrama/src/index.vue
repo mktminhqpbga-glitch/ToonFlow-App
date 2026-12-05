@@ -1,7 +1,7 @@
 <template>
   <section class="huobaoPlugin" :class="{ expanded }">
     <header class="compactToolbar">
-      <div class="pluginIdentity"><strong>Huobao Drama</strong><small>v5.0.4</small><span class="statusText" role="status">{{ status?.installing ? 'Đang cài Huobao…' : status?.starting ? 'Đang mở Huobao…' : status?.phase || 'Đang kiểm tra plugin…' }}</span></div>
+      <div class="pluginIdentity"><strong>Huobao Drama</strong><small>v5.0.4</small><span class="statusText" role="status">{{ status?.phase || 'Đang kiểm tra plugin…' }}</span></div>
       <div class="toolbarActions">
         <button v-if="!status?.running" :disabled="busy || status?.starting || status?.installing" @click="act('open')">{{ status?.installing || status?.starting ? 'Đang chuẩn bị…' : 'Mở Huobao' }}</button>
         <button aria-haspopup="dialog" @click="settingsVisible = true">Cài đặt tích hợp</button>
@@ -10,8 +10,8 @@
     </header>
     <p v-if="error || status?.error" class="errorMessage" role="alert">{{ error || status?.error }}</p>
     <p v-if="statusError" class="errorMessage" role="alert">{{ statusError }}</p>
-    <iframe v-if="status?.running && status.url" :key="status.url + frameRevision" ref="frame" :src="`${status.url}?toonflowOrigin=${encodeURIComponent(parentOrigin)}`" title="Huobao Drama tiếng Việt" allow="clipboard-read; clipboard-write; fullscreen" referrerpolicy="same-origin" @error="error = 'Không tải được giao diện Huobao. Hãy chọn Mở Huobao để kết nối lại.'" />
-    <div v-else class="loadingPanel" role="status"><p>{{ status?.starting || status?.installing ? 'Đang chuẩn bị Huobao trong MacFlow…' : 'Huobao đã dừng. Chọn Mở Huobao để tiếp tục.' }}</p><p v-if="status?.installing">Lần cài đầu cần tải thư viện và biên dịch Huobao. Bạn có thể chuyển trang; tiến trình cài vẫn tiếp tục.</p></div>
+    <iframe v-if="frameUrl" :key="frameRevision" ref="frame" :src="frameUrl" title="Huobao Drama tiếng Việt" allow="clipboard-read; clipboard-write; fullscreen" referrerpolicy="same-origin" @error="error = 'Không tải được giao diện Huobao. Hãy chọn Mở Huobao để kết nối lại.'" />
+    <div v-else class="loadingPanel" role="status"><p>{{ !status || status.starting || status.installing || busy ? 'Đang chuẩn bị Huobao trong MacFlow…' : 'Huobao đã dừng. Chọn Mở Huobao để tiếp tục.' }}</p><p v-if="status?.installing">Lần cài đầu cần tải thư viện và biên dịch Huobao. Bạn có thể chuyển trang; tiến trình cài vẫn tiếp tục.</p></div>
   </section>
   <el-drawer v-model="settingsVisible" title="Cài đặt tích hợp Huobao" size="min(460px, 100vw)" appendToBody>
     <div class="huobaoSettings">
@@ -38,7 +38,7 @@ import { describeStudioError } from "@toonflow/node-shared/studioRequests";
 const props = defineProps<{ pageContext: StudioContext }>();
 const expanded = ref(true);
 const settingsVisible = ref(false);
-type Status = { phase: string; error: string; installed: boolean; installing: boolean; starting: boolean; running: boolean; url?: string; dataDirectory: string; sharedLibrary?: string; settings: typeof settings };
+type Status = { enabled?: boolean; sessionId?: string; phase: string; error: string; installed: boolean; installing: boolean; starting: boolean; running: boolean; url?: string; dataDirectory: string; sharedLibrary?: string; settings: typeof settings };
 const settings = reactive({ style: "", styleId: "", rewriteInstructions: "Đọc đầy đủ tài liệu phong cách và mô tả các đối tượng trước khi viết prompt. Tạo prompt chi tiết, thống nhất cho một tác vụ độc lập.", imageInstructions: "Tạo ảnh trực tiếp theo phong cách và đầy đủ các tham chiếu đã đánh số.", videoInstructions: "Tạo video trực tiếp, giữ nguyên thời lượng, tỷ lệ, độ phân giải và danh tính các nhân vật.", selected: {} as Record<string, string> });
 const status = ref<Status>();
 const models = ref<{ id: string; label: string; type: string }[]>([]);
@@ -49,6 +49,8 @@ const busy = ref(false);
 const error = ref("");
 const frame = ref<HTMLIFrameElement>();
 const frameRevision = ref(0);
+const frameUrl = ref("");
+let frameSessionId = "";
 const parentOrigin = window.location.origin;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let disposed = false;
@@ -56,8 +58,12 @@ let statusVersion = 0;
 let modelVersion = 0;
 const lifetime = new AbortController();
 const unsubscribeModels = subscribeNodeModels(() => { if (!disposed) void loadModels(); });
-function refreshModelsOnFocus() { if (!disposed) void loadModels(true); }
-onScopeDispose(() => { disposed = true; lifetime.abort(); clearTimeout(timer); unsubscribeModels(); window.removeEventListener("focus", refreshModelsOnFocus); window.removeEventListener("message", pickForHuobao); });
+function refreshOnResume() {
+  if (disposed || document.visibilityState === "hidden") return;
+  void refresh();
+  if (settingsVisible.value) void loadModels();
+}
+onScopeDispose(() => { disposed = true; lifetime.abort(); clearTimeout(timer); unsubscribeModels(); window.removeEventListener("focus", refreshOnResume); window.removeEventListener("online", refreshOnResume); document.removeEventListener("visibilitychange", refreshOnResume); window.removeEventListener("message", pickForHuobao); });
 async function pickForHuobao(event: MessageEvent) {
   const target = frame.value?.contentWindow;
   if (!target || !status.value?.url || event.source !== target || event.origin !== new URL(status.value.url, parentOrigin).origin) return;
@@ -70,12 +76,28 @@ async function pickForHuobao(event: MessageEvent) {
     target?.postMessage({ type: "toonflow:assets-picked", id, files }, event.origin);
   } catch (cause) { target?.postMessage({ type: "toonflow:assets-picked", id, error: cause instanceof Error ? cause.message : "Không chọn được tài nguyên." }, event.origin); }
 }
+function applyStatus(value: Status) {
+  if (value.running && value.url) {
+    if (!frameUrl.value) frameUrl.value = `${value.url}?toonflowOrigin=${encodeURIComponent(parentOrigin)}`;
+    else if (value.sessionId && frameSessionId && value.sessionId !== frameSessionId) {
+      // Reload only after an actual service restart, retaining the current page.
+      try {
+        const current = new URL(frame.value?.contentWindow?.location.href || frameUrl.value, parentOrigin);
+        if (current.origin === parentOrigin && current.pathname.startsWith(value.url)) frameUrl.value = current.href;
+      } catch {}
+      frameRevision.value++;
+    }
+    frameSessionId = value.sessionId || frameSessionId;
+  }
+  if (value.enabled === false && !value.running && !value.starting) { frameUrl.value = ""; frameSessionId = ""; }
+  status.value = value;
+}
 async function refresh() {
   if (disposed || busy.value) return;
   const version = ++statusVersion;
-  try { const value = await props.pageContext.action("huobaoDrama", "status") as Status; if (!disposed && version === statusVersion) { status.value = value; statusError.value = ""; } }
+  try { const value = await props.pageContext.action("huobaoDrama", "status") as Status; if (!disposed && version === statusVersion) { applyStatus(value); statusError.value = ""; if (value.enabled === undefined && !value.running && !value.starting && !value.installing) void act("open"); } }
   catch (cause) { if (!disposed && version === statusVersion) statusError.value = cause instanceof Error ? cause.message : "Không đọc được trạng thái Huobao."; }
-  finally { if (!disposed && version === statusVersion) { clearTimeout(timer); timer = setTimeout(refresh, status.value?.installing || status.value?.starting ? 2500 : 10000); } }
+  finally { if (!disposed && version === statusVersion) { clearTimeout(timer); timer = setTimeout(refresh, status.value?.installing ? 2500 : status.value?.starting ? 1000 : 10000); } }
 }
 async function loadModels(fresh = false) {
   if (disposed) return;
@@ -97,22 +119,21 @@ async function loadModels(fresh = false) {
 }
 onMounted(async () => {
   window.addEventListener("message", pickForHuobao);
-  window.addEventListener("focus", refreshModelsOnFocus);
-  const version = statusVersion;
-  await refresh();
-  if (disposed) return;
-  if (status.value?.settings) Object.assign(settings, status.value.settings, { selected: status.value.settings.selected ?? {} });
+  window.addEventListener("focus", refreshOnResume);
+  window.addEventListener("online", refreshOnResume);
+  document.addEventListener("visibilitychange", refreshOnResume);
   void loadModels();
-  if (status.value && statusVersion === version + 1) await act('open');
+  await act("open");
+  if (!disposed && status.value?.settings) Object.assign(settings, status.value.settings, { selected: status.value.settings.selected ?? {} });
 });
 async function act(action: string, args: Record<string, unknown> = {}) {
   if (disposed || busy.value) return;
   ++statusVersion;
   clearTimeout(timer);
   busy.value = true; error.value = "";
-  try { const value = await props.pageContext.action("huobaoDrama", action, args) as Status; if (!disposed) { status.value = value; statusError.value = ""; if (action === 'sync' || action === 'open') frameRevision.value++; } }
+  try { const value = await props.pageContext.action("huobaoDrama", action, args) as Status; if (!disposed) { applyStatus(value); statusError.value = ""; if (action === "stop") { frameUrl.value = ""; frameSessionId = ""; } } }
   catch (cause) { if (!disposed) error.value = cause instanceof Error ? cause.message : "Không thực hiện được thao tác Huobao."; }
-  finally { busy.value = false; if (!disposed) { clearTimeout(timer); timer = setTimeout(refresh, status.value?.starting || status.value?.installing ? 2500 : 10000); } }
+  finally { busy.value = false; if (!disposed) { clearTimeout(timer); timer = setTimeout(refresh, status.value?.installing ? 2500 : status.value?.starting ? 1000 : 10000); } }
 }
 </script>
 <style scoped lang="scss">
