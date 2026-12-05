@@ -4,6 +4,8 @@
 
 Phần AI yêu cầu mô tả cảnh và tổng quan bằng tiếng Việt; mỗi lần gọi có đủ hướng dẫn, thứ tự ảnh, mốc cảnh và thời lượng riêng. Không suy đoán lời thoại hoặc âm thanh vì luồng này chỉ gửi ảnh, không gửi âm thanh. Bộ đọc nhận JSON thuần và một khối Markdown JSON hoàn chỉnh, kể cả khối một dòng; vẫn kiểm tra trường, kiểu và độ dài.
 
+Trên bảng vẽ, chọn nút **Video** hoặc **Tạo video** có kết quả rồi bấm **Phân tích góc máy**. Toonflow tạo nút phân tích và nối video vào nút mới. Chọn **Tự nhận diện** hoặc bấm một mẫu như **Góc thấp**, **Góc nhìn POV** hay **Qua vai OTS** để xem mô tả mẫu. Chọn model có thể đọc ảnh rồi bấm **Mô tả góc máy trong video** để mở báo cáo theo mốc cảnh với cỡ cảnh, góc máy và chuyển động. Mẫu được dùng làm tham chiếu cho model đối chiếu với khung hình của cảnh.
+
 Đây là node phân tích cảnh và báo cáo tổng quan, chưa phải chức năng viết hoặc xuất kịch bản hoàn chỉnh. Báo cáo đã lưu không được tự dịch lại hoặc tự gọi AI. Thay đổi prompt áp dụng cho lần phân tích mới do người dùng bắt đầu.
 
 ## Tài liệu chức năng gốc

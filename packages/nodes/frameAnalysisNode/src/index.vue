@@ -58,6 +58,15 @@
           </el-popover>
         </div>
         <template v-if="settings.aiEnabled">
+          <fieldset v-if="settings.cameraPreset" class="cameraPresets">
+            <legend>镜头角度预设</legend>
+            <div class="cameraPresetOptions">
+              <el-button v-for="(preset, presetId) in cameraAnglePresets" :key="presetId" size="small"
+                :type="settings.cameraPreset === presetId ? 'primary' : 'default'" :aria-pressed="settings.cameraPreset === presetId"
+                :disabled="busy" @click="settings.cameraPreset = presetId">{{ translate(preset.label) }}</el-button>
+            </div>
+            <p>{{ translate(cameraAnglePresets[settings.cameraPreset].description) }}</p>
+          </fieldset>
           <promptInput v-model="focusModel" v-model:text="settings.focus" :references="[]" placeholder="填写分析重点，例如：镜头如何推动叙事、节奏如何变化…" />
           <div class="promptHint"><span>逐镜头观察，再归纳叙事、节奏与剪辑 · 模型需支持图片理解</span><span :class="{ overLimit: settings.focus.length > 2000 }">{{ settings.focus.length }}/2000</span></div>
         </template>
@@ -77,8 +86,10 @@
             <el-switch v-model="settings.aiEnabled" :disabled="busy" activeText="AI 辅助" aria-label="AI 辅助" />
             <el-button v-if="processing" :icon="IconPlayerStop" :disabled="cancelling" @click="cancel">{{ cancelling ? '正在取消' : '取消' }}</el-button>
             <template v-else>
-              <el-button v-if="settings.aiEnabled && lastResultMatches" :icon="IconSparkles" text :disabled="busy || !selectedModel || settings.focus.length > 2000" @click="runAi">{{ retryOverview ? '重试总结' : 'AI 分析' }}</el-button>
-              <el-button class="sendButton" :icon="IconArrowUp" :disabled="busy || !source || !hasDimensions || (settings.aiEnabled && (!selectedModel || settings.focus.length > 2000))" @click="run">{{ lastResultMatches ? '重新分析' : '开始分析' }}</el-button>
+              <el-button v-if="settings.aiEnabled && !settings.cameraPreset && lastResultMatches" :icon="IconSparkles" text :disabled="busy || !selectedModel || settings.focus.length > 2000" @click="runAi">{{ retryOverview ? '重试总结' : 'AI 分析' }}</el-button>
+              <el-button class="sendButton" :icon="IconArrowUp" :disabled="busy || !source || !hasDimensions || (settings.aiEnabled && (!selectedModel || settings.focus.length > 2000))" @click="startAnalysis">
+                {{ settings.aiEnabled && settings.cameraPreset ? (retryOverview ? '重试总结' : '描述视频镜头') : (lastResultMatches ? '重新分析' : '开始分析') }}
+              </el-button>
             </template>
           </div>
         </div>
@@ -91,6 +102,7 @@
 
 <script setup lang="ts">
 import { computed, inject, nextTick, onScopeDispose, reactive, ref, shallowRef, watch } from "vue";
+import { translate } from "@toonflow/i18n/vue";
 import { IconMovie, IconPhoto, IconUpload, IconFolder, IconWaveSine, IconScissors, IconAdjustmentsHorizontal, IconSparkles, IconTransfer, IconMaximize, IconFileText, IconArrowUp, IconPlayerStop } from "@tabler/icons-vue";
 import { ElMessage, ElSelect, ElOption, ElOptionGroup, ElButton, ElCard, ElCheckbox, ElPopover, ElInputNumber, ElSwitch, ElProgress } from "element-plus";
 import {
@@ -100,6 +112,7 @@ import {
 import { analyzeVideo, type AnalysisResult } from "./videoAnalysis";
 import { useResultNodes } from "./resultNodes";
 import { analyzeSceneDescriptions } from "./aiAnalysis";
+import { cameraAnglePresets, isCameraAnglePreset, type CameraAnglePreset } from "./cameraAnglePresets";
 import analysisReport from "./analysisReport.vue";
 import videoPlayer from "@toonflow/node-video/videoPlayer";
 import promptInput from "@toonflow/node-shared/promptInput";
@@ -125,6 +138,7 @@ type AnalysisSettings = {
   aiEnabled: boolean;
   aiModel: string;
   focus: string;
+  cameraPreset?: CameraAnglePreset;
 };
 type PromptModel = NonNullable<InstanceType<typeof promptInput>["$props"]["modelValue"]>;
 type AnalysisState = AnalysisSettings & { source?: NodeMediaValue; lastResult?: AnalysisResult; resultSource?: string };
@@ -142,6 +156,7 @@ const settings = reactive<AnalysisSettings>({
   aiEnabled: typeof saved?.aiEnabled === "boolean" ? saved.aiEnabled : false,
   aiModel: typeof saved?.aiModel === "string" ? saved.aiModel : "",
   focus: typeof saved?.focus === "string" ? saved.focus : "",
+  cameraPreset: isCameraAnglePreset(saved?.cameraPreset) ? saved.cameraPreset : undefined,
 });
 const focusModel = ref<PromptModel>([[{ type: "Write", text: settings.focus }]]);
 const uploadedSource = shallowRef<NodeMediaValue | undefined>(isNodeOutput({ dataType: "VIDEO", value: saved?.source }) ? saved?.source : undefined);
@@ -179,7 +194,8 @@ const selectedModel = useNodeModelSelection(models, computed({ get: () => settin
 const modelGroups = computed(() => groupNodeModels(models.value));
 const retryOverview = computed(() => !!lastResult.value?.ai?.overviewError
   && !!selectedModel.value && !!findNodeModel([selectedModel.value], lastResult.value.ai)
-  && lastResult.value.ai.focus === settings.focus.trim());
+  && lastResult.value.ai.focus === settings.focus.trim()
+  && lastResult.value.ai.cameraPreset === settings.cameraPreset);
 const resultNodes = useResultNodes();
 const getCanvas = inject<(() => { id: string } | undefined) | undefined>("canvas", undefined);
 const getDirectory = inject<(() => string) | undefined>("workspaceDirectory", undefined);
@@ -329,15 +345,21 @@ function run() {
 }
 
 function runAi() {
-  if (busy.value || disposed || !source.value || !lastResultMatches.value || !selectedModel.value) return;
+  if (busy.value || disposed || !source.value || !lastResultMatches.value || !selectedModel.value || settings.focus.trim().length > 2000) return;
   job = processAi();
 }
 
-async function enhanceResult(result: AnalysisResult, workspace: WorkspaceFiles, ffmpeg: BrowserFfmpegFactory, signal: AbortSignal, model: NodeAiModel, focus: string) {
+function startAnalysis() {
+  if (settings.cameraPreset && settings.aiEnabled && lastResultMatches.value
+    && lastResult.value?.scenes.every(scene => scene.sampleTimes?.length)) runAi();
+  else run();
+}
+
+async function enhanceResult(result: AnalysisResult, workspace: WorkspaceFiles, ffmpeg: BrowserFfmpegFactory, signal: AbortSignal, model: NodeAiModel, focus: string, cameraPreset?: CameraAnglePreset) {
   const { directory: workspaceDirectory } = await workspace.list();
   signal.throwIfAborted();
   const annotated = await analyzeSceneDescriptions({
-    ai, model, ffmpeg, workspace, workspaceDirectory, source: source.value!.url, result, focus, signal,
+    ai, model, ffmpeg, workspace, workspaceDirectory, source: source.value!.url, result, focus, cameraPreset, signal,
     onProgress: (value, label) => {
       if (signal.aborted) return;
       progress.value = Math.max(0, Math.min(99, Math.round(value)));
@@ -362,7 +384,7 @@ async function enhanceResult(result: AnalysisResult, workspace: WorkspaceFiles, 
 async function processAi() {
   const result = lastResult.value!;
   const model = selectedModel.value!;
-  const focus = settings.focus;
+  const { focus, cameraPreset } = settings;
   const current = controller = new AbortController();
   processing.value = true;
   cancelling.value = false;
@@ -372,7 +394,8 @@ async function processAi() {
   try {
     const workspace = files.getWorkspaceFiles();
     const ffmpeg = await loadFfmpeg(current.signal);
-    await enhanceResult(result, workspace, ffmpeg, current.signal, model, focus);
+    await enhanceResult(result, workspace, ffmpeg, current.signal, model, focus, cameraPreset);
+    if (cameraPreset) openReport();
     progress.value = 100;
     if (lastResult.value?.ai?.overviewError) ElMessage.warning("镜头分析已保存，可重试全片总结");
     else ElMessage.success("AI 分析报告已生成");
@@ -460,7 +483,8 @@ async function processVideo() {
     if (options.aiEnabled && model) {
       progress.value = 0;
       progressLabel.value = "本地分镜已保存，开始 AI 分析";
-      await enhanceResult(result, workspace, ffmpeg, current.signal, model, options.focus);
+      await enhanceResult(result, workspace, ffmpeg, current.signal, model, options.focus, options.cameraPreset);
+      if (options.cameraPreset) openReport();
     }
     progress.value = 100;
     if (lastResult.value?.ai?.overviewError) ElMessage.warning("镜头分析已保存，可重试全片总结");
@@ -535,6 +559,21 @@ async function processVideo() {
     }
   }
   .promptHint { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--el-text-color-placeholder); font-size: 11px; line-height: 1.6; margin: 6px 0 10px; }
+  .cameraPresets {
+    min-width: 0;
+    margin: 8px 0 12px;
+    padding: 8px 10px;
+    border: 1px solid var(--el-border-color-light);
+    border-radius: var(--el-border-radius-base);
+    legend { color: var(--el-text-color-primary); font-size: 12px; font-weight: 600; }
+    .cameraPresetOptions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      .el-button { margin: 0; }
+    }
+    p { margin: 8px 0 0; color: var(--el-text-color-secondary); font-size: 12px; line-height: 1.5; }
+  }
   .overLimit { color: var(--el-color-danger); }
   .localHint { margin: 12px 0 18px; color: var(--el-text-color-secondary); font-size: 12px; }
   .promptFooter {

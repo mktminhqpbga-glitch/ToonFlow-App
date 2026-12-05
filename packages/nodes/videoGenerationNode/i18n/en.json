@@ -1,4 +1,5 @@
 {
+  "镜头角度分析": "Camera angle analysis",
   "{0}秒": "{0}s",
   "参考 {0} 的文本为空，请补充内容或移除提示词中的引用": "The text of reference {0} is empty. Add content or remove the reference from the prompt",
   "单图参考": "Single picture reference",

@@ -156,10 +156,12 @@ function open(value: keyof typeof actionLabels) {
   if (value !== "trim") run();
 }
 
-async function createVideoChild(retake = false) {
+async function createVideoChild(mode: "frameAnalysis" | "cameraAngles" | "retake") {
   if (toolProcessing.value || creatingAnalysis.value || props.disabled || !props.file) return;
+  const retake = mode === "retake";
+  const cameraAngles = mode === "cameraAngles";
   const type = retake ? "remote-videoGenerationNode" : "remote-frameAnalysisNode";
-  const label = retake ? "重新生成片段" : "逐帧拉片";
+  const label = retake ? "重新生成片段" : cameraAngles ? "镜头角度分析" : "逐帧拉片";
   const canvasId = getCanvas?.()?.id;
   const source = props.file.url;
   const nodeId = crypto.randomUUID();
@@ -180,7 +182,14 @@ async function createVideoChild(retake = false) {
     await batchHistory(async () => {
       try {
         // 组内视频使用绝对坐标，新拉片节点直接放到画布，不继承父组的相对位置。
-        addNodes({ id: nodeId, type, position: { x, y }, data: { label: `${node.data.label || "视频"} · ${label}`, ...(retake && { retake: true, duration: 4 }) } });
+        addNodes({
+          id: nodeId, type, position: { x, y },
+          data: {
+            label: `${node.data.label || "视频"} · ${label}`,
+            ...(retake && { retake: true, duration: 4 }),
+            ...(cameraAngles && { frameAnalysis: { cameraPreset: "auto", aiEnabled: true, frames: true, clips: false, audio: false } }),
+          },
+        });
         await nextTick();
         if (getCanvas?.()?.id !== canvasId || findNode(node.id) !== node || props.file?.url !== source
           || !nodeTypes?.value?.[type] || !findNode(nodeId)) throw new Error("画布或视频已变化，请重新操作");
@@ -213,7 +222,13 @@ function openTool(choice: MediaToolSelection) {
   toolDialog.value?.open(choice);
 }
 
-defineExpose({ open, processing: toolProcessing, createFrameAnalysis: () => createVideoChild(), createRetake: () => createVideoChild(true), creatingAnalysis, tools: videoTools, openTool, toolDialog });
+defineExpose({
+  open, processing: toolProcessing,
+  createFrameAnalysis: () => createVideoChild("frameAnalysis"),
+  createCameraAnalysis: () => createVideoChild("cameraAngles"),
+  createRetake: () => createVideoChild("retake"),
+  creatingAnalysis, tools: videoTools, openTool, toolDialog,
+});
 
 function readDuration(event: Event) {
   if (!handleLoaded(event)) return;
