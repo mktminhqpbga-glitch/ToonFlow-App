@@ -1,6 +1,6 @@
 <template>
   <div class="promptInputWrap nodrag nopan nowheel">
-    <el-button v-if="expandable" class="expandButton" :icon="IconMaximize" text circle title="展开编辑提示词" aria-label="展开编辑提示词" @mousedown.prevent @click.stop="expanded = true" />
+    <el-button v-if="expandable" class="expandButton" :icon="IconMaximize" :disabled="disabled" text circle title="展开编辑提示词" aria-label="展开编辑提示词" @mousedown.prevent @click.stop="expanded = true" />
     <teleport :to="expandedTarget || 'body'" :disabled="!expanded || !expandedTarget">
       <div ref="senderElement" class="promptInput nodrag nopan nowheel" :class="{ expandedInput: expanded }" @keydown.capture="handleMentionKey" @click.capture="previewReference" />
     </teleport>
@@ -34,7 +34,7 @@ import { IconMaximize } from "@tabler/icons-vue";
 import xSender, { type AnyTagProps, type MentionItem } from "x-sender";
 import "x-sender/lib/XSender.css";
 import type { MaterialMention, ReferenceMention } from "../useNodeReferences";
-import { getPromptText } from "../promptText";
+import { getPromptText, promptReferencePattern } from "../promptText";
 import promptReferenceMenu from "./promptReferenceMenu.vue";
 
 type Reference = ReferenceMention;
@@ -45,9 +45,13 @@ const props = defineProps<{
   selectAsset?: () => Promise<Reference | undefined>;
   expandable?: boolean;
   placeholder?: string;
+  ariaLabel?: string;
+  disabled?: boolean;
 }>();
+const emit = defineEmits<{ referenceInserted: [] }>();
 const model = defineModel<AnyTagProps[][]>({ required: true });
 const text = defineModel<string>("text", { default: "" });
+const customMentionMenu = computed(() => props.materials !== undefined || !!props.selectAsset);
 const senderElement = ref<HTMLElement>();
 const expanded = ref(false);
 const expandedTarget = ref<HTMLElement>();
@@ -81,7 +85,7 @@ async function dismissMentionMenu() {
 
 function updateMentionMenu() {
   const instance = sender;
-  if (!instance || props.materials === undefined || selectingReference.value || instance.chatEditor.isComposition) return;
+  if (!instance || !customMentionMenu.value || props.disabled || selectingReference.value || instance.chatEditor.isComposition) return;
   if (document.activeElement && mentionMenu.value?.contains(document.activeElement)) return;
   const selection = instance.getSelection();
   const editor = instance.chatElement.richText;
@@ -107,7 +111,7 @@ function updateMentionMenu() {
 async function chooseReference(select: () => Reference | undefined | Promise<Reference | undefined>) {
   const instance = sender;
   const cursor = mentionCursor;
-  if (!instance || !cursor || selectingReference.value) return;
+  if (!instance || !cursor || props.disabled || selectingReference.value) return;
   selectingReference.value = true;
   closeMentionMenu();
   try {
@@ -115,7 +119,7 @@ async function chooseReference(select: () => Reference | undefined | Promise<Ref
     await nextTick();
     await instance.nextTick();
     if (resetTask) await resetTask;
-    if (sender !== instance) return;
+    if (sender !== instance || props.disabled) return;
     const current = instance.chatEditor.NODES[cursor.gridIndex]?.children[cursor.childIndex];
     if (current?.type !== "Write" || current.text !== cursor.text) return;
     current.focus(cursor.offset);
@@ -123,7 +127,9 @@ async function chooseReference(select: () => Reference | undefined | Promise<Ref
     const resolved = props.references.find(item => item.id === reference.id);
     if (!resolved) return;
     await instance.backspace(cursor.start - cursor.offset);
-    if (sender === instance) await instance.setHtml(referenceHtml(resolved));
+    if (sender !== instance) return;
+    await instance.setHtml(referenceHtml(resolved));
+    if (sender === instance) { syncModel(); emit("referenceInserted"); }
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : "引用素材失败");
   } finally {
@@ -163,7 +169,7 @@ function normalizeModel(value: AnyTagProps[][]): AnyTagProps[][] {
   if (!value.length) return [[{ type: "Write", text: "" }]];
   return value.map(line => {
     const tags = line.flatMap((tag): AnyTagProps[] => {
-      if (tag.type === "Write") return tag.text.split(/(\{\{ref \d+\}\})/g).map(text => {
+      if (tag.type === "Write") return tag.text.split(promptReferencePattern).map(text => {
         const reference = props.references.find(item => item.value === text);
         return reference
           ? { type: "Custom", html: `<span style="display: inline-block;">${referenceHtml(reference)}</span>` }
@@ -273,7 +279,7 @@ watch(() => props.references, async (options) => {
   const instance = sender;
   if (!instance) return;
   instance.bus.emit(xSender.EventSet.EVENT_COMMON_DIALOG_CLOSE);
-  if (props.materials === undefined) instance.updateConfig({ mentionConfig: { dialogTitle: "选择参考", callEvery: false, options } });
+  if (!customMentionMenu.value) instance.updateConfig({ mentionConfig: { dialogTitle: "选择参考", callEvery: false, options } });
   // 等库将本帧的输入 DOM 写回模型后再更新参考，避免用旧文本重建输入框。
   await instance.nextTick();
   if (sender === instance) syncModel();
@@ -292,7 +298,7 @@ watch(senderElement, (element, _previous, onCleanup) => {
     chatStyle: { minHeight: "70px", maxHeight: "180px", fontSize: "14px", lineHeight: "1.6" },
     getPopupContainer: () => popup,
     // ACT: XSender 1.4.6 不支持分组候选渲染，扩展引用菜单由 Vue 管理，标签仍走编辑器公开 API。
-    ...(props.materials === undefined ? { mentionConfig: { dialogTitle: "选择参考", callEvery: false, options: props.references } } : {}),
+    ...(!customMentionMenu.value ? { mentionConfig: { dialogTitle: "选择参考", callEvery: false, options: props.references } } : {}),
     keyboardSendFun: () => false,
     keyboardWrapFun: event => event.key === "Enter" && !event.isComposing,
   });
@@ -339,8 +345,16 @@ watch(senderElement, (element, _previous, onCleanup) => {
     if (sender === instance && editor.isConnected) await insertNodes(nodes);
   };
   editor.setAttribute("role", "textbox");
-  editor.setAttribute("aria-label", "生成提示词");
+  editor.setAttribute("aria-label", props.ariaLabel || "生成提示词");
   editor.setAttribute("aria-multiline", "true");
+  const stopDisabledWatch = watch(() => props.disabled, disabled => {
+    editor.contentEditable = disabled ? "false" : "true";
+    editor.setAttribute("aria-disabled", String(!!disabled));
+    if (disabled) {
+      closeMentionMenu();
+      instance.bus.emit(xSender.EventSet.EVENT_COMMON_DIALOG_CLOSE);
+    }
+  }, { immediate: true });
   instance.bus.on("textPrompt", xSender.EventSet.EVENT_COMMON_CHANGE, () => {
     syncModel();
     updateMentionMenu();
@@ -378,6 +392,7 @@ watch(senderElement, (element, _previous, onCleanup) => {
   document.addEventListener("pointerdown", closeOutside, true);
   onCleanup(() => {
     stopExpandedWatch();
+    stopDisabledWatch();
     updateModel(instance.getModel());
     releaseNodeFocus(instance);
     sender = undefined;
@@ -391,7 +406,7 @@ watch(senderElement, (element, _previous, onCleanup) => {
     // ACT: 1.4.6 的 destroy 会删除排队回调仍需用到的字段；先走公开清理事件，库修复后可直接 destroy。
     instance.bus.offKeyEvent("textPrompt");
     instance.bus.emit(xSender.EventSet.EVENT_COMMON_DIALOG_CLOSE);
-    if (props.materials === undefined) instance.updateConfig({ mentionConfig: { dialogTitle: "选择参考", callEvery: false, options: [] } });
+    if (!customMentionMenu.value) instance.updateConfig({ mentionConfig: { dialogTitle: "选择参考", callEvery: false, options: [] } });
     instance.bus.emit(xSender.EventSet.EVENT_COMMON_DESTROY);
     popup.remove();
   });

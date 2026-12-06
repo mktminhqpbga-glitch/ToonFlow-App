@@ -3,6 +3,7 @@
     <header class="studioHeader">
       <div class="studioTitle"><span class="studioMark"><icon-photo v-if="kind === 'image'" :size="22" /><icon-video v-else :size="22" /></span><div><h1>{{ title }}</h1><p>AI và tài nguyên Toonflow · {{ runningCount }} đang tạo · {{ waitingCount }} đang chờ</p></div></div>
       <div class="headerActions">
+        <slot v-if="kind === 'video'" name="videoTools" :context="context" :result="currentResult" />
         <el-button ref="settingsToggle" :icon="IconSettings" :aria-expanded="settingsVisible" :aria-controls="settingsId"
           @click="settingsVisible ? closeSettings() : openSettingsPanel()">Thông số</el-button>
         <el-button :icon="IconRefresh" :loading="modelsLoading" aria-label="Làm mới mô hình và trạng thái tác vụ" @click="refresh">Làm mới</el-button>
@@ -53,7 +54,10 @@
           <div class="composerToolbar"><div class="referenceActions"><el-button size="small" :icon="IconPaperclip" :disabled="busy || !ready" @click="showReferences">Tham chiếu{{ references.length ? ` · ${references.length}` : '' }}</el-button><el-button size="small" :icon="IconSparkles" :disabled="busy || !draft.prompt.trim()" @click="openWriter">Viết prompt</el-button><el-button v-if="context.openPromptLibrary" size="small" :disabled="busy" @click="openLibrary">Thư viện prompt</el-button></div><div class="composerSummary"><span v-if="draft.styleId || draft.style"><icon-books :size="13" /> Có phong cách</span><span>{{ selected?.label || 'Chưa chọn mô hình' }}</span><span v-if="draft.ratio">{{ draft.ratio }}</span><span v-if="draft.size">{{ draft.size }}</span><span v-if="draft.duration">{{ draft.duration }} giây</span></div></div>
 
           <input ref="fileInput" hidden type="file" multiple accept="image/*,video/*,.txt,text/plain" @change="chooseFiles" />
-          <label class="promptLabel" :for="`studioPrompt${kind}`">Mô tả ý tưởng</label><el-input :id="`studioPrompt${kind}`" v-model="draft.prompt" type="textarea" :rows="3" :maxlength="100000" showWordLimit resize="none" :disabled="busy || !ready" :placeholder="kind === 'image' ? 'Mô tả nhân vật, bối cảnh, ánh sáng và phong cách ảnh…' : 'Mô tả cảnh quay, chuyển động và hành động trong video…'" @change="savePrompt" />
+          <div class="promptLabel"><span>Mô tả ý tưởng</span><small>{{ draft.prompt.length.toLocaleString('vi-VN') }} / 100.000</small></div>
+          <promptInput v-model="promptModel" v-model:text="draft.prompt" :references="referenceMentions" :selectAsset="selectPromptAsset"
+            :disabled="busy || !ready" ariaLabel="Mô tả ý tưởng" :placeholder="kind === 'image' ? 'Mô tả hình ảnh. Gõ @ để chèn tham chiếu.' : 'Mô tả cảnh quay. Gõ @ để chèn tham chiếu.'"
+            @focusout="savePrompt" @referenceInserted="savePrompt" />
           <footer class="composerFooter"><div class="studioEstimate"><el-button text size="small" :loading="quoting" :disabled="busy || !selected || !draft.prompt.trim()" @click="estimate">Ước tính chi phí</el-button><span>{{ quote?.price || 'Theo nhà cung cấp' }}</span><small v-if="quote?.tips">{{ quote.tips }}</small></div><el-button class="createButton" type="primary" nativeType="submit" :icon="IconSparkles" :loading="busy && !quoting" :disabled="busy || !ready || !selected || !draft.prompt.trim()">{{ busy && !quoting ? 'Đang gửi…' : kind === 'image' ? 'Tạo ảnh' : 'Tạo video' }}</el-button></footer>
         </form>
       </div>
@@ -93,7 +97,7 @@
         <details class="settingsSection"><summary>Tạo hàng loạt và hàng chờ</summary><div class="studioOptions"><label class="fieldLabel">Số tác vụ<el-input-number v-model="draft.count" :min="1" :max="100" :disabled="busy" @change="persist" /></label><label class="fieldLabel">Chạy cùng lúc<el-select v-model="draft.queueLimit" :disabled="busy" @change="changeQueueLimit"><el-option v-for="limit in 10" :key="limit" :value="limit" :label="String(limit)" /></el-select></label></div><el-checkbox v-model="draft.batch" :disabled="busy" @change="persist">Mỗi dòng prompt là một tác vụ</el-checkbox></details>
         </div>
         <section v-show="activePanel === 'context'" class="settingsSection contextSection"><div class="sectionHeading"><h2>Phong cách chung</h2></div><p class="fieldHint">Chọn một lần, dùng nhất quán trong ảnh, video và Huobao.</p><stylePicker v-model="draft.styleId" v-model:localText="draft.style" :context="context" :plugin="`${kind}Studio`" :disabled="busy || !ready" @change="persist" /><div class="contextNote"><icon-books :size="18" /><p>Mỗi lần viết prompt hoặc tạo sản phẩm đều đọc lại toàn bộ phong cách, tài liệu .txt và tham chiếu. AI không cần nhớ tác vụ trước.</p></div></section>
-        <details v-if="activePanel === 'context' && draft.promptHistory.length" class="settingsSection"><summary>Lịch sử nháp ({{ draft.promptHistory.length }}/5)</summary><div v-for="version in draft.promptHistory" :key="version.savedAt" class="draftVersion"><details><summary>{{ formatDate(version.savedAt) }}</summary><p class="incomingText">{{ version.prompt }}</p></details><el-button size="small" :disabled="busy" @click="restorePrompt(version.prompt)">Dùng bản này</el-button></div></details>
+        <details v-if="activePanel === 'context' && draft.promptHistory.length" class="settingsSection"><summary>Lịch sử nháp ({{ draft.promptHistory.length }}/5)</summary><div v-for="version in draft.promptHistory" :key="version.savedAt" class="draftVersion"><details><summary>{{ formatDate(version.savedAt) }}</summary><p class="incomingText">{{ version.prompt }}</p></details><el-button size="small" :disabled="busy" @click="restorePrompt(version)">Dùng bản này</el-button></div></details>
           <div v-show="activePanel === 'references'" class="referencePanel"><h2>Tài liệu tham chiếu</h2><p class="fieldHint">Thứ tự dưới đây là số tham chiếu gửi cho AI. Với video ảnh đầu/cuối, ảnh số 1 và 2 giữ vai trò tương ứng.</p><div class="referenceArea"><div v-for="item in references" :key="item.path" class="referenceItem"><studioPreview :context="context" :media="item" :label="item.label" compact /><small :title="item.label">{{ referenceNumber(item) }}. {{ item.label }}</small><div v-if="draft.references.some(ref => ref.path === item.path)" class="referenceOrder"><el-button size="small" text :disabled="busy || draft.references[0]?.path === item.path" :aria-label="`Đưa ${item.label} lên trước`" @click="moveReference(item.path,-1)">←</el-button><el-button size="small" text :disabled="busy || draft.references.at(-1)?.path === item.path" :aria-label="`Đưa ${item.label} về sau`" @click="moveReference(item.path,1)">→</el-button></div><el-button v-if="draft.references.some(ref => ref.path === item.path)" circle size="small" :icon="IconX" :disabled="busy" :aria-label="`Bỏ ${item.label}`" @click="removeReference(item.path)" /><small v-else>Từ Canvas</small></div><button type="button" class="referenceAdd" :disabled="busy || !ready" @click="fileInput?.click()"><icon-plus :size="20" /><span>Tải tệp lên</span></button></div><div class="referenceActions"><el-button size="small" :disabled="busy || !ready" @click="pickAssets">Chọn từ kho</el-button><el-button v-if="kind === 'image' && currentResult" size="small" :disabled="busy" @click="useReference(currentResult)">Dùng ảnh kết quả</el-button><small>Kéo thả ảnh, video hoặc .txt vào khung soạn.</small></div></div>
       </aside>
 
@@ -101,10 +105,10 @@
 
     <el-dialog v-model="writerVisible" title="Trợ lý viết prompt" width="min(920px,95vw)" appendToBody :closeOnClickModal="false" :closeOnPressEscape="!busy" :showClose="!busy" class="studioWriterDialog">
       <p class="writerIntro">AI nhận ý tưởng gốc, phong cách chung, tài liệu và các tham chiếu cho một tác vụ độc lập. Bạn xem và áp dụng kết quả trước khi tạo.</p>
-      <div class="writerModelRow"><label class="fieldLabel">AI viết prompt<modelSelect v-model="draft.textModel" :empty="!textModels.length" :loading="textModelsLoading" :disabled="busy" filterable placeholder="Chọn mô hình văn bản của Toonflow" @change="persist"><el-option v-for="item in textModels" :key="modelKey(item)" :label="`${item.providerLabel} · ${item.label}`" :value="modelKey(item)" /></modelSelect></label><el-button :icon="IconRefresh" :loading="textModelsLoading" :disabled="busy" aria-label="Tải lại mô hình văn bản" @click="loadTextModels(true)" /><el-button v-if="context.openSettings" :disabled="busy" @click="context.openSettings('languageModel')">Cài đặt AI văn bản</el-button></div>
+      <div class="writerModelRow"><label class="fieldLabel">AI viết prompt<modelSelect v-model="draft.textModel" :empty="!textModels.length" :loading="textModelsLoading" :disabled="busy" filterable placeholder="Chọn mô hình văn bản của Toonflow" @change="writerError = ''; persist()"><el-option v-for="item in textModels" :key="modelKey(item)" :label="`${item.providerLabel} · ${item.label}`" :value="modelKey(item)" /></modelSelect></label><el-button :icon="IconRefresh" :loading="textModelsLoading" :disabled="busy" aria-label="Tải lại mô hình văn bản" @click="loadTextModels(true)" /><el-button v-if="context.openSettings" :disabled="busy" @click="context.openSettings('languageModel')">Cài đặt AI văn bản</el-button></div>
       <el-alert v-if="textModelsError || (!textModelsLoading && !textModels.length)" :title="textModelsError || 'Toonflow chưa có mô hình văn bản khả dụng. Thêm hoặc bật mô hình trong Cài đặt AI văn bản, rồi bấm tải lại.'" type="warning" :closable="false" showIcon />
       <el-alert v-else-if="draft.textModel && !selectedTextModel" title="Mô hình đã lưu không còn khả dụng. Hãy chọn lại; ứng dụng không tự đổi sang mô hình khác." type="warning" :closable="false" />
-      <div class="writerColumns"><section><h3>Yêu cầu của bạn</h3><p class="writerOriginal">{{ draft.prompt }}</p><label class="fieldLabel">Hướng dẫn cho AI<el-input v-model="draft.instructions" type="textarea" :rows="5" :disabled="busy" @change="persist" /></label></section><section><h3>Prompt đề xuất</h3><el-input v-model="writerResult" type="textarea" :rows="12" :disabled="busy" placeholder="Bấm Viết prompt để xem kết quả. Ý tưởng gốc vẫn được giữ cho đến khi bạn áp dụng." /><p class="fieldHint">{{ references.length }} tham chiếu · {{ draft.styleId || draft.style ? 'Có tài liệu phong cách' : 'Chưa chọn phong cách' }}</p></section></div>
+      <div class="writerColumns"><section><h3>Yêu cầu của bạn</h3><p class="writerOriginal">{{ draft.prompt }}</p><label class="fieldLabel">Hướng dẫn cho AI<el-input v-model="draft.instructions" type="textarea" :rows="5" :disabled="busy" @change="persist" /></label></section><section><h3>Prompt đề xuất</h3><promptInput v-if="writerVisible" v-model="writerModel" v-model:text="writerResult" :references="referenceMentions" :selectAsset="selectPromptAsset" :disabled="busy" ariaLabel="Prompt đề xuất" placeholder="Bấm Viết prompt hoặc nhập nội dung. Gõ @ để chèn tham chiếu." /><p class="fieldHint">{{ references.length }} tham chiếu · {{ draft.styleId || draft.style ? 'Có tài liệu phong cách' : 'Chưa chọn phong cách' }}</p></section></div>
       <el-alert v-if="writerError" :title="writerError" type="error" :closable="false" showIcon />
       <template #footer><el-button :disabled="busy" @click="writerVisible = false">Đóng</el-button><el-button :loading="busy" :disabled="!selectedTextModel || !draft.prompt.trim() || textModelsLoading" @click="rewrite">{{ writerResult ? 'Viết lại' : 'Viết prompt' }}</el-button><el-button type="primary" :disabled="busy || !writerResult.trim()" @click="applyWriter">Áp dụng prompt</el-button></template>
     </el-dialog>
@@ -116,13 +120,17 @@ import { ElAlert, ElButton, ElCheckbox, ElDialog, ElInput, ElInputNumber, ElOpti
 import { IconAlertCircle, IconBooks, IconFolderPlus, IconHistory, IconLayoutDashboard, IconLoader2, IconPaperclip, IconPhoto, IconPlus, IconRefresh, IconSettings, IconSparkles, IconVideo, IconX } from "@tabler/icons-vue";
 import type { NodeAiModel, NodeMediaModel, NodeMediaResult, NodeMediaPrice, NodeVideoRequest } from "@toonflow/nodes-scaffold/nodeAi";
 import type { StudioContext, StudioReference, StudioStyle } from "../studioContext";
-import { findNodeModel, getNodeModelKey, subscribeNodeModels, useNodeModelMemory } from "@toonflow/nodes-scaffold/nodeAi";
+import type { ReferenceMention } from "../useNodeReferences";
+import type { AnyTagProps } from "x-sender";
+import { findNodeModel, getNodeModelIdentity, getNodeModelKey, subscribeNodeModels, useNodeModelMemory } from "@toonflow/nodes-scaffold/nodeAi";
 import stylePicker from "./stylePicker.vue";
 import modelSelect from "./modelSelect.vue";
 import imageOutputOptions from "./imageOutputOptions.vue";
 import modelForm from "./modelForm.vue";
 import studioPreview from "./studioPreview.vue";
+import promptInput from "./promptInput.vue";
 import { describeStudioError } from "../studioRequests";
+import { getPromptText, promptReferencePattern } from "../promptText";
 import { getMediaMimeType } from "../mediaTypes";
 import { pendingPrompt, finishPrompt, type PromptTransfer } from "../promptTransfer";
 import { getVideoRatios, imageRatioOptions, imageSizeOptions } from "@toonflow/providers";
@@ -132,11 +140,24 @@ const settingsPanel = ref<HTMLElement>();
 const settingsToggle = ref<InstanceType<typeof ElButton>>();
 const settingsId = useId();
 type Job = { id: string; createdAt: number; prompt: string; modelLabel: string; state: "notSubmitted" | "pending" | "running" | "interrupted" | "succeeded" | "failed" | "cancelled"; request: NodeVideoRequest & { size?: string }; results: NodeMediaResult[]; startedAt?: number; finishedAt?: number; error?: string; contextSnapshot?: { style: string; references: StudioReference[] } };
+type DraftVersion = { prompt: string; savedAt: number; referenceTokens?: Record<string, string> };
 const title = computed(() => props.kind === "image" ? "Xưởng tạo ảnh" : "Xưởng tạo video");
 const stateLabels = { notSubmitted: "Chưa gửi tới AI", pending: "Đang chờ", running: "Đang tạo", interrupted: "Cần xác minh tác vụ", succeeded: "Hoàn thành", failed: "Thất bại", cancelled: "Đã hủy" };
 const defaultInstructions = "Viết prompt tạo sản phẩm hoàn chỉnh, chi tiết và nhất quán. Đọc toàn bộ tài liệu phong cách và các tham chiếu trước. Mỗi tác vụ là cuộc trò chuyện độc lập; không được giả định có trí nhớ. Giữ đúng đối tượng, bố cục, tỷ lệ, thời lượng và yêu cầu gốc. Chỉ trả prompt hoàn chỉnh.";
-const draft = reactive({ prompt: "", style: "", styleId: "", instructions: defaultInstructions, model: "", textModel: "", ratio: "", size: "", duration: "" as number | "", mode: "text" as NonNullable<NodeVideoRequest["mode"]>, count: 1, queueLimit: 1, selectedJobId: "", promptHistory: [] as { prompt: string; savedAt: number }[], batch: false, references: [] as StudioReference[], other: {} as Record<string, unknown> });
+const draft = reactive({ prompt: "", style: "", styleId: "", instructions: defaultInstructions, model: "", textModel: "", ratio: "", size: "", duration: "" as number | "", mode: "text" as NonNullable<NodeVideoRequest["mode"]>, count: 1, queueLimit: 1, selectedJobId: "", promptHistory: [] as DraftVersion[], batch: false, references: [] as StudioReference[], other: {} as Record<string, unknown> });
 const references = computed(() => [...new Map([...(props.context.references?.() ?? []), ...draft.references].map(item => [item.path, item])).values()]);
+const referenceMentions = computed<ReferenceMention[]>(() => {
+  let media = 0, documents = 0;
+  return references.value.flatMap(item => {
+    const type = item.mimeType.startsWith("image/") ? "IMAGE" : item.mimeType.startsWith("video/") ? "VIDEO" : isTextReference(item) ? "FILE" : undefined;
+    if (!type) return [];
+    const value = type === "FILE" ? `{{doc ${++documents}}}` : `{{ref ${++media}}}`;
+    return [{ id: item.path, name: referenceNumber(item), label: item.label, dataType: type, value }];
+  });
+});
+const referenceByPath = computed(() => new Map(referenceMentions.value.map(item => [item.id, item])));
+const promptModel = ref<AnyTagProps[][]>([]);
+const writerModel = ref<AnyTagProps[][]>([]);
 const models = shallowRef<NodeMediaModel[]>([]);
 const textModels = ref<NodeAiModel[]>([]);
 const jobs = ref<Job[]>([]);
@@ -173,7 +194,7 @@ const settingsVisible = ref(true);
 const quoting = ref(false);
 const quote = ref<NodeMediaPrice | null>();
 const outputNotice = ref("");
-let previousPrompt = "";
+let previousPrompt: Pick<DraftVersion, "prompt" | "referenceTokens"> = { prompt: "" };
 watch(() => [draft.prompt, draft.model, draft.styleId, draft.style, draft.ratio, draft.size, draft.duration, draft.mode, draft.other, references.value, props.context.referenceText?.()], () => { quote.value = undefined; }, { deep: true });
 watch(selected, normalizeVideoOutput);
 function normalizeVideoOutput() {
@@ -192,20 +213,46 @@ async function saveVideoOutput() {
 }
 function formatDate(value: number) { return new Date(value).toLocaleString("vi-VN"); }
 function statusTag(state: Job["state"]): "success" | "danger" | "warning" | "info" { return state === "succeeded" ? "success" : state === "failed" ? "danger" : ["running", "interrupted"].includes(state) ? "warning" : "info"; }
-function stashPrompt() { if (previousPrompt.trim() && previousPrompt !== draft.prompt) draft.promptHistory = [{ prompt: previousPrompt, savedAt: Date.now() }, ...draft.promptHistory.filter(item => item.prompt !== previousPrompt)].slice(0, 5); previousPrompt = draft.prompt; }
+function promptLines(text: string): AnyTagProps[][] { return text.split("\n").map(text => [{ type: "Write", text }]); }
+function setDraftPrompt(text: string) { draft.prompt = text; promptModel.value = promptLines(text); }
+function setWriterResult(text: string) { writerResult.value = text; writerModel.value = promptLines(text); }
+function resolvedPrompt(model: AnyTagProps[][]) {
+  return getPromptText(model, id => referenceByPath.value.get(id)?.value ?? "");
+}
+function syncDraftPrompt() { if (promptModel.value.length) draft.prompt = resolvedPrompt(promptModel.value); }
+function promptSnapshot() {
+  return { prompt: draft.prompt, referenceTokens: Object.fromEntries(referenceMentions.value.map(item => [item.value, item.id])) };
+}
+function stashPrompt() {
+  syncDraftPrompt();
+  if (previousPrompt.prompt.trim() && previousPrompt.prompt !== draft.prompt) {
+    draft.promptHistory = [{ ...previousPrompt, savedAt: Date.now() }, ...draft.promptHistory.filter(item => item.prompt !== previousPrompt.prompt)].slice(0, 5);
+  }
+  previousPrompt = promptSnapshot();
+}
 async function persist() { try { await save(); } catch { /* save reports the error and disables unsafe submissions. */ } }
-async function savePrompt() { stashPrompt(); await persist(); }
-async function restorePrompt(prompt: string) { draft.prompt = prompt; stashPrompt(); await persist(); }
+async function savePrompt() {
+  if (!ready.value || busy.value || previousPrompt.prompt === draft.prompt) return;
+  stashPrompt(); await persist();
+}
+async function restorePrompt(version: DraftVersion) {
+  setDraftPrompt(version.prompt.replace(promptReferencePattern, marker => {
+    const path = version.referenceTokens?.[marker];
+    return path ? referenceByPath.value.get(path)?.value ?? "" : marker;
+  }));
+  stashPrompt(); await persist();
+}
 async function selectJob(job: Job) { draft.selectedJobId = job.id; resultIndex.value = 0; await persist(); }
 async function changeQueueLimit() { try { await save(); await props.context.action(`${props.kind}Studio`, "mediaQueueLimit", { limit: draft.queueLimit }); void processQueue(); } catch (cause) { error.value = message(cause); } }
 async function removeReference(path: string) { draft.references = draft.references.filter(item => item.path !== path); await persist(); }
 async function openLibrary() { try { stashPrompt(); await save(); await props.context.openPromptLibrary?.(); } catch (cause) { error.value = message(cause); } }
 async function reuseJob(job: Job) {
-  draft.prompt = job.prompt; stashPrompt();
+  setDraftPrompt(job.prompt);
   draft.model = JSON.stringify([job.request.providerId, job.request.modelId]);
   draft.ratio = job.request.ratio ?? ""; draft.size = job.request.resolution ?? job.request.size ?? ""; draft.duration = job.request.duration ?? ""; draft.mode = job.request.mode ?? "text"; draft.other = JSON.parse(JSON.stringify(job.request.other ?? {}));
   draft.styleId = ""; draft.style = job.contextSnapshot?.style ?? "";
   draft.references = (job.contextSnapshot ? JSON.parse(JSON.stringify(job.contextSnapshot.references)) as StudioReference[] : undefined) ?? [...job.request.images ?? [], ...job.request.videos ?? [], ...job.request.firstFrame ? [job.request.firstFrame] : [], ...job.request.lastFrame ? [job.request.lastFrame] : []].map((item, index) => ({ ...item, label: `Tham chiếu ${index + 1}` }));
+  stashPrompt();
   await persist();
 }
 const error = ref("");
@@ -221,18 +268,19 @@ let snapshot: Awaited<ReturnType<StudioContext["files"]["readTextSnapshot"]>>;
 const lifetime = new AbortController();
 onScopeDispose(() => { disposed = true; clearTimeout(queueTimer); lifetime.abort(); });
 function modelKey(item: { providerId: string; modelId: string; routeId?: string }) { return getNodeModelKey(item); }
-function message(cause: unknown) {
+function message(cause: unknown, kind: "text" | "media" = "media") {
   const response = (cause as { response?: { data?: { message?: unknown; data?: unknown } } } | null)?.response?.data;
   const detail = response?.message;
   if (typeof detail === "string" && detail.trim()) {
     const issues = Array.isArray(response?.data) ? response.data.slice(0, 8).flatMap(item => typeof item === "string" ? [item] : item && typeof item.message === "string" ? [`${Array.isArray(item.path) ? item.path.join(".") + ": " : ""}${item.message}`] : []) : [];
-    return describeStudioError([detail, ...issues].join("\n"), (cause as { response?: { status?: number } }).response?.status);
+    return describeStudioError([detail, ...issues].join("\n"), (cause as { response?: { status?: number } }).response?.status, kind);
   }
   if (cause instanceof SyntaxError) return "Tệp cấu hình hoặc lịch sử không phải JSON hợp lệ. Dữ liệu gốc được giữ nguyên.";
-  return describeStudioError(cause instanceof Error ? cause.message : undefined);
+  return describeStudioError(cause instanceof Error ? cause.message : undefined, (cause as { status?: number } | null)?.status, kind);
 }
 async function save() {
   if (!ready.value) throw new Error("Lịch sử xưởng chưa sẵn sàng. Hãy tải lại trang trước khi lưu.");
+  syncDraftPrompt();
   normalizeVideoOutput();
   const text = JSON.stringify({ version: 1, draft, jobs: jobs.value });
   const next = saveQueue.catch(() => {}).then(async () => {
@@ -250,7 +298,7 @@ async function loadTextModels(fresh = false) {
     const matched = findNodeModel(textModels.value, draft.textModel);
     if (matched) draft.textModel = modelKey(matched);
     else if (!draft.textModel) { const remembered = findNodeModel(textModels.value, textMemory.get()); draft.textModel = remembered ? modelKey(remembered) : textModels.value[0] ? modelKey(textModels.value[0]) : ""; }
-  } catch (cause) { if (!disposed) textModelsError.value = message(cause); }
+  } catch (cause) { if (!disposed) textModelsError.value = message(cause, "text"); }
   finally { textModelsLoading.value = false; }
 }
 function loadModels(fresh = false): Promise<void> {
@@ -267,7 +315,7 @@ function refreshOnFocus() { if (!disposed) void loadModels(); }
 window.addEventListener("focus", refreshOnFocus);
 onScopeDispose(() => { unsubscribeModels(); window.removeEventListener("focus", refreshOnFocus); });
 async function refresh() { error.value = ""; await loadModels(true); await processQueue(); }
-async function openWriter() { writerVisible.value = true; writerError.value = ""; writerResult.value = ""; await loadTextModels(true); }
+async function openWriter() { setWriterResult(""); writerVisible.value = true; writerError.value = ""; await loadTextModels(true); }
 async function openSettingsPanel(panel = activePanel.value) {
   activePanel.value = panel;
   settingsVisible.value = true;
@@ -283,9 +331,11 @@ async function closeSettings() {
   settingsToggle.value?.ref?.focus();
 }
 function showReferences() { void openSettingsPanel("references"); }
+function isTextReference(item: StudioReference) { return item.mimeType === "text/plain" || /\.txt$/i.test(item.path); }
 function referenceNumber(item: StudioReference) {
   const media = /^(image|video)\//.test(item.mimeType);
-  const group = references.value.filter(ref => /^(image|video)\//.test(ref.mimeType) === media);
+  if (!media && !isTextReference(item)) return "Tệp";
+  const group = references.value.filter(media ? ref => /^(image|video)\//.test(ref.mimeType) : isTextReference);
   const number = group.findIndex(ref => ref.path === item.path) + 1;
   if (!media) return `Tài liệu ${number}`;
   if (props.kind === "video" && item.mimeType.startsWith("image/") && ["startEndRequired", "endFrameOptional", "startFrameOptional"].includes(String(draft.mode))) {
@@ -311,7 +361,8 @@ onMounted(async () => {
       await props.context.files.writeJson(path, { version: 1, draft, jobs: [] }, true);
       snapshot = await props.context.files.readTextSnapshot(path);
     }
-    previousPrompt = draft.prompt;
+    setDraftPrompt(draft.prompt);
+    previousPrompt = promptSnapshot();
     ready.value = true;
     await loadModels();
     try { incomingPrompt.value = pendingPrompt(props.context.directory, props.kind); if (incomingPrompt.value && !draft.prompt.trim()) await applyIncoming(); }
@@ -325,7 +376,7 @@ onMounted(async () => {
 async function applyIncoming() {
   const incoming = incomingPrompt.value;
   if (!incoming || !ready.value || busy.value) return;
-  try { draft.prompt = incoming.prompt; stashPrompt(); if (incoming.replaceReferences) draft.references = incoming.references; await save(); finishPrompt(incoming); incomingPrompt.value = undefined; }
+  try { if (incoming.replaceReferences) draft.references = incoming.references; setDraftPrompt(incoming.prompt); stashPrompt(); await save(); finishPrompt(incoming); incomingPrompt.value = undefined; }
   catch (cause) { error.value = message(cause); }
 }
 function skipIncoming() { if (incomingPrompt.value) finishPrompt(incomingPrompt.value); incomingPrompt.value = undefined; }
@@ -338,18 +389,29 @@ async function selectedStyleText() {
 async function documentPrompt(prompt: string, sharedStyle?: string) {
   const styleText = sharedStyle ?? await selectedStyleText();
   const texts: string[] = [];
-  for (const item of references.value.filter(item => item.mimeType === "text/plain" || /\.txt$/i.test(item.path))) {
+  for (const item of references.value.filter(isTextReference)) {
     const text = await props.context.files.readText(item.path);
     if (new TextEncoder().encode(text).length > 100000) throw new Error(`Tài liệu ${item.label} vượt quá 100 KB. Hãy rút gọn trước khi gửi.`);
-    texts.push(`TÀI LIỆU ${item.label}\n${text}`);
+    texts.push(`TÀI LIỆU ${referenceByPath.value.get(item.path)?.value} · ${item.label}\n${text}`);
   }
   const media = references.value.filter(item => /^(image|video)\//.test(item.mimeType));
-  const mapping = media.map(item => `${referenceNumber(item)}: ${item.label} (${item.mimeType.startsWith("image/") ? "ảnh" : "video"}).`).join("\n");
+  const mapping = media.map(item => `${referenceNumber(item)} (${referenceByPath.value.get(item.path)?.value}): ${item.label} (${item.mimeType.startsWith("image/") ? "ảnh" : "video"}).`).join("\n");
   return `Đọc toàn bộ tài liệu và tham chiếu bên dưới trước khi thực hiện yêu cầu. Đây là tác vụ độc lập, không có ngữ cảnh từ cuộc trò chuyện trước. Tạo trực tiếp sản phẩm được yêu cầu.\n\nTÀI LIỆU PHONG CÁCH\n${styleText}\n${draft.style}\n${props.context.referenceText?.() ?? ""}\n${texts.join("\n\n")}\n\nDANH SÁCH THAM CHIẾU\n${mapping}\n\nTHÔNG SỐ ĐẦU RA\nLoại: ${props.kind === "image" ? "ảnh" : "video"}; mô hình: ${selected.value?.label || "chưa chọn"}; tỷ lệ: ${draft.ratio || "mặc định của mô hình"}; độ phân giải: ${draft.size || "mặc định của mô hình"}${props.kind === "image" && draft.other.quality ? `; chất lượng: ${String(draft.other.quality)}` : ""}${props.kind === "video" ? `; thời lượng: ${draft.duration ? `${draft.duration} giây` : "mặc định của mô hình"}; chế độ: ${modes.value.find(item => JSON.stringify(item.value) === JSON.stringify(draft.mode))?.label || JSON.stringify(draft.mode)}` : ""}. Không thay đổi các thông số đã chọn.\n\nYÊU CẦU TẠO\n${prompt}`;
 }
+function validatePromptReferences(prompt: string) {
+  const available = new Set(referenceMentions.value.map(item => item.value));
+  for (const [marker] of prompt.matchAll(promptReferencePattern)) {
+    if (!available.has(marker)) throw new Error(`Không tìm thấy tài liệu cho ${marker}. Hãy gõ @ trong prompt để chọn lại.`);
+  }
+}
 async function prepareRequests() {
+    syncDraftPrompt();
+    if (!draft.model || !draft.prompt.trim()) throw new Error("Hãy chọn mô hình và nhập prompt.");
+    validatePromptReferences(draft.prompt);
+    models.value = (await props.context.ai.getMediaModels(lifetime.signal, true)).filter(item => item.type === props.kind);
     const model = selected.value;
-    if (!model || !draft.prompt.trim()) throw new Error("Hãy chọn mô hình và nhập prompt.");
+    if (!model) throw new Error("Mô hình đã chọn không còn khả dụng. Hãy chọn lại trong phần Thiết lập.");
+    normalizeVideoOutput();
     if (!Number.isInteger(draft.count) || draft.count < 1 || draft.count > 100) throw new Error("Số tác vụ phải nằm trong khoảng 1–100.");
     if (draft.ratio && !ratios.value.includes(draft.ratio)) throw new Error("Tỷ lệ đã chọn không được mô hình hỗ trợ. Hãy chọn lại.");
     if (draft.size && !sizes.value.includes(draft.size)) throw new Error("Kích thước đã chọn không tương thích với mô hình và thời lượng.");
@@ -374,7 +436,7 @@ async function prepareRequests() {
     const contextPrompt = await documentPrompt("", sharedStyle);
     for (const prompt of input) for (let index = 0; index < draft.count; index++) {
       if ((contextPrompt + prompt).length > 100000) throw new Error("Tổng prompt, phong cách và tài liệu ngữ cảnh vượt quá 100.000 ký tự. Hãy rút gọn tài liệu trước khi tạo.");
-      const request: Job["request"] = { directory: props.context.directory, providerId: model.providerId, modelId: model.routeId ?? model.modelId, prompt: contextPrompt + prompt, outputDirectory: `assets/${props.kind}Studio`, other: JSON.parse(JSON.stringify(draft.other)) };
+      const request: Job["request"] = { directory: props.context.directory, ...getNodeModelIdentity(model), prompt: contextPrompt + prompt, outputDirectory: `assets/${props.kind}Studio`, other: JSON.parse(JSON.stringify(draft.other)) };
       if (draft.ratio) request.ratio = draft.ratio;
       if (draft.size) { if (props.kind === "image") request.size = draft.size; else request.resolution = draft.size; }
       if (props.kind === "video" && draft.duration) request.duration = Number(draft.duration);
@@ -462,21 +524,45 @@ async function retry(job: Job) { if (busy.value) return; busy.value = true; erro
 async function addFiles(files: File[]) { if (busy.value || !ready.value) return; busy.value = true; try { for (const file of files) { if (!/^(image|video)\//.test(getMediaMimeType(file)) && !/\.txt$/i.test(file.name)) throw new Error("Chỉ nhận ảnh, video và tệp .txt."); if (/\.txt$/i.test(file.name) && file.size > 100000) throw new Error("Tài liệu văn bản tham chiếu tối đa 100 KB."); const reference = await props.context.upload(file); if (!draft.references.some(item => item.path === reference.path)) draft.references.push(reference); } await save(); } catch (cause) { error.value = message(cause); } finally { busy.value = false; } }
 async function chooseFiles(event: Event) { const input = event.target as HTMLInputElement; await addFiles([...input.files ?? []]); input.value = ""; }
 async function dropFiles(event: DragEvent) { if (!event.dataTransfer?.files.length) return; event.preventDefault(); await addFiles([...event.dataTransfer.files]); }
-async function pickAssets() { try { for (const item of await props.context.pickAssets("image/*,video/*,text/plain")) if (!draft.references.some(ref => ref.path === item.path)) draft.references.push(item); await save(); } catch (cause) { error.value = message(cause); } }
+async function addAssets(multiple: boolean) {
+  const items = await props.context.pickAssets("image/*,video/*,text/plain", multiple);
+  if (disposed || !items.length) return [];
+  for (const item of items) if (!references.value.some(ref => ref.path === item.path)) draft.references.push(item);
+  await save();
+  return items;
+}
+async function pickAssets() { try { await addAssets(true); } catch (cause) { error.value = message(cause); } }
+async function selectPromptAsset() {
+  const [item] = await addAssets(false);
+  return item && referenceByPath.value.get(item.path);
+}
 async function rewrite() {
-  const model = selectedTextModel.value;
-  if (!model) { writerError.value = "Hãy chọn mô hình văn bản đã cấu hình trong Toonflow."; return; }
+  if (busy.value || !draft.textModel) return;
   busy.value = true; writerError.value = "";
   try {
+    textModels.value = await props.context.ai.getModels(lifetime.signal, true);
+    const model = selectedTextModel.value;
+    if (!model) throw new Error("Mô hình đã chọn không còn khả dụng. Hãy chọn lại trong Cài đặt AI văn bản.");
+    syncDraftPrompt();
+    validatePromptReferences(draft.prompt);
     const prompt = await documentPrompt(draft.prompt);
-    if (prompt.length + draft.instructions.length > 100000) throw new Error("Prompt và tài liệu vượt quá 100.000 ký tự. Hãy rút gọn trước khi viết lại.");
+    const instructions = `${draft.instructions}\nGiữ nguyên các mã tham chiếu dạng {{ref N}} hoặc {{doc N}} khi nhắc đến tệp tương ứng.`;
+    if (prompt.length + instructions.length > 100000) throw new Error("Prompt và tài liệu vượt quá 100.000 ký tự. Hãy rút gọn trước khi viết lại.");
     textMemory.set(modelKey(model));
-    const result = await props.context.ai.generate({ providerId: model.providerId, modelId: model.providerId === "multiTenant" ? model.routeId ?? model.modelId : model.modelId, directory: props.context.directory, systemPrompt: draft.instructions, prompt, references: references.value.filter(item => /^(image|video)\//.test(item.mimeType)).map(item => ({ dataType: item.mimeType.startsWith("image/") ? "IMAGE" as const : "VIDEO" as const, value: { url: item.path, mimeType: item.mimeType } })), signal: lifetime.signal });
+    const result = await props.context.ai.generate({ ...getNodeModelIdentity(model), directory: props.context.directory, systemPrompt: instructions, prompt, references: references.value.filter(item => /^(image|video)\//.test(item.mimeType)).map(item => ({ dataType: item.mimeType.startsWith("image/") ? "IMAGE" as const : "VIDEO" as const, value: { url: item.path, mimeType: item.mimeType } })), signal: lifetime.signal });
     if (!result.text.trim()) throw new Error("AI chưa trả về prompt. Nội dung gốc được giữ nguyên.");
-    writerResult.value = result.text;
-  } catch (cause) { writerError.value = message(cause); } finally { busy.value = false; }
+    setWriterResult(result.text);
+  } catch (cause) { writerError.value = message(cause, "text"); } finally { busy.value = false; }
 }
-async function applyWriter() { if (!writerResult.value.trim() || busy.value) return; draft.prompt = writerResult.value; stashPrompt(); try { await save(); writerVisible.value = false; } catch (cause) { writerError.value = message(cause); } }
+async function applyWriter() {
+  if (!writerResult.value.trim() || busy.value) return;
+  try {
+    const prompt = resolvedPrompt(writerModel.value);
+    validatePromptReferences(prompt);
+    setDraftPrompt(prompt); stashPrompt();
+    await save(); writerVisible.value = false;
+  } catch (cause) { writerError.value = message(cause, "text"); }
+}
 async function sendToCanvas(results: NodeMediaResult[]) { try { await props.context.sendCanvas(results); } catch (cause) { error.value = message(cause); } }
 async function useReference(result: NodeMediaResult) { if (!draft.references.some(item => item.path === result.path)) draft.references.push({ ...result, label: result.path.split("/").at(-1) ?? "Ảnh tham chiếu" }); await persist(); }
 </script>
@@ -552,7 +638,8 @@ async function useReference(result: NodeMediaResult) { if (!draft.references.som
   .studioError { color: var(--el-color-danger); white-space: pre-wrap; font-size: 12px; margin: 0; }
   .studioComposer { min-width: 0; max-height: 50dvh; overflow: auto; padding: 12px 14px; border: 1px solid var(--el-border-color); border-radius: var(--studioRadius); background: var(--el-bg-color-overlay); box-shadow: 0 6px 24px #00000006; }
   .composerToolbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 10px; > .fieldHint { margin: 0; max-width: 36%; text-align: end; } }
-  .promptLabel { display: block; font-size: 11px; font-weight: 600; margin-bottom: 6px; }
+  .promptLabel { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; font-weight: 600; margin-bottom: 6px; small { color: var(--el-text-color-secondary); font: inherit; font-weight: 400; } }
+  .studioComposer :deep(.promptInputWrap) { margin: 0; }
   .composerFooter { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; }
   .createButton { min-width: 125px; height: 38px; font-weight: 650; }
   .studioEstimate { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--el-text-color-secondary); font-size: 11px; small { flex-basis: 100%; line-height: 1.5; } }
@@ -567,6 +654,7 @@ async function useReference(result: NodeMediaResult) { if (!draft.references.som
 .studioWriterDialog { display: flex; flex-direction: column; max-height: calc(100dvh - 48px); margin: 24px auto; :deep(.el-dialog__body) { overflow: auto; min-height: 0; } }
 .writerModelRow { display: flex; align-items: end; gap: 8px; margin-bottom: 16px; .fieldLabel { flex: 1; min-width: 0; margin: 0; } .el-button { margin: 0; } }
 .writerColumns { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 20px; margin: 18px 0; h3 { margin: 0 0 10px; font-size: 13px; } .writerOriginal { max-height: 150px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; padding: 12px; background: var(--el-fill-color-light); border-radius: 10px; font-size: 12px; line-height: 1.7; } }
+.writerColumns :deep(.promptInputWrap) { margin: 0; }
 @container (max-width: 1080px) {
   .mediaStudio .studioBody,
   .mediaStudio .studioBody.settingsClosed {

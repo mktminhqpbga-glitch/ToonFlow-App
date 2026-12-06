@@ -13,7 +13,7 @@ export interface StudioContext {
   referenceText?: () => string;
   onResult?: (results: NodeMediaResult[]) => Promise<void>;
   upload(file: File): Promise<StudioReference>;
-  pickAssets(accept: string): Promise<StudioReference[]>;
+  pickAssets(accept: string, multiple?: boolean): Promise<StudioReference[]>;
   saveAsset(result: NodeMediaResult): void;
   sendCanvas(results: NodeMediaResult[]): Promise<void>;
   action(name: string, action: string, args?: Record<string, unknown>): Promise<unknown>;

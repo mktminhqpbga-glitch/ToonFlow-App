@@ -13,6 +13,7 @@ import { readDocument } from "@/utils/documents";
 import { getConfiguredProviders, getModelLimits, getModelReasoning, getProviderBaseUrl, providerSchema } from "@/utils/ai/provider";
 import { modelGateway, requireDirectModelAccess } from "@/utils/multiTenant/gateway";
 import { createBillingUsageTracker } from "@/utils/ai/billingUsage";
+import { providerSdkAuth } from "@/utils/ai/providerAuth";
 
 export { fetchProviderModels } from "@/utils/ai/models";
 export { accountProviderSchema, getAccountProvider, getAccountToken, getConfiguredProviders, getModelLimits, getModelReasoning, providerSchema, reasoningEffortsSchema } from "@/utils/ai/provider";
@@ -210,16 +211,18 @@ export function streamAi(
       // ACT: 对外只留逻辑身份；同一路由版本进入 SDK 时恢复内部身份，避免工具循环误判跨模型而丢弃推理签名。
       ? { ...message, provider: model.provider, model: model.id } : message),
   } : context;
+  let upstreamStatus: number | undefined;
   const stream = aiApis[provider.protocol].streamSimple(model, { ...requestContext, tools: portableTools(context.tools) }, {
-    apiKey: provider.apiKey,
-    headers: provider.headers,
+    ...providerSdkAuth(provider),
     signal,
     ...(configured.route ? { maxTokens: configuredModel.maxOutputTokens } : {}),
     // 此入口没有 AgentSession，仅重试尚未交付响应的请求，已输出的流不能直接拼接重放。
     maxRetries: configured.route ? 0 : 3,
-    fetch: Object.assign((input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+    fetch: Object.assign(async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
       if (!configured.execution) requireDirectModelAccess();
-      return files.fetch(input, init);
+      const response = await files.fetch(input, init);
+      upstreamStatus = response.ok ? undefined : response.status;
+      return response;
     }, files.fetch),
     onPayload: async (payload) => {
       let body = payload as Record<string, unknown>;
@@ -249,5 +252,6 @@ export function streamAi(
     billingUsage: usageTracker.usage,
     upstreamSubmitted: usageTracker.submitted,
     upstreamRejected: usageTracker.rejected,
+    upstreamStatus: () => upstreamStatus,
   });
 }

@@ -7,6 +7,7 @@
     "./portraitMatting": "./src/portraitMatting.ts",
     "./videoFilmstrip": "./src/components/videoFilmstrip.vue",
     "./videoProcessing": "./src/videoProcessing.ts",
+    "./videoRetakeEditor": "./src/components/videoRetakeEditor.vue",
     "./rifeFrames": "./src/rifeFrames.ts",
     "./videoSubject": "./src/videoSubject.ts",
     "./videoTextDetection": "./src/videoTextDetection.ts",

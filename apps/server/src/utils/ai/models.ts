@@ -1,6 +1,7 @@
 import { t } from "@/lib/i18n";
 import { z } from "zod";
 import { getProviderBaseUrl } from "@/utils/ai/provider";
+import { providerRequestHeaders } from "@/utils/ai/providerAuth";
 
 const modelSchema = z.object({
   id: z.string().optional(), name: z.string().optional(),
@@ -12,13 +13,12 @@ const modelSchema = z.object({
 export async function fetchProviderModels({ apiUrl, protocol, apiKey, headers: customHeaders, signal }: { apiUrl: string; protocol: string; apiKey: string; headers?: Record<string, string>; signal?: AbortSignal }) {
   const url = new URL(getProviderBaseUrl(apiUrl, protocol));
   url.pathname = `${url.pathname.replace(/\/+$/, "")}${protocol === "anthropic-messages" ? "/v1" : ""}/models`;
-  const headers = new Headers({ Accept: "application/json" });
+  const headers = providerRequestHeaders({ apiKey, protocol, headers: customHeaders });
+  if (!headers.has("accept")) headers.set("accept", "application/json");
   if (protocol === "anthropic-messages") {
-    headers.set("anthropic-version", "2023-06-01");
-    headers.set("x-api-key", apiKey);
+    if (!headers.has("anthropic-version")) headers.set("anthropic-version", "2023-06-01");
     url.searchParams.set("limit", "1000");
-  } else if (apiKey) headers.set("Authorization", `Bearer ${apiKey}`);
-  for (const [name, value] of Object.entries(customHeaders ?? {})) headers.set(name, value);
+  }
 
   const models = new Map<string, { id: string; label: string; contextWindow?: number; maxOutputTokens?: number }>();
   const cursors = new Set<string>();

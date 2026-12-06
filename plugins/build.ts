@@ -19,12 +19,16 @@ for (const [name, label] of plugins) {
   const directory = resolve(root, "plugins", name!);
   const modules = resolve(directory, "node_modules/@toonflow");
   await mkdir(modules, { recursive: true });
-  for (const [dependency, target] of [["nodes-scaffold", "nodeScaffold"], ["node-shared", "nodeShared"], ["i18n", "i18n"], ["assets", "assets"], ["file", "file"]]) {
+  const localDependencies = [["nodes-scaffold", "nodeScaffold"], ["node-shared", "nodeShared"], ["i18n", "i18n"], ["assets", "assets"], ["file", "file"]];
+  if (name === "videoStudio") localDependencies.push(["node-video", "nodes/videoNode"]);
+  for (const [dependency, target] of localDependencies) {
     const link = resolve(modules, dependency!);
     try { await realpath(link); } catch (cause) { if ((cause as NodeJS.ErrnoException).code !== "ENOENT") throw cause; await symlink(resolve(root, "packages", target!), link, "dir"); }
   }
   if (name === "promptLibrary" || name === "videoStudio") {
-    for (const dependency of ["zod", "vue", "element-plus", "@tabler/icons-vue"]) {
+    const dependencies = ["zod", "vue", "element-plus", "@tabler/icons-vue"];
+    if (name === "videoStudio") dependencies.push("vite");
+    for (const dependency of dependencies) {
       const link = resolve(directory, "node_modules", dependency);
       await mkdir(dirname(link), { recursive: true });
       const source = dirname((dependency === "zod" ? requireServer : requireWeb).resolve(`${dependency}/package.json`));

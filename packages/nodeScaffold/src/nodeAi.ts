@@ -243,7 +243,7 @@ function createMediaTasks() {
   return { wait };
 }
 
-async function requestModel(input: NodeAiRequest, context: Context, model: Model<NodeAiModel["protocol"]>, signal: AbortSignal) {
+async function requestModel(input: NodeAiRequest, context: Context, model: Model<NodeAiModel["protocol"]>, signal: AbortSignal, onError: (error: Error) => void) {
   const { providerId, modelId, references, directory, onEvent } = input;
   const stream = createAssistantMessageEventStream();
   try {
@@ -261,7 +261,10 @@ async function requestModel(input: NodeAiRequest, context: Context, model: Model
         signal.throwIfAborted();
         if (done) throw new Error("AI 数据流提前结束，生成内容可能不完整，请重试。");
         const event = JSON.parse(value.data);
-        if (event.type === "error") throw new Error(event.message || "AI 生成失败");
+        if (event.type === "error") {
+          const failure = new Error(event.message || "AI 生成失败");
+          throw Number.isInteger(event.status) ? Object.assign(failure, { status: event.status }) : failure;
+        }
         if (event.type === "text" || event.type === "reasoning") onEvent?.(event);
         if (event.type !== "done") continue;
         const message = event.message as AssistantMessage;
@@ -279,6 +282,7 @@ async function requestModel(input: NodeAiRequest, context: Context, model: Model
     }
   } catch (error) {
     const reason = signal.aborted ? "aborted" : "error";
+    if (!signal.aborted && error instanceof Error) onError(error);
     stream.push({ type: "error", reason, error: {
       role: "assistant", content: [], api: model.api, provider: model.provider, model: model.id, timestamp: Date.now(),
       stopReason: reason, errorMessage: error instanceof Error ? error.message : "AI 请求失败",
@@ -490,6 +494,7 @@ export function useNodeAi(options: { onModelsChanged?: () => unknown } = {}) {
     }));
     let turns = 0;
     let requests = 0;
+    let requestError: Error | undefined;
     const identity = getNodeModelIdentity(selected);
     const messages = await runAgentLoop([{ role: "user", content: prompt, timestamp: Date.now() }], {
       systemPrompt: systemPrompt ?? "", messages: [], tools,
@@ -507,12 +512,13 @@ export function useNodeAi(options: { onModelsChanged?: () => unknown } = {}) {
       const current = requests++ === 0 || selected.providerId !== "multiTenant" ? selected
         : findNodeModel(await getModels(callSignal, true), identity);
       if (!current) throw new Error("所选模型不存在，请重新选择");
-      return requestModel({ ...input, providerId: current.providerId, modelId: current.modelId }, context, model, callSignal);
+      requestError = undefined;
+      return requestModel({ ...input, ...getNodeModelIdentity(current) }, context, model, callSignal, error => { requestError = error; });
     });
     callSignal.throwIfAborted();
     const message = messages.findLast((message): message is AssistantMessage => message.role === "assistant");
     if (!message) throw new Error("AI 未返回结果");
-    if (message.stopReason === "error" || message.stopReason === "aborted") throw new Error(message.errorMessage || "AI 请求失败");
+    if (message.stopReason === "error" || message.stopReason === "aborted") throw requestError ?? new Error(message.errorMessage || "AI 请求失败");
     if (definitions.length && message.stopReason === "length") throw new Error("模型输出达到上限，请精简任务后重试");
     if (message.content.some(part => part.type === "toolCall")) throw new Error("AI 已达到 40 轮调用上限，请缩小任务后重试");
     const text = message.content.filter(part => part.type === "text").map(part => part.text).join("");

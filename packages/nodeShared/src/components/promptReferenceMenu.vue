@@ -2,7 +2,7 @@
   <div ref="menu" class="referenceMenu nodrag nopan nowheel" :style="menuStyle" role="dialog" aria-label="引用素材" :aria-busy="busy" @pointerdown.stop @mousedown.stop @keydown="handleKeydown">
     <label class="searchBox">
       <icon-search :size="16" aria-hidden="true" />
-      <input v-model="search" type="search" placeholder="搜索" aria-label="搜索参考和素材" :disabled="busy" @focus="activeKey = ''" />
+      <input v-model="search" type="search" :placeholder="translate('搜索')" :aria-label="translate('搜索')" :disabled="busy" @focus="activeKey = ''" />
     </label>
     <div class="menuBody" @scroll="updatePosition">
       <section v-if="!search.trim() || matchingReferences.length" class="referenceSection" aria-label="参考引用">
@@ -11,7 +11,7 @@
           <span class="itemName">{{ item.label || item.name }}</span>
         </button>
       </section>
-      <section v-if="!search.trim()" class="materialSection" aria-label="素材引用">
+      <section v-if="!search.trim() && materials.length" class="materialSection" aria-label="素材引用">
         <button v-for="group in groups" :key="group.type" type="button" class="menuItem categoryItem" :class="{ active: activeGroup === group.type || activeKey === `group:${group.type}` }" :data-key="`group:${group.type}`" :disabled="busy || !group.items.length" aria-haspopup="true" :aria-expanded="activeGroup === group.type" @mousedown.prevent @mouseenter="openGroup(group.type)" @focus="openGroup(group.type)" @click="openGroup(group.type)">
           <component :is="group.icon" class="itemIcon" :size="18" aria-hidden="true" />
           <span class="itemName">{{ group.label }}</span>
@@ -30,7 +30,7 @@
     </div>
     <button v-if="hasAssetLibrary" type="button" class="menuItem libraryItem" :class="{ active: activeKey === 'library' }" data-key="library" :disabled="busy" @mousedown.prevent @mouseenter="activeGroup = undefined; activeKey = 'library'" @focus="activeGroup = undefined; activeKey = 'library'" @click="emit('selectAsset')">
       <icon-folder class="itemIcon" :size="18" aria-hidden="true" />
-      <span class="itemName">全局素材库</span>
+      <span class="itemName">{{ translate('全局素材库') }}</span>
     </button>
     <div v-if="activeGroup && !search.trim()" ref="submenu" class="materialPopup" :style="submenuStyle" :aria-label="activeCategory?.label">
       <button v-for="item in activeCategory?.items" :key="item.id" type="button" class="menuItem" :class="{ active: activeKey === `material:${item.id}` }" :data-key="`material:${item.id}`" :title="item.name" :disabled="busy || item.disabled" @mousedown.prevent @mouseenter="activeKey = `material:${item.id}`" @focus="activeKey = `material:${item.id}`" @click="emit('selectMaterial', item.id)">
@@ -44,6 +44,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { IconChevronRight, IconFileText, IconFolder, IconMusic, IconPhoto, IconSearch, IconVideo } from "@tabler/icons-vue";
+import { translate } from "@toonflow/i18n/vue";
 import type { MaterialMention, ReferenceMention } from "../useNodeReferences";
 import promptReferenceThumbnail from "./promptReferenceThumbnail.vue";
 
@@ -73,7 +74,7 @@ const categories = [
 ] as const;
 const groups = computed(() => categories.map(group => ({ ...group, items: props.materials.filter(item => item.dataType === group.type) })));
 const matches = (name: string) => name.toLocaleLowerCase().includes(search.value.trim().toLocaleLowerCase());
-const matchingReferences = computed(() => props.references.filter(item => matches(item.label || item.name)));
+const matchingReferences = computed(() => props.references.filter(item => matches(item.name) || !!item.label && matches(item.label)));
 const matchingGroups = computed(() => groups.value.map(group => ({ ...group, items: group.items.filter(item => matches(item.name)) })).filter(group => group.items.length));
 const activeCategory = computed(() => groups.value.find(group => group.type === activeGroup.value));
 
