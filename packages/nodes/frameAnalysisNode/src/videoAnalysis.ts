@@ -1,5 +1,6 @@
 import type { BrowserFfmpegCommand, BrowserFfmpegFactory, FfprobeData, WorkspaceFiles } from "@toonflow/nodes-scaffold/runtime";
 import { createSceneDetector } from "./sceneDetector";
+import type { CameraAnglePreset } from "./cameraAnglePresets";
 
 export type AnalysisScene = {
   index: number;
@@ -33,7 +34,7 @@ export type AnalysisResult = {
     editing: string;
     focusResponse: string;
   };
-  ai?: { providerId: string; modelId: string; analyzedAt: string; focus: string; overviewError?: string };
+  ai?: { providerId: string; modelId: string; analyzedAt: string; focus: string; cameraPreset?: CameraAnglePreset; overviewError?: string };
 };
 
 export type AnalysisOptions = {

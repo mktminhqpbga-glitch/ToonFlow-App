@@ -13,7 +13,7 @@
     </el-alert>
     <div v-loading="listLoading" class="accountsList">
       <el-table :data="accounts" rowKey="id" emptyText="">
-        <el-table-column label="凭证名称" minWidth="155">
+        <el-table-column label="凭证名称" minWidth="195">
           <template #default="{ row }">
             <div class="accountIdentity"><strong>{{ row.name }}</strong><time>{{ formatTime(row.createdAt) }}</time></div>
           </template>
@@ -29,16 +29,16 @@
             </div>
           </template>
         </el-table-column>
-        <el-table-column label="可用额度" minWidth="110">
+        <el-table-column label="可用额度" minWidth="165">
           <template #default="{ row }">{{ row.quotaType === 0 ? '不限额' : formatMoney(row.balance) }}</template>
         </el-table-column>
         <el-table-column label="有效期" minWidth="155">
           <template #default="{ row }">{{ expirationLabel(row as SubAccount) }}</template>
         </el-table-column>
-        <el-table-column label="状态" width="85">
+        <el-table-column label="状态" width="120">
           <template #default="{ row }"><el-tag :type="row.state === 1 ? 'success' : 'info'" size="small">{{ stateLabel(row.state) }}</el-tag></template>
         </el-table-column>
-        <el-table-column label="操作" width="70" align="right">
+        <el-table-column label="操作" width="110" align="right">
           <template #default="{ row }">
             <el-button link type="danger" :loading="deletingId === row.id" :disabled="mutationBusy" :aria-label="`删除凭证 ${row.name}`" @click="removeAccount(row as SubAccount)">删除</el-button>
           </template>

@@ -52,8 +52,8 @@
                 </div>
                 <div v-if="selectedScene.annotation" class="sceneAnnotation">
                   <div class="annotationFacts">
-                    <span>{{ selectedScene.annotation.shotSize }}</span>
-                    <span>{{ selectedScene.annotation.cameraAngle }}</span>
+                    <span>{{ translate("景别") }} · {{ selectedScene.annotation.shotSize }}</span>
+                    <span>{{ translate("拍摄角度") }} · {{ selectedScene.annotation.cameraAngle }}</span>
                   </div>
                   <p class="sceneDescription">{{ selectedScene.annotation.description }}</p>
                   <div class="movementDetail"><span class="detailLabel">镜头运动</span><p>{{ selectedScene.annotation.movement }}</p></div>
@@ -73,7 +73,7 @@
               <section class="overviewSection"><h3>节奏分析</h3><p>{{ result.overview.rhythm }}</p></section>
               <section class="overviewSection"><h3>剪辑方式</h3><p>{{ result.overview.editing }}</p></section>
               <section v-if="result.overview.focusResponse" class="overviewSection">
-                <h3>分析重点</h3>
+                <h3>{{ result.ai?.cameraPreset ? '镜头角度分析' : '分析重点' }}</h3>
                 <div><p v-if="result.ai?.focus" class="focusQuestion">{{ result.ai.focus }}</p><p>{{ result.overview.focusResponse }}</p></div>
               </section>
             </div>
@@ -86,6 +86,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { translate } from "@toonflow/i18n/vue";
 import { ElAlert, ElButton, ElDialog, ElRadioButton, ElRadioGroup, ElScrollbar, ElTabPane, ElTabs } from "element-plus";
 import { IconClock, IconDownload, IconMovie, IconSparkles, IconWaveSine } from "@tabler/icons-vue";
 import { useNodeFiles } from "@toonflow/nodes-scaffold/workspaceFiles";
@@ -129,7 +130,7 @@ watch(visible, open => {
   if (!open) return;
   selectedIndex.value = props.result.scenes[0]?.index ?? 0;
   previewKind.value = "image";
-  activeTab.value = props.result.overview ? "overview" : "scenes";
+  activeTab.value = props.result.overview && !props.result.ai?.cameraPreset ? "overview" : "scenes";
   manifestError.value = "";
 });
 watch(() => props.result.overview, overview => {
