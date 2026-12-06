@@ -37,6 +37,12 @@ watch(() => [props.context.directory, props.media.path, props.media.mimeType, vi
   a { display: inline-block; margin-top: 8px; color: var(--el-color-primary); }
   .filePlaceholder { display: grid; place-content: center; min-height: 80px; background: var(--el-fill-color-light); border-radius: 10px; color: var(--el-text-color-secondary); }
   &.compact { width: 76px; height: 76px; min-height: 76px; overflow: hidden; border-radius: 10px; img,video { width: 76px; height: 76px; object-fit: cover; } .filePlaceholder { height: 76px; } p { font-size: 11px; overflow-wrap: anywhere; } }
-  &.large { img,video { max-height: 520px; min-height: 230px; } }
+  &.large {
+    display: grid; justify-items: center; min-width: 0; min-height: 0; gap: 8px;
+    img, video { display: block; width: auto; height: auto; max-width: 100%; max-height: min(44dvh, 460px); }
+    video { background: #16191f; }
+    a { margin: 0; font-size: 12px; }
+    .filePlaceholder { min-width: 140px; }
+  }
 }
 </style>
