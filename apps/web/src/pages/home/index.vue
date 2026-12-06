@@ -123,10 +123,10 @@
         </el-main>
       </div>
     </el-scrollbar>
-    <assetLibraryDialog v-if="currentUser?.role !== 'user'" v-model="assetsVisible" :directory="project?.directory" />
+    <assetLibraryDialog v-if="assetsOpened && currentUser?.role !== 'user'" v-model="assetsVisible" :directory="project?.directory" />
     <characterLibrary v-if="charactersVisible" v-model="charactersVisible" />
-    <settings v-model="settingsVisible" />
-    <mobileConnect v-if="!publicWeb" v-model="mobileConnectVisible" />
+    <settings v-if="settingsOpened" v-model="settingsVisible" />
+    <mobileConnect v-if="mobileConnectOpened && !publicWeb" v-model="mobileConnectVisible" />
     <workspacePicker ref="relocationPicker" hideTrigger />
   </div>
 </template>
@@ -159,8 +159,6 @@ import useWorkspaceFiles from "@/lib/workspaceFiles";
 import { exportWorkspace } from "@/lib/exportWorkspace";
 import http from "@/lib/http";
 import { waitForControlValue } from "@/lib/mcpControl";
-import settings from "@/components/settings/index.vue";
-import assetLibraryDialog from "./assetLibraryDialog.vue";
 import videoFlowReminder from "./videoFlowReminder.vue";
 import bg from "./bg.vue";
 import explore from "./explore.vue";
@@ -170,9 +168,17 @@ import promptDiscovery from "./promptDiscovery.vue";
 
 const settingsVisible = ref(false);
 const assetsVisible = ref(false);
+const settingsOpened = ref(false);
+const assetsOpened = ref(false);
+const settings = defineAsyncComponent(() => import("@/components/settings/index.vue"));
+const assetLibraryDialog = defineAsyncComponent(() => import("./assetLibraryDialog.vue"));
+watch(settingsVisible, () => { settingsOpened.value = true; }, { once: true });
+watch(assetsVisible, () => { assetsOpened.value = true; }, { once: true });
 const charactersVisible = ref(false);
 const characterLibrary = defineAsyncComponent(() => import("@/components/characterLibrary.vue"));
 const mobileConnectVisible = ref(false);
+const mobileConnectOpened = ref(false);
+watch(mobileConnectVisible, () => { mobileConnectOpened.value = true; }, { once: true });
 const sidebarCollapsed = ref(false);
 const pageScroll = ref<ScrollbarInstance>();
 const backgroundScrollTop = ref(0);

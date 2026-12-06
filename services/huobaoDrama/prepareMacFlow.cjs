@@ -9,7 +9,7 @@ function replace(path, rules) {
   for (const [before, after] of rules) {
     if (source.includes(after)) continue
     if (!(before instanceof RegExp ? before.test(source) : source.includes(before))) throw new Error(`Huobao integration changed in ${path}: ${before}`)
-    source = source.replace(before, after)
+    source = typeof before === 'string' ? source.replaceAll(before, after) : source.replace(before, after)
   }
   writeFileSync(file, source)
 }
@@ -29,10 +29,18 @@ replace('frontend/app/composables/useApi.ts', [
 ])
 replace('frontend/app/composables/useAgent.ts', [
   ['onDone?: () => void,', 'onDone?: () => void | Promise<void>,'],
-  ["      toast.success(i18n.global.t('composables.agent.done'))\n      onDone?.()",
-    "      await onDone?.()\n      toast.success(i18n.global.t('composables.agent.done'))"],
+  ["      if (cost && typeof cost.cost_usd", "      await onDone?.()\n      if (cost && typeof cost.cost_usd"],
+  ["      onDone?.()\n    } catch", "    } catch"],
 ])
 replace('backend/src/routes/episodes.ts', [
+  ["  if (!body.drama_id) return badRequest(c, 'drama_id 必填')", `  const dramaId = typeof body.drama_id === 'number' || (typeof body.drama_id === 'string' && /^\\d+$/.test(body.drama_id))
+    ? Number(body.drama_id) : NaN
+  if (!Number.isSafeInteger(dramaId) || dramaId <= 0) return badRequest(c, 'drama_id 必填')
+  const [drama] = await db.select({ id: schema.dramas.id }).from(schema.dramas)
+    .where(and(eq(schema.dramas.id, dramaId), isNull(schema.dramas.deletedAt)))
+  if (!drama) return notFound(c, 'DRAMA_NOT_FOUND')`],
+  ["eq(schema.episodes.dramaId, body.drama_id)", "eq(schema.episodes.dramaId, dramaId)"],
+  ["    dramaId: body.drama_id,", "    dramaId,"],
   ['  await db.update(schema.episodes).set(drizzleUpdates).where(eq(schema.episodes.id, id))\n  return success(c)', `  const [updated] = await db.update(schema.episodes).set(drizzleUpdates)
     .where(and(eq(schema.episodes.id, id), isNull(schema.episodes.deletedAt))).returning({ id: schema.episodes.id })
   if (!updated) return notFound(c, '剧集不存在')
@@ -58,20 +66,29 @@ replace('backend/src/agents/tools/storyboard-tools.ts', [
   ["execute: async ({ storyboards, replace_existing }, context) => {", "execute: async ({ storyboards: batch, replace_existing, final_batch }, context) => {"],
   ["    const ts = now()\n    logTaskProgress('StoryboardTool', 'save-begin',", `    const requestContext = context?.requestContext
     if (replace_existing === true && !requestContext) throw new Error('Không nhận được phiên tạo phân cảnh.')
-    if (replace_existing === true) requestContext!.set('macFlowStoryboardDraft' as never, new Map<number, z.infer<typeof storyboardFields>>() as never)
-    const staged = requestContext?.get('macFlowStoryboardDraft' as never) as Map<number, z.infer<typeof storyboardFields>> | undefined
+    const previousDraft = requestContext?.get('macFlowStoryboardDraft' as never) as Map<number, z.infer<typeof storyboardFields>> | undefined
+    const staged = replace_existing === true || previousDraft
+      ? new Map(replace_existing === true ? undefined : previousDraft)
+      : undefined
     if (staged) {
-      for (const item of batch) staged.set(item.shot_number, item)
-      if (!final_batch) return { message: 'Đã chuẩn bị phân cảnh. Tiếp tục cho đến nhóm cuối.', count: batch.length }
+      for (const item of batch) {
+        await validateVideoPromptVoices(item.video_prompt, dramaId, item.character_ids)
+        await validateStoryboardBindings(episodeId, dramaId, item.scene_id, item.character_ids, item.prop_ids)
+        staged.set(item.shot_number, item)
+      }
+      if (!final_batch) {
+        requestContext?.set('macFlowStoryboardDraft' as never, staged as never)
+        return { message: 'Đã chuẩn bị phân cảnh. Tiếp tục cho đến nhóm cuối.', count: batch.length }
+      }
       if (!staged.size) throw new Error('Chưa có phân cảnh hoàn chỉnh để lưu.')
-      requestContext?.set('macFlowStoryboardDraft' as never, undefined as never)
     }
     const storyboards = staged ? [...staged.values()].sort((a, b) => a.shot_number - b.shot_number) : batch
     const ts = now()
     logTaskProgress('StoryboardTool', 'save-begin',`],
-  ["    if (replace_existing === true) {\n      const existingStoryboardRows", "    if (replace_existing === true || staged) {\n      const existingStoryboardRows"],
+  ["    if (replace_existing === true) {\n      await captureStoryboardsSnapshot", "    if (replace_existing === true || staged) {\n      await captureStoryboardsSnapshot"],
   ["    // Check all voice references before replace_existing can remove the previous storyboards.\n    for (const sb of storyboards) {\n      await validateVideoPromptVoices(sb.video_prompt, dramaId, sb.character_ids)\n    }", "    // Verify every new storyboard before modifying any saved storyboards.\n    for (const sb of storyboards) {\n      await validateVideoPromptVoices(sb.video_prompt, dramaId, sb.character_ids)\n      await validateStoryboardBindings(episodeId, dramaId, sb.scene_id, sb.character_ids, sb.prop_ids)\n    }"],
   ["    for (const sb of storyboards) {\n      await validateStoryboardBindings(episodeId, dramaId, sb.scene_id, sb.character_ids, sb.prop_ids)\n      const existingId", "    for (const sb of storyboards) {\n      const existingId"],
+  ["    logTaskSuccess('StoryboardTool', 'save-complete', {", "    if (staged) requestContext?.set('macFlowStoryboardDraft' as never, undefined as never)\n    logTaskSuccess('StoryboardTool', 'save-complete', {"],
 ])
 replace('backend/src/services/ai.ts', [
   ["  model: string\n", "  model: string\n  models?: string[]\n  serviceType?: ServiceType\n"],
@@ -88,10 +105,18 @@ replace('backend/src/agents/tools/script-tools.ts', [
     context?.requestContext?.set('macFlowScriptSaved' as never, true as never)`],
 ])
 replace('backend/src/routes/agent.ts', [
-  ["    logTaskSuccess('Agent', agentType, { elapsedSeconds: elapsed })", `    if (agentType === 'script_rewriter' && requestContext.get('macFlowScriptSaved' as never) !== true) {
+  ["    logTaskSuccess('Agent', agentType, {", `    if (agentType === 'script_rewriter' && requestContext.get('macFlowScriptSaved' as never) !== true) {
       return c.json({ code: 422, message: 'AI_SCRIPT_NOT_SAVED' }, 422)
     }
-    logTaskSuccess('Agent', agentType, { elapsedSeconds: elapsed })`],
+    logTaskSuccess('Agent', agentType, {`],
+  ["      logTaskSuccess('AgentStream', agentType, {", `      if (agentType === 'script_rewriter' && requestContext.get('macFlowScriptSaved' as never) !== true) {
+        await stream.writeSSE({ event: 'error', data: JSON.stringify({ message: 'AI_SCRIPT_NOT_SAVED' }) })
+        return
+      }
+      logTaskSuccess('AgentStream', agentType, {`],
+  ["      logTaskError('AgentStream', agentType, { elapsedSeconds: elapsed, error: err?.message })",
+    "      const issue = classifyAgentError(err)\n      logTaskError('AgentStream', agentType, { elapsedSeconds: elapsed, status: issue.status, code: issue.code })"],
+  ["data: JSON.stringify({ message: err?.message || 'Agent 执行失败' }),", "data: JSON.stringify({ message: issue.code }),"],
   ["import { success, badRequest } from '../utils/response.js'", "import { success, badRequest } from '../utils/response.js'\nimport { classifyAgentError } from '../utils/agentDiagnostics.js'"],
   ["    logTaskError('Agent', agentType, { elapsedSeconds: elapsed, error: err.message })\n    console.error(err.stack || err)\n    return badRequest(c, err.message || 'Agent 执行失败')", `    const issue = classifyAgentError(err)
     logTaskError('Agent', agentType, { elapsedSeconds: elapsed, status: issue.status, code: issue.code })
@@ -112,32 +137,33 @@ replace('backend/src/index.ts', [
   ["api.route('/server-update', serverUpdate)", "api.route('/server-update', serverUpdate)\napi.route('/macFlow', macFlow)"],
 ])
 replace('backend/src/routes/aiConfigs.ts', [
-  ['function withParsedFields(r: any) {\n  return {', `function withParsedFields(r: any) {
-  const macFlowManaged = typeof r.baseUrl === 'string' && r.baseUrl.endsWith('/api/huobao/bridge')
-  return {`],
-  ['    ...toSnakeCase(r),', "    ...toSnakeCase(r),\n    ...(macFlowManaged ? { api_key: '' } : {}),"],
+  ["    api_key_masked: maskApiKey(r.apiKey),", "    api_key_masked: r.baseUrl?.endsWith('/api/huobao/bridge') ? '' : maskApiKey(r.apiKey),"],
 ])
 replace('frontend/app/pages/settings.vue', [
   ["import BaseSelect from '~/components/BaseSelect.vue'", "import BaseSelect from '~/components/BaseSelect.vue'\nimport macFlowModels from '~/components/macFlowModels.vue'"],
   ['          <section class="card quick-card">', '          <macFlowModels @saved="loadCfgs" />\n          <details class="serviceOptions">\n            <summary>Dịch vụ AI khác</summary>\n          <section class="card quick-card">'],
   ['          </div>\n        </div>\n\n        <!-- ===== 风格预设 ===== -->', '          </div>\n          </details>\n        </div>\n\n        <!-- ===== 风格预设 ===== -->'],
-  ['function byType(t) { return cfgs.value.filter(c => c.service_type === t) }', "function byType(t) { return cfgs.value.filter(c => c.service_type === t && !c.base_url?.endsWith('/api/huobao/bridge')) }"],
+  ['function byType(t) { return cfgsByType.value[t] || [] }', "function byType(t) { return (cfgsByType.value[t] || []).filter(c => !c.base_url?.endsWith('/api/huobao/bridge')) }"],
   ['<style scoped>\n', '<style scoped>\n.serviceOptions > summary { padding: 10px 0; cursor: pointer; }\n'],
 ])
 replace('frontend/app/layouts/default.vue', [
-  ['      <div class="header-left">', '      <div class="header-left">\n        <a v-if="macFlowHome" :href="macFlowHome" class="nav-link">← MacFlow</a>'],
+  ['      <div class="topbar-left">', '      <div class="topbar-left">\n        <a v-if="macFlowHome" :href="macFlowHome" class="nav-link">← MacFlow</a>'],
   ["import { aiConfigAPI } from '~/composables/useApi'", "import { api, aiConfigAPI } from '~/composables/useApi'"],
   ['const showBrandImage = ref(true)', 'const showBrandImage = ref(true)\nconst macFlowHome = ref(\'\')\nonMounted(async () => {\n  try { macFlowHome.value = new URL(\'/#/home\', (await api.get(\'/macFlow/info\')).macFlowUrl).href } catch { /* Huobao can open independently. */ }\n})'],
 ])
 replace('frontend/app/utils/text-model-selection.ts', [
+  ["selectedKey: string) {", "selectedKey: string, requireSelected = false) {"],
   ["  const selected = options.find(option => option.key === selectedKey)\n    ?? options.find(option => option.model === selectedKey) // 兼容旧版存储的裸模型名\n    ?? options[0]", `  const legacy = options.filter(option => option.model === selectedKey)
-  const selected = selectedKey ? options.find(option => option.key === selectedKey) ?? (legacy.length === 1 ? legacy[0] : undefined) : options[0]
-  if (!selected && selectedKey) throw new Error('AI_MODEL_MISSING')`],
+  const selected = options.find(option => option.key === selectedKey) ?? (legacy.length === 1 ? legacy[0] : undefined)
+  if (!selected && selectedKey && requireSelected) throw new Error('AI_MODEL_MISSING')
+  const effective = selected ?? options[0]`],
+  ["model: selected?.model, configId: selected?.configId", "model: effective?.model, configId: effective?.configId"],
 ])
 replace('frontend/app/components/ModelSelect.vue', [
   ["const currentLabel = computed(() => currentOption.value ? modelLabel(currentOption.value.model) : effectiveDefaultLabel.value)", "const currentLabel = computed(() => currentOption.value ? modelLabel(currentOption.value.model) : (props.modelValue ? 'Mô hình đã lưu không còn khả dụng' : effectiveDefaultLabel.value))"],
 ])
 replace('frontend/app/views/drama/episode.vue', [
+  ['resolveTextModelSelection(textModelOptions.value, chatModel.value)', 'resolveTextModelSelection(textModelOptions.value, chatModel.value, true)'],
   ["pruneStaleModel(chatModel, textModelOptions)", `watch(textModelOptions, opts => {
     if (!chatModel.value || opts.some(o => o.key === chatModel.value)) return
     const legacy = opts.filter(o => o.model === chatModel.value)
@@ -150,17 +176,10 @@ replace('frontend/app/views/drama/episode.vue', [
   [/^const localRaw = ref\(''\), localScript = ref\(''\)\nconst rawContent[^\n]+\nconst scriptContent[^\n]+\nconst epId[^\n]+/m, `const { epId, rawContent, scriptContent, localRaw, localScript, savingScript, saveScript, scriptRevision } = useEpisodeScript(episode)
 const scriptAction = ref(false)
 const scriptBusy = computed(() => savingScript.value || scriptAction.value || rn.value)`],
-  ['@click="saveRaw(); toast.success(t(\'episode.script.saved\'))"', '@click="saveRaw(true)" :disabled="scriptBusy"'],
-  ['            v-model="localRaw"', '            v-model="localRaw"\n            :readonly="scriptBusy"'],
-  ['              <button v-if="rawContent" class="btn btn-sm" @click="skipRewrite">', `              <button v-if="scriptContent || localScript" class="btn btn-sm" :disabled="scriptBusy" @click="saveScr(true)">
-                {{ savingScript ? t('episode.script.saving') : t('common.save') }}
-              </button>
-              <button v-if="localRaw.trim()" class="btn btn-sm" :disabled="scriptBusy" @click="skipRewrite">`],
-  ['v-model="localScript" :placeholder', 'v-model="localScript" :readonly="scriptBusy" :placeholder'],
-  ['v-if="!scriptContent && !rn"', 'v-if="!scriptContent && !localScript && !rn"'],
-  ['@click="doRewrite" :disabled="rn"', '@click="doRewrite" :disabled="scriptBusy"'],
-  ['class="btn btn-primary" @click="doRewrite"', 'class="btn btn-primary" :disabled="scriptBusy" @click="doRewrite"'],
-  ['class="btn" @click="skipRewrite"', 'class="btn" :disabled="scriptBusy" @click="skipRewrite"'],
+  ['@save-raw="saveRaw(); toast.success(t(\'episode.script.saved\'))"', '@save-raw="saveRaw(true)"'],
+  ['@save-script="saveScr(); toast.success(t(\'episode.script.saved\'))"', '@save-script="saveScr(true)"'],
+  ['@next-step="saveScr(); goMainStage(\'assets\')"', '@next-step="advanceScript"'],
+  [':agent-step-label="agentStepLabel"\n        @save-raw', ':agent-step-label="agentStepLabel"\n        :script-busy="scriptBusy"\n        @save-raw'],
   [':disabled="isExtracting(et.key)"', ':disabled="scriptBusy || isExtracting(et.key)"'],
   [':disabled="!!extractingTargets.length" @click="doExtractAll"', ':disabled="scriptBusy || !!extractingTargets.length" @click="doExtractAll"'],
   ['class="btn btn-sm" :disabled="rn" @click="doBreakdown"', 'class="btn btn-sm" :disabled="scriptBusy" @click="doBreakdown"'],
@@ -187,6 +206,11 @@ async function saveScr(notify = false) {
   const saved = await saveScript({ script_content: localScript.value })
   if (saved && notify) toast.success(t('episode.script.saved'))
   return saved
+}
+
+async function advanceScript() {
+  if (scriptBusy.value || !localScript.value.trim()) return
+  if (localScript.value === scriptContent.value || await saveScr()) goMainStage('assets')
 }
 
 async function withSavedScript(run) {
@@ -262,7 +286,7 @@ function extractFromScript(targets) {
         @use="assetPath => saveAssetImage(() => api.post('/macFlow/useImage', { assetPath }))" />
       <ConfirmDialog
         :open="assetDelete.open"`],
-  [/^function pickFile\(accept, cb\) \{[\s\S]*?^}/m, 'const assetImageTarget = ref(null)'],
+  ['function pickFile(accept, cb) {', 'const assetImageTarget = ref(null)\n\nfunction pickFile(accept, cb) {'],
   [/^function uploadAssetImage\(kind, id\) \{[\s\S]*?^}/m, `function uploadAssetImage(kind, id) {
   if (!isUploadingAsset(kind, id)) assetImageTarget.value = { kind, id }
 }
@@ -288,4 +312,15 @@ async function saveAssetImage(upload) {
     uploadingAssetKeys.value = uploadingAssetKeys.value.filter(k => k !== key)
   }
 }`],
+])
+
+replace('frontend/app/components/episode/StageScriptPanel.vue', [
+  ['  running: boolean\n', '  running: boolean\n  scriptBusy: boolean\n'],
+  [':disabled="!localRaw.trim()" @click="$emit(\'saveRaw\')"', ':disabled="scriptBusy || !localRaw.trim()" @click="$emit(\'saveRaw\')"'],
+  [':value="localRaw"', ':value="localRaw" :readonly="scriptBusy"'],
+  [':value="localScript"', ':value="localScript" :readonly="scriptBusy"'],
+  [':disabled="!localRaw.trim() || running"', ':disabled="!localRaw.trim() || scriptBusy"'],
+  ['              @blur="$emit(\'saveScript\')"', '              :aria-busy="scriptBusy"'],
+  [':disabled="!localScript.trim()"', ':disabled="scriptBusy || !localScript.trim()"'],
+  ['@click="$emit(\'saveScript\')"', ':disabled="scriptBusy" @click="$emit(\'saveScript\')"'],
 ])

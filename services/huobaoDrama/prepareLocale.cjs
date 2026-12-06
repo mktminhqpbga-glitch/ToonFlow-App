@@ -64,7 +64,11 @@ const templateFiles = {
   "skills/prompt-generator/video-prompt/SKILL.vi.md": "videoSkill",
 };
 const templates = Object.entries(templateFiles).map(([path, name]) => [path, readFileSync(join(__dirname, "vietnameseContent", `${name}.md`), "utf8")]);
-writeFileSync(join(root, "backend/src/agents/vietnameseTemplates.ts"), `const templates = new Map<string, string>(${JSON.stringify(templates, null, 2)});\nexport const vietnameseTemplate = (path: string) => templates.get(path);\n`);
+const basePrompts = Object.keys(templateFiles).filter(path => path.startsWith("prompts/")).map(path => {
+  const base = path.replace(/\.vi\.md$/, ".md");
+  return [base, readFileSync(join(root, "backend/workspace", base), "utf8")];
+});
+writeFileSync(join(root, "backend/src/agents/vietnameseTemplates.ts"), `const templates = new Map<string, string>(${JSON.stringify(templates, null, 2)});\nconst basePrompts = new Map<string, string>(${JSON.stringify(basePrompts, null, 2)});\nexport const vietnameseTemplate = (path: string) => templates.get(path);\nexport const originalBasePrompt = (path: string) => basePrompts.get(path);\n`);
 
 const schema = readFileSync(join(root, "backend/src/db/sqlite-schema.ts"), "utf8");
 const styles = [...schema.matchAll(/^    name: '[^']+', value: '([^']+)', sortOrder: \d+,\n    prompt: '([^']+)',/gm)].map(([, key, prompt]) => [key, prompt]);
@@ -101,10 +105,9 @@ replace("frontend/app/pages/settings.vue", [
   ["}\nconst huobaoQuickConfigs", "}))\nconst huobaoQuickConfigs"],
   ["const group = providerPresets[type]", "const group = providerPresets.value[type]"],
   ["const preset = providerPresets[type]", "const preset = providerPresets.value[type]"],
-  ...["Gemini", "OpenAI", "Seedance 2.0", "MiniMax H3"].map(name =>
+  ...["Gemini", "OpenAI", "MiniMax H3"].map(name =>
     [`label: '${name} 官方'`, `label: officialLabel('${name}')`]),
   ["label: '阿里云百炼 Wan 3.0'", "label: locale.value === 'vi' ? 'Alibaba Cloud · Wan 3.0' : '阿里云百炼 Wan 3.0'"],
-  ['placeholder="Huobao API Key"', ':placeholder="t(\'settings.cfg.testKey\')"'],
   ['>API Key</span>', ">{{ t('settings.cfg.keyLabel') }}</span>"],
   ['>Base URL</span>', ">{{ t('settings.cfg.addressLabel') }}</span>"],
   ['>System Prompt', ">{{ t('settings.agents.promptLabel') }}"],
@@ -144,12 +147,10 @@ replace("frontend/app/layouts/default.vue", [
   ['alt="火宝短剧"', 'alt=""'],
   ['class="brand-fallback">火</span>', 'class="brand-fallback" aria-hidden="true">H</span>'],
   ['class="brand-name">火宝短剧</span>', 'class="brand-name">{{ t(\'app.title\') }}</span>'],
-  ['<span class="brand-sub">Huobao Shorts</span>', '<span v-if="locale === \'zh\'" class="brand-sub">Huobao Shorts</span>'],
 ]);
 replace("frontend/app/pages/index.vue", [
   ["import BaseSelect from '~/components/BaseSelect.vue'",
     "import BaseSelect from '~/components/BaseSelect.vue'\nimport { stylePresetName, stylePresetDescription } from '~/composables/stylePresetLocale'"],
-  ["{ n: stylePresets.length }", "{ n: activeStylePresets.length }"],
   ["const styleSelectOptions = computed(() => stylePresets.value.map(p => ({ label: p.name, value: p.value })))",
     "const activeStylePresets = computed(() => stylePresets.value.filter(p => p.is_active))\nconst styleSelectOptions = computed(() => activeStylePresets.value.map(p => ({ label: stylePresetName(p.value, p.name), value: p.value })))"],
   ["stylePresets.value.find(p => p.value === form.value.style)?.description || ''",
@@ -197,28 +198,33 @@ replace("frontend/app/pages/index.vue", [
   ["localeCompare(String(b.title || ''), 'zh-CN')", "localeCompare(String(b.title || ''), locale.value === 'zh' ? 'zh-CN' : locale.value)"],
 ]);
 replace("frontend/app/views/drama/episode.vue", [
-  ...["task.duration", "selectedSb.duration", "m.duration", "sb.duration", "previewShot.duration", "activeMerge.duration"].map(field => [
+  ...["task.duration", "selectedSb.duration"].map(field => [
     `{{ ${field} }}s`, `{{ t('common.seconds', { n: ${field} }) }}`,
   ]),
-  [':title="task.error"', ':title="videoErrorLabel(task.id, task.error)"'],
-  [':title="m.status === \'failed\' ? m.error_msg : null"', ':title="m.status === \'failed\' ? mapError(m.error_msg, { fallback: \'episode.export.mergeFailed\' }) : null"'],
-  [':title="row.errorMsg"', ':title="mapError(row.errorMsg)"'],
   ["t.error_msg || 'Task failed'", "t.error_msg || mapError(null)"],
   ["['旁白', '画外音', 'narrator'", "['thuyết minh', 'lời dẫn', '旁白', '画外音', 'narrator'"],
   ["return prompt.replace(/@([^\\s@#]+)/g, (m, raw) => {", "return prompt.replace(/@([^@#]+)/g, (m, raw) => {"],
+]);
+replace("frontend/app/components/episode/StageExportPanel.vue", [
+  ["{{ m.duration }}s", "{{ t('common.seconds', { n: m.duration }) }}"],
+]);
+replace("frontend/app/components/episode/EpisodeDialogs.vue", [
+  ...["previewShot.duration", "activeMerge.duration"].map(field => [
+    `{{ ${field} }}s`, `{{ t('common.seconds', { n: ${field} }) }}`,
+  ]),
 ]);
 replace("frontend/app/composables/useMigrateState.ts", [
   ["state.message = p.message || phaseText(p.phase)", "state.message = i18n.global.locale.value === 'vi' ? phaseText(p.phase) : p.message || phaseText(p.phase)"],
 ]);
 replace("frontend/app/composables/useToast.ts", [
   ["import { i18n } from '~/composables/i18n'", "import { i18n } from '~/composables/i18n'\nimport { vietnameseError } from '~/composables/vietnameseErrors'"],
-  ["  if (NETWORK_RE.test(msg))", "  const vi = i18n.global.locale.value === 'vi'\n  const translation = vi ? vietnameseError(msg) : undefined\n  if (translation) return translation\n  if (NETWORK_RE.test(msg))"],
-  ["  if (msg.length <= 40 && CJK_RE.test(msg) && !TECHY_RE.test(msg)) return msg",
-    `  if (vi) {
-    if (msg === '未找到启用的图片生成配置，请先在设置中心添加') return t('errors.imageModelRequired')
-    if (msg === '未找到启用的视频生成配置，请先在设置中心添加') return t('errors.videoModelRequired')
-    if (msg.length <= 240 && !CJK_RE.test(msg) && !TECHY_RE.test(msg) && /[ăâđêôơưàảãáạằẳẵắặầẩẫấậèẻẽéẹềểễếệìỉĩíịòỏõóọồổỗốộờởỡớợùủũúụừửữứựỳỷỹýỵ]/i.test(msg)) return msg
-  } else if (msg.length <= 40 && CJK_RE.test(msg) && !TECHY_RE.test(msg)) return msg`],
+  ["  if (NETWORK_RE.test(raw))", `  const vi = i18n.global.locale.value === 'vi'
+  const translated = vi && (vietnameseError(raw) || (
+    raw === '未找到启用的图片生成配置，请先在设置中心添加' ? t('errors.imageModelRequired') :
+    raw === '未找到启用的视频生成配置，请先在设置中心添加' ? t('errors.videoModelRequired') : undefined
+  ))
+  if (translated) return { summary: translated, detail: '', code: displayCode, hint: '' }
+  if (NETWORK_RE.test(raw))`],
 ]);
 replace("frontend/nuxt.config.ts", [["title: '火宝短剧'", "title: 'Huobao Drama'"]]);
 replace("backend/src/services/app-settings.ts", [
@@ -237,14 +243,22 @@ replace("backend/src/agents/voice-reference-instructions.ts", [
   en: \`## Character voice references in video_prompt`],
 ]);
 replace("backend/src/agents/prompts.ts", [
-  ["import { skillsManagerWorkspace } from './skills.js'", "import { skillsManagerWorkspace } from './skills.js'\nimport { vietnameseTemplate } from './vietnameseTemplates.js'"],
+  ["import { skillsManagerWorkspace } from './skills.js'", "import { skillsManagerWorkspace } from './skills.js'\nimport { originalBasePrompt, vietnameseTemplate } from './vietnameseTemplates.js'"],
+  ["export async function loadAgentPromptFile", `export function builtinVietnamesePrompt(agentType: string, base: AgentPromptFile | null) {
+  const original = originalBasePrompt(promptFilePath(agentType))
+  if (base && (!original || base.instructions !== parsePromptFile(original).instructions)) return undefined
+  return vietnameseTemplate(promptFilePath(agentType, 'vi'))
+}
+
+export async function loadAgentPromptFile`],
   ["  if (!localized) return base\n  return { ...localized, model: base?.model || '' }",
-    "  const builtin = lang === 'vi' ? vietnameseTemplate(promptFilePath(agentType, lang)) : undefined\n  const translated = localized ?? (builtin ? parsePromptFile(builtin) : null)\n  if (!translated) return base\n  return { ...translated, model: base?.model || '' }"],
+    "  const builtin = lang === 'vi' && !localized ? builtinVietnamesePrompt(agentType, base) : undefined\n  const translated = localized ?? (builtin ? parsePromptFile(builtin) : null)\n  if (!translated) return base\n  return { ...translated, model: base?.model || '' }"],
 ]);
 replace("backend/src/routes/prompts.ts", [
-  ["const LANGS = ['zh', 'en', 'ja', 'ko']", "import { vietnameseTemplate } from '../agents/vietnameseTemplates.js'\nconst LANGS = ['zh', 'en', 'ja', 'ko', 'vi']"],
+  ["import { loadAgentPromptFile, serializePromptFile, promptFilePath }", "import { builtinVietnamesePrompt, loadAgentPromptFile, serializePromptFile, promptFilePath }"],
+  ["const LANGS = ['zh', 'en', 'ja', 'ko']", "const LANGS = ['zh', 'en', 'ja', 'ko', 'vi']"],
   ["  const variantExists = lang !== 'zh' && await fsm().exists(promptFilePath(type, lang))",
-    "  const variantPath = promptFilePath(type, lang)\n  const variantExists = lang !== 'zh' && (await fsm().exists(variantPath) || (lang === 'vi' && Boolean(vietnameseTemplate(variantPath))))"],
+    "  const variantExists = lang !== 'zh' && (await fsm().exists(promptFilePath(type, lang)) || (lang === 'vi' && Boolean(builtinVietnamesePrompt(type, base))))"],
   ["name: base?.name || file.name || DEFAULT_PROMPTS[type].name,", "name: lang === 'vi' && variantExists ? file.name : base?.name || file.name || DEFAULT_PROMPTS[type].name,"],
 ]);
 replace("backend/src/agents/skills.ts", [
@@ -266,7 +280,6 @@ replace("backend/src/routes/skills.ts", [
     "    const raw = await localizedSkill(id, lang)\n    if (raw !== undefined) {"],
   ["  const variantExists = lang !== 'zh' && await fsm().exists(skillFile(id, lang))\n  const content = await fsm().readFile(skillFile(id, variantExists ? lang : undefined), { encoding: 'utf-8' })\n  return success(c, { id, lang, content, is_default: lang !== 'zh' && !variantExists })",
     "  const localized = await localizedSkill(id, lang)\n  const content = localized ?? await fsm().readFile(skillFile(id), { encoding: 'utf-8' })\n  return success(c, { id, lang, content, is_default: lang !== 'zh' && localized === undefined })"],
-  ["Write your skill content here.", "Viết nội dung hướng dẫn tại đây."],
 ]);
 replace("backend/src/routes/episodes.ts", [
   ["import { getActiveConfigId } from '../services/ai.js'",

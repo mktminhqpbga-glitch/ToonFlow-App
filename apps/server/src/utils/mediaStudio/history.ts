@@ -73,7 +73,10 @@ async function readTaskRecord(directory: string, path: string, owner?: AuthIdent
   if (!info?.isFile() || info.isSymbolicLink() || info.size <= 0 || info.size > 16 * 1024 * 1024) return undefined;
   let raw: unknown;
   try { raw = JSON.parse(await readFile(path, "utf8")); }
-  catch (cause) { if (cause instanceof SyntaxError) return undefined; throw cause; }
+  catch (cause) {
+    if (cause instanceof SyntaxError || (cause as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw cause;
+  }
   const parsed = taskSchema.safeParse(raw);
   if (!parsed.success) return undefined;
   const task = parsed.data;
@@ -152,15 +155,20 @@ export async function listStudioHistory(directory: string, owner?: AuthIdentity 
   const offset = options.offset ?? 0;
   const entries: StudioTaskEntry[] = [];
   let matched = 0;
-  let hasMore = false;
-  for (const file of candidates) {
-    // 只读取私有已存在的任务元数据；不会恢复或重新发起 AI 请求。
-    const record = await readTaskRecord(canonical, join(root, file.name), owner);
-    if (!record || !mediaTypeSchema.safeParse(record.mediaType).success
-      || options.mediaType && record.mediaType !== options.mediaType) continue;
-    if (matched++ < offset) continue;
-    if (entries.length < limit) entries.push(await taskSummary(record));
-    else { hasMore = true; break; }
+  const readConcurrency = 8;
+  for (let index = 0; index < candidates.length; index += readConcurrency) {
+    // Keep reads bounded and consume results in sort order so filtering and pagination stay stable.
+    const page = await Promise.allSettled(candidates.slice(index, index + readConcurrency)
+      .map(file => readTaskRecord(canonical, join(root, file.name), owner)));
+    for (const result of page) {
+      if (result.status === "rejected") throw result.reason;
+      const record = result.value;
+      if (!record || !mediaTypeSchema.safeParse(record.mediaType).success
+        || options.mediaType && record.mediaType !== options.mediaType) continue;
+      if (matched++ < offset) continue;
+      if (entries.length === limit) return { entries, hasMore: true };
+      entries.push(await taskSummary(record));
+    }
   }
-  return { entries, hasMore };
+  return { entries, hasMore: false };
 }

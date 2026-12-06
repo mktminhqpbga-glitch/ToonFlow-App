@@ -17,8 +17,8 @@ function git(cwd: string, ...args: string[]) {
 }
 
 const revision = git(source, "rev-parse", "HEAD");
-const pinned = git(root, "ls-tree", "HEAD", "services/huobaoDrama/upstream").split(/\s+/);
-if (pinned[0] !== "160000" || pinned[2] !== revision || git(source, "status", "--porcelain", "--untracked-files=no")) {
+const pinned = git(root, "ls-files", "--stage", "services/huobaoDrama/upstream").split(/\s+/);
+if (pinned[0] !== "160000" || pinned[1] !== revision || pinned[2] !== "0" || git(source, "status", "--porcelain", "--untracked-files=no")) {
   throw new Error("Huobao chưa ở đúng commit đã ghim hoặc có thay đổi chưa lưu. Kiểm tra Git submodule trước khi dựng.");
 }
 const { version } = JSON.parse(await readFile(resolve(source, "desktop/package.json"), "utf8"));

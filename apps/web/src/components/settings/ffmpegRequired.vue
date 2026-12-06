@@ -6,11 +6,11 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, ref } from "vue";
+import { defineAsyncComponent, onBeforeUnmount, ref } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { actualPlatform } from "@/lib/platform";
-import ffmpeg from "./panels/pluginMarket/ffmpeg.vue";
 
+const ffmpeg = defineAsyncComponent(() => import("./panels/pluginMarket/ffmpeg.vue"));
 const visible = ref(false);
 let pending = false;
 const events = new EventSource("/api/ffmpeg/events");

@@ -5,6 +5,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./catalogs": "./src/catalogs.ts",
+    "./webCatalogs": "./src/webCatalogs.ts",
     "./vue": "./src/vue.ts",
     "./vite": "./src/vite.ts",
     "./transform": "./src/transform.ts",

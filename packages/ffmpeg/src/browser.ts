@@ -24,9 +24,10 @@ function createCall(method: string, args: unknown[]): FfmpegCall {
   return snapshot({ method, args, undefinedArgs: args.flatMap((value, index) => value === undefined ? [index] : []) });
 }
 
-function remoteError(value: unknown) {
-  const details = value as { message?: string; name?: string; code?: string };
-  return Object.assign(new Error(details.message || "FFmpeg thực thi thất bại"), details);
+function remoteError(value: unknown, fallback = "FFmpeg thực thi thất bại") {
+  const details = value && typeof value === "object" ? value as { message?: unknown } : undefined;
+  const message = typeof details?.message === "string" && details.message.trim() ? details.message : fallback;
+  return Object.assign(new Error(message), details, { message });
 }
 
 async function request(input: BrowserFfmpegRequest, signal?: AbortSignal) {
@@ -34,7 +35,13 @@ async function request(input: BrowserFfmpegRequest, signal?: AbortSignal) {
     method: "POST", headers: { "Content-Type": "application/json", "x-toonflow-workspace": "1" },
     body: JSON.stringify(input), signal,
   });
-  if (!response.ok) throw remoteError(await response.json());
+  if (!response.ok) {
+    const details: unknown = await response.json().catch(() => {
+      signal?.throwIfAborted();
+      return undefined;
+    });
+    throw Object.assign(remoteError(details, `Yêu cầu FFmpeg thất bại (HTTP ${response.status})`), { status: response.status });
+  }
   return response;
 }
 

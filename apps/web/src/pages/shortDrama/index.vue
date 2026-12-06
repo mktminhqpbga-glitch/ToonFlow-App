@@ -278,7 +278,7 @@ import { ElMessage, ElMessageBox } from "element-plus";
 import { IconArrowLeft, IconArrowRight, IconDeviceFloppy, IconDownload, IconFileImport, IconLanguage, IconLayoutDashboard, IconPhoto, IconPlus, IconPrinter, IconSparkles, IconVideo } from "@tabler/icons-vue";
 import { computed, nextTick, onMounted, onScopeDispose, ref, shallowRef, watch } from "vue";
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from "vue-router";
-import { createNodeRequestId, getNodeModelIdentity, getNodeModelKey, useNodeAi, type NodeAiModel } from "@toonflow/nodes-scaffold/nodeAi";
+import { createNodeRequestId, findNodeModel, getNodeModelIdentity, getNodeModelKey, useNodeAi, type NodeAiModel } from "@toonflow/nodes-scaffold/nodeAi";
 import logoUrl from "@toonflow/assets/logo.svg";
 import creativeNavigation from "@/components/creativeNavigation.vue";
 import { clearStudioMediaForCanvas, queueStudioMediaForCanvas, type StudioMediaTransfer } from "@/lib/mediaStudioTransfer";
@@ -376,11 +376,16 @@ const durationText = computed(() => {
   return seconds < 60 ? `${number.format(seconds)} giây` : `${number.format(Math.floor(seconds / 60))} phút ${number.format(seconds % 60)} giây`;
 });
 const outputDisabled = computed(() => board.value.scenes.length === 0);
+const selectedModel = computed(() => {
+  const saved = board.value.model;
+  return saved
+    ? models.value.find(model => getNodeModelKey(model) === saved) ?? findNodeModel(models.value, saved)
+    : models.value[0];
+});
 const modelChoice = computed({
-  get: () => board.value.model || (models.value[0] ? getNodeModelKey(models.value[0]) : ""),
+  get: () => selectedModel.value ? getNodeModelKey(selectedModel.value) : board.value.model,
   set: value => { board.value.model = value; markDirty(); },
 });
-const selectedModel = computed(() => models.value.find(model => getNodeModelKey(model) === modelChoice.value));
 const splitDisabled = computed(() => {
   if (imageQueuePending.value) return "Hãy hoàn tất hoặc bỏ hàng chờ ảnh trước khi chia lại phân cảnh.";
   if (action.value) return "Đợi thao tác hiện tại hoàn tất.";

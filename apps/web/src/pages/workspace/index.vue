@@ -26,7 +26,7 @@
         :saveNode="saveDocumentNode" />
     </keep-alive>
     <workspaceMenu class="workspaceMenu" @openSettings="settingsVisible = true" />
-    <PromptLibraryDialog v-model="promptVisible" />
+    <promptLibraryDialog v-if="promptOpened" v-model="promptVisible" />
     <div class="workspaceTools">
       <el-segmented :modelValue="activePanel" class="panelSwitcher" :options="panelOptions" size="small" aria-label="切换面板" @change="switchPanel">
         <template #default="{ item }">
@@ -116,8 +116,8 @@
         </el-tooltip>
       </div>
     </div>
-    <floatingAgent v-model="agentVisible" :inert="workspaceStore.projectLoadingVisible" @resize="agentWidth = $event" />
-    <settings v-model="settingsVisible" />
+    <floatingAgent v-if="agentOpened" v-model="agentVisible" :inert="workspaceStore.projectLoadingVisible" @resize="agentWidth = $event" />
+    <settings v-if="settingsOpened" v-model="settingsVisible" />
     <el-dialog v-model="contactVisible" :title="contactInfo.title" width="min(360px, calc(100vw - 32px))" alignCenter appendToBody>
       <div class="contactContent">
         <q-r-code
@@ -143,7 +143,6 @@ import axios from "axios";
 import { IconVector, IconFileText, IconPointer, IconHandStop, IconPlus, IconSearch, IconHelp, IconBook, IconBug, IconBrandWechat, IconBriefcase } from "@tabler/icons-vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { QRCode } from "tdesign-vue-next";
-import settings from "@/components/settings/index.vue";
 import { useWorkspaceStore } from "@/stores/workspace";
 import { registerWorkspaceControl, waitForControlValue } from "@/lib/mcpControl";
 import anonymousData from "@/lib/anonymousData";
@@ -151,11 +150,12 @@ import { useProviderBalances } from "@/lib/providerBilling";
 import canvasPanel from "./panels/canvas/canvasHost.vue";
 import type { DocumentNodeOptions } from "./panels/canvas/canvasFiles";
 import workspaceMenu from "./components/workspaceMenu.vue";
-import floatingAgent from "./components/floatingAgent.vue";
-import PromptLibraryDialog from "@/components/promptLibrary/PromptLibraryDialog.vue";
 import { getPendingPrompt, clearPendingPrompt } from "@/lib/promptLibrary";
 
 const documentPanel = defineAsyncComponent(() => import("./panels/document/index.vue"));
+const floatingAgent = defineAsyncComponent(() => import("./components/floatingAgent.vue"));
+const promptLibraryDialog = defineAsyncComponent(() => import("@/components/promptLibrary/PromptLibraryDialog.vue"));
+const settings = defineAsyncComponent(() => import("@/components/settings/index.vue"));
 
 const activePanel = ref<"canvas" | "document">("canvas");
 const selectedTool = ref<"move" | "hand">("move");
@@ -178,9 +178,15 @@ const panelOptions = [
   { label: "文档", value: "document", icon: IconFileText },
 ];
 const agentVisible = ref(window.innerWidth >= 920);
+const agentOpened = ref(agentVisible.value);
 const agentWidth = ref(0);
 const settingsVisible = ref(false);
+const settingsOpened = ref(false);
 const promptVisible = ref(false);
+const promptOpened = ref(false);
+watch(agentVisible, () => { agentOpened.value = true; }, { once: true });
+watch(settingsVisible, () => { settingsOpened.value = true; }, { once: true });
+watch(promptVisible, () => { promptOpened.value = true; }, { once: true });
 const promptTargetId = ref("");
 const helpVisible = ref(false);
 const contactVisible = ref(false);

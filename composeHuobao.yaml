@@ -10,7 +10,7 @@ services:
       TOONFLOW_HUOBAO_IMAGE: ${MACFLOW_HUOBAO_IMAGE:-}
       TOONFLOW_HUOBAO_VIDEO: ${MACFLOW_HUOBAO_VIDEO:-}
   huobaoDrama:
-    image: macflow/huobao-drama:4.0.12
+    image: macflow/huobao-drama:5.0.4
     build:
       context: ./services/huobaoDrama
       dockerfile: containerFile

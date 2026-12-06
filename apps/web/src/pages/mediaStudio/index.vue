@@ -469,7 +469,8 @@ const generationInput = computed(() => {
   }
   return input;
 });
-const latestTask = computed(() => tasks.value.find(task => task.taskId === selectedTaskId.value) ?? tasks.value[0]);
+const tasksById = computed(() => new Map(tasks.value.map(task => [task.taskId, task])));
+const latestTask = computed(() => tasksById.value.get(selectedTaskId.value) ?? tasks.value[0]);
 const selectedMedia = computed(() => latestTask.value && fileOf(latestTask.value));
 const orderedTasks = computed(() => [
   ...tasks.value.filter(task => task.state === "running"),
@@ -739,12 +740,12 @@ async function loadHistory() {
   historyLoading.value = true;
   historyError.value = "";
   try {
-    const data = await requestStudio<{ entries: StudioTask[] }>(`/api/mediaStudio/list?directory=${encodeURIComponent(directory.value)}&mediaType=${props.kind}&includeActive=1`);
+    const data = await requestStudio<{ entries: StudioTask[]; queue?: StudioQueueStatus }>(`/api/mediaStudio/list?directory=${encodeURIComponent(directory.value)}&mediaType=${props.kind}&includeActive=1`);
     if (sequence !== historySequence) return;
     const known = new Set(data.entries.map(item => item.taskId));
     const remainingAttempts = attempts.value.filter(attempt => !known.has(attempt.taskId));
     if (remainingAttempts.length !== attempts.value.length) storeAttempt(browserKey.value, remainingAttempts);
-    const current = new Map(tasks.value.map(task => [task.taskId, task]));
+    const current = tasksById.value;
     const local = remainingAttempts.map(attempt => current.get(attempt.taskId) ?? {
       taskId: attempt.taskId, state: attempt.failure ? "failed" as const : "interrupted" as const,
       createdAt: attempt.createdAt, prompt: attempt.request?.prompt,
@@ -754,11 +755,12 @@ async function loadHistory() {
       const old = current.get(task.taskId);
       return old && (old.updatedAt ?? 0) > (task.updatedAt ?? 0) ? old : task;
     })].sort((left, right) => (right.createdAt ?? 0) - (left.createdAt ?? 0));
-    if (!tasks.value.some(task => task.taskId === selectedTaskId.value)) selectedTaskId.value = tasks.value[0]?.taskId ?? "";
+    if (!tasksById.value.has(selectedTaskId.value)) selectedTaskId.value = tasks.value[0]?.taskId ?? "";
+    return data.queue;
   } catch (cause) { if (sequence === historySequence) historyError.value = messageOf(cause); }
   finally { if (sequence === historySequence) historyLoading.value = false; }
 }
-async function refreshStatuses(resume = false) {
+async function refreshStatuses(resume = false, historyQueue?: StudioQueueStatus) {
   if (!mounted || !directory.value || statusBusy.value || submitting.value || cancelling.value) return;
   const version = scopeVersion;
   const active = resume ? tasks.value.filter(item => item.taskId === latestTask.value?.taskId && (item.state === "interrupted" || item.statusUnavailable))
@@ -767,20 +769,22 @@ async function refreshStatuses(resume = false) {
   try {
     const taskIds = active.slice(0, 100).map(item => item.taskId);
     const [queue, items] = await Promise.allSettled([
-      requestStudio<{ queue?: StudioQueueStatus }>(`/api/mediaStudio/list?directory=${encodeURIComponent(directory.value)}&mediaType=${props.kind}&queueOnly=1`),
+      historyQueue ? Promise.resolve({ queue: historyQueue })
+        : requestStudio<{ queue?: StudioQueueStatus }>(`/api/mediaStudio/list?directory=${encodeURIComponent(directory.value)}&mediaType=${props.kind}&queueOnly=1`),
       taskIds.length ? requestStudio<StudioTask[]>("/api/ai/media/tasks/status", {
         method: "POST", body: JSON.stringify({ directory: directory.value, taskIds, ...(resume ? { resume: true } : {}) }),
       }) : Promise.resolve([]),
     ]);
     if (version !== scopeVersion) return;
     queueError.value = queue.status === "rejected" || items.status === "rejected" ? "Chưa cập nhật được hàng chờ. MacFlow sẽ thử lại." : "";
-    let changed = queue.status === "fulfilled" && updateQueue(queue.value.queue);
+    const queueChanged = queue.status === "fulfilled" && updateQueue(queue.value.queue);
+    let changed = !historyQueue && queueChanged;
     if (items.status === "rejected") return;
     if (resume && items.value[0]?.state === "interrupted" && (queueWaiting.value || queueRunning.value >= queueLimit.value)) {
       ElMessage.info("Hãy đợi hàng chờ có chỗ trống trước khi khôi phục tác vụ.");
     }
     for (const item of items.value) {
-      const task = tasks.value.find(task => task.taskId === item.taskId);
+      const task = tasksById.value.get(item.taskId);
       if (!task || (item.updatedAt !== undefined && (task.updatedAt ?? 0) > item.updatedAt)) continue;
       if (item.statusUnavailable) { task.statusUnavailable = true; continue; }
       task.statusUnavailable = false;
@@ -830,7 +834,12 @@ watch([directory, () => selectedMedia.value?.path, () => selectedMedia.value?.mi
 function previewDecodeFailed() {
   if (previewUrl.value) previewError.value = "Trình duyệt không mở được định dạng hoặc nội dung tệp kết quả.";
 }
-async function refreshAll() { await Promise.all([loadModels(), loadHistory()]); await refreshStatuses(); }
+async function refreshAll() {
+  const version = scopeVersion;
+  await Promise.all([loadModels(), loadHistory().then(queue => {
+    if (version === scopeVersion) return refreshStatuses(false, queue);
+  })]);
+}
 async function submitTask() {
   const input = generationInput.value;
   if (!canSubmit.value || !input) return;
