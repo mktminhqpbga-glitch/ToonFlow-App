@@ -9,6 +9,7 @@
     "./styleLibrary": "./src/styleLibrary.ts",
     "./stylePicker": "./src/components/stylePicker.vue",
     "./promptTransfer": "./src/promptTransfer.ts",
+    "./characterReferences": "./src/characterReferences.ts",
     "./studioContext": "./src/studioContext.ts",
     "./retakeCanvas": "./src/retakeCanvas.ts",
     "./studioPanel": "./src/components/studioPanel.vue",

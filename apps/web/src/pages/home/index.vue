@@ -1,5 +1,5 @@
 <template>
-  <div class="home" :class="{ sidebarCollapsed, pluginActive: activeSection.startsWith('plugin:') }" :inert="creating || opening || workspaceStore.projectLoadingVisible">
+  <div class="home" :class="{ sidebarCollapsed, pluginActive: activeSection.startsWith('plugin:') || activeSection === 'characterLibrary' }" :inert="creating || opening || workspaceStore.projectLoadingVisible">
     <bg class="pageBackground" :scrollTop="backgroundScrollTop" />
     <aside id="homeSidebar" class="homeSidebar" aria-label="首页侧栏">
       <div class="sidebarHeader">
@@ -25,6 +25,10 @@
           <icon-building-store :size="18" aria-hidden="true" />
           <span class="sidebarText">插件市场</span>
         </button>
+        <button class="sidebarItem" :class="{ active: activeSection === 'characterLibrary' }" type="button"
+          :aria-current="activeSection === 'characterLibrary' ? 'page' : undefined" aria-label="Kho nhân vật" title="Kho nhân vật" @click="showSection('characterLibrary')">
+          <component :is="IconUsersGroup" :size="18" aria-hidden="true" /><span class="sidebarText">Kho nhân vật</span>
+        </button>
         <button v-for="plugin in pluginPages" :key="plugin.name" class="sidebarItem" :class="{ active: activeSection === `plugin:${plugin.name}` }" type="button" :title="plugin.displayName" :aria-label="plugin.displayName" @click="showSection(`plugin:${plugin.name}`)">
           <icon-puzzle :size="18" aria-hidden="true" /><span class="sidebarText">{{ plugin.displayName }}</span>
         </button>
@@ -49,7 +53,8 @@
             <pluginMarket />
           </section>
           <trumanMapPage v-show="activeSection === 'trumanMap'" />
-          <pluginPage v-if="activeSection.startsWith('plugin:')" :key="activeSection" :name="activeSection.slice(7)" />
+          <pluginPage v-if="activeSection === 'characterLibrary'" key="characterLibrary" name="characterLibrary" builtIn="characterLibrary" />
+          <pluginPage v-else-if="activeSection.startsWith('plugin:')" :key="activeSection" :name="activeSection.slice(7)" />
         </el-main>
       </div>
     </el-scrollbar>
@@ -67,7 +72,7 @@ import axios from "axios";
 import { defineAsyncComponent, onMounted, onUnmounted, provide, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { ElMessage, ElMessageBox, type ScrollbarInstance } from "element-plus";
-import { IconHome, IconCompass, IconFolder } from "@tabler/icons-vue";
+import { IconHome, IconCompass, IconFolder, IconUsersGroup } from "@tabler/icons-vue";
 import logoUrl from "@toonflow/assets/logo.svg";
 import { useWorkspaceStore, type Project } from "@/stores/workspace";
 import { currentUser, publicWeb } from "@/stores/multiTenant";
@@ -154,7 +159,7 @@ watch(() => currentUser.value?.role, role => {
 });
 
 function showSection(section: string) {
-  const available = ["home", "projects", "explore", "trumanMap", ...(!publicWeb.value ? ["pluginMarket", ...pluginPages.value.map(item => `plugin:${item.name}`)] : []), ...(currentUser.value?.role !== "user" ? ["assets"] : [])];
+  const available = ["home", "projects", "explore", "trumanMap", "characterLibrary", ...(!publicWeb.value ? ["pluginMarket", ...pluginPages.value.map(item => `plugin:${item.name}`)] : []), ...(currentUser.value?.role !== "user" ? ["assets"] : [])];
   if (!available.includes(section)) section = "home";
   activeSection.value = section;
   pageScroll.value?.setScrollTop(0);

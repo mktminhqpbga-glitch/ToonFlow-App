@@ -14,6 +14,7 @@
     :mediaAspect="previewUrl ? imageAspect : 0">
     <template v-if="editor?.mode" #top><div ref="paintToolbar" /></template>
 <template #topActions>
+      <el-button v-if="characterLibrary && outputFile" :icon="IconUsersGroup" text aria-label="Lưu vào Kho nhân vật" @click.stop="saveCharacterImage" />
       <el-button v-if="comparison" :icon="IconColumns2" text aria-label="对比原图" @click.stop="compareVisible = true">对比原图</el-button>
       <el-button class="panoramaButton" :icon="IconPanoramaHorizontal" :disabled="toolDialog?.busy || uploading || editor?.busy || lighting?.generating || multiAngle?.generating || gridSplit?.splitting || inpaintPrompt?.creating || panorama?.busy || !previewUrl" text aria-label="全景图" @click.stop="panorama?.open($event)">全景图<icon-chevron-down class="menuChevron" :size="14" /></el-button>
       <el-button :icon="IconBrush" :disabled="toolDialog?.busy || uploading || lighting?.generating || multiAngle?.generating || panorama?.busy || !previewUrl || gridSplit?.splitting" text aria-label="涂抹重画" @click.stop="startEditor('inpaint')">涂抹重画</el-button>
@@ -89,7 +90,8 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
 import mediaNodePreview from "@toonflow/node-shared/mediaNodePreview";
-import { IconColumns2, IconPhoto, IconUpload, IconFolder, IconTransfer, IconLayoutGrid, IconBrush, IconPencil, IconSun, IconCameraRotate, IconPanoramaHorizontal, IconChevronDown } from "@tabler/icons-vue";
+import { useCharacterLibrary } from "@toonflow/node-shared/characterReferences";
+import { IconUsersGroup, IconColumns2, IconPhoto, IconUpload, IconFolder, IconTransfer, IconLayoutGrid, IconBrush, IconPencil, IconSun, IconCameraRotate, IconPanoramaHorizontal, IconChevronDown } from "@tabler/icons-vue";
 import { ElButton, ElImageViewer, ElMessage } from "element-plus";
 import { nodeSkeleton, nodeTools, useNode, z, type NodeHandle, type NodeMediaValue } from "@toonflow/nodes-scaffold/runtime";
 import { getMediaMimeType } from "@toonflow/node-shared/mediaTypes";
@@ -141,6 +143,11 @@ const imageAspect = ref(0);
 const resolution = ref("");
 
 const outputFile = computed(() => outputs.value.image?.dataType === "IMAGE" ? outputs.value.image.value : undefined);
+const characterLibrary = useCharacterLibrary();
+function saveCharacterImage() {
+  const image = outputFile.value;
+  if (image) characterLibrary?.save([{ path: image.url, mimeType: image.mimeType, label: String(node.data.label || "Ảnh Canvas") }]);
+}
 const compareVisible = ref(false);
 const comparison = computed(() => {
   const data = node.data as { imageComparison?: { original?: NodeMediaValue; resultUrl?: string } };

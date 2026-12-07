@@ -193,6 +193,8 @@ import { finishGroupDrag, fitGroupBounds, getSelectionTree } from "./selectionNo
 import type { NodeOutput } from "@toonflow/nodes-scaffold/values";
 import { getAssetOutputs, validateConnection, type NodeConnectionFeedback, type NodeHandle } from "@toonflow/nodes-scaffold/connection";
 import { acceptsMediaFile, getMediaMimeType } from "@toonflow/node-shared/mediaTypes";
+import { isCharacterImage } from "@toonflow/node-shared/characterReferences";
+import type { StudioReference } from "@toonflow/node-shared/studioContext";
 import type { PickNodeAssets } from "@toonflow/nodes-scaffold/runtime";
 import { useNodeEvent } from "@toonflow/nodes-scaffold/nodeEvent";
 import type { NodeDocumentContext, NodeDocumentState } from "@toonflow/nodes-scaffold/nodeDocument";
@@ -418,7 +420,7 @@ async function readPickedAssets(pick: AssetPick, entries: PickedEntry[]) {
   }
 }
 
-function assetConnection(type: string, selection: AssetSelection, source?: GraphNode) {
+function assetConnection(type: string, selection: Pick<AssetSelection, "target" | "targetHandleId" | "sourceId" | "signal">, source?: GraphNode) {
   const target = selection.target;
   if (selection.signal.aborted || findNode(target.id) !== target || !flow.nodesConnectable.value || target.connectable === false) return;
   const sourceNode = source ?? { ...target, id: selection.sourceId, type, data: { handles: (nodeTypes.value[type] as { handles?: NodeHandle[] })?.handles }, connectable: true };
@@ -427,6 +429,38 @@ function assetConnection(type: string, selection: AssetSelection, source?: Graph
     .map(handle => ({ source: sourceNode.id, sourceHandle: handle.id, target: target.id, targetHandle: selection.targetHandleId }))
     .find(connection => sourceNode.connectable !== false && validateConnection(connection, { sourceNode, targetNode: target, nodes, edges: flow.getEdges.value }));
 }
+
+provide("attachCanvasCharacter", async (targetId: string, targetHandleId: string, image: StudioReference, directory: string): Promise<AssetReference | undefined> => {
+  const target = findNode(targetId);
+  const type = "remote-imageNode";
+  if (!target || !props.active || props.settingsVisible || !canvasId.value || directory !== project.value?.directory
+    || !isCharacterImage(image.path) || !image.mimeType.startsWith("image/")) return;
+  const linkedImages = flow.getEdges.value.filter(edge =>
+    edge.target === targetId && edge.targetHandle === targetHandleId && edge.sourceHandle === "image")
+    .map(edge => findNode(edge.source));
+  const matching = linkedImages.find(source => source?.data.outputs?.image?.value?.url === image.path);
+  if (matching) return { source: matching.id, sourceHandle: "image" };
+  const sourceId = crypto.randomUUID();
+  const signal = AbortSignal.any([canvasController.signal, workspaceController.signal]);
+  const connection = assetConnection(type, { target, targetHandleId, sourceId, signal });
+  if (!connection) throw new Error("Node này chưa thể nhận thêm ảnh tham chiếu.");
+  const x = target.computedPosition.x - 440;
+  const y = linkedImages.reduce((lowest, source) =>
+    source && Math.abs(source.computedPosition.x - x) < 20
+      ? Math.max(lowest, source.computedPosition.y + (source.dimensions.height || 300) + 28)
+      : lowest, target.computedPosition.y);
+  await canvasHistory.batch(async () => {
+    addNodes({
+      id: sourceId,
+      type,
+      position: { x, y },
+      data: { label: image.label, outputs: { image: { dataType: "IMAGE", value: { url: image.path, mimeType: image.mimeType } } } },
+    });
+    addEdges(connection);
+    await nextTick();
+  });
+  return { source: sourceId, sourceHandle: connection.sourceHandle };
+});
 
 function canSelectAsset(entry: { name: string; type: string }) {
   const pick = assetPick.value;

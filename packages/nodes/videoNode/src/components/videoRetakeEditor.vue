@@ -38,7 +38,7 @@
       <div v-else-if="source" class="retakeLayout" :class="{ retakeWaiting: !!pending }">
         <section v-if="!pending" class="retakeCard retakeComposer" aria-label="Prompt và tham chiếu">
           <div class="retakePrompt"><strong>Bạn muốn sửa gì trong cảnh này?</strong>
-            <promptInput v-model="promptModel" v-model:text="prompt" :references="referenceMentions" :materials="[]" :selectAsset="context?.pickAssets ? selectPromptAsset : undefined" :disabled="busy"
+            <promptInput v-model="promptModel" v-model:text="prompt" :references="referenceMentions" :materials="[]" :selectAsset="context?.pickAssets ? selectPromptAsset : undefined" :attachCharacter="hasCharacterLibrary ? attachCharacter : undefined" :disabled="busy"
               ariaLabel="Bạn muốn sửa gì trong cảnh này?" placeholder="Mô tả phần cần sửa. Gõ @ để chèn tham chiếu." />
           </div>
           <section class="retakeReferences" aria-label="Ảnh tham chiếu bổ sung">
@@ -48,6 +48,7 @@
             </div>
             <div class="retakeButtons">
               <el-button v-if="context?.pickAssets" :icon="IconFolder" size="small" :disabled="busy || referencesLoading" @click="pickReference(true)">Chọn từ kho</el-button>
+              <el-button v-if="hasCharacterLibrary" :icon="IconUsersGroup" size="small" :disabled="busy || referencesLoading" @click="pickCharacter">Kho nhân vật</el-button>
               <el-button :icon="IconUpload" size="small" :disabled="busy || referencesLoading" @click="referenceFileInput?.click()">Tải ảnh lên</el-button>
               <el-button v-if="context?.getCanvasImages" :icon="IconPhoto" size="small" :disabled="busy || referencesLoading" @click="loadCanvasImages">Chọn ảnh Canvas</el-button>
               <input ref="referenceFileInput" type="file" accept="image/*" multiple hidden @change="uploadReferences" />
@@ -64,7 +65,7 @@
                   <img v-if="referenceUrls.get(image.path)" :src="referenceUrls.get(image.path)" alt="" />
                   <component v-else :is="IconPhoto" :size="24" aria-hidden="true" />
                 </button>
-                <span :title="image.label">Ảnh {{ index + 1 }}</span>
+                <span :title="image.label">{{ isCharacterImage(image.path) ? image.label : `Ảnh ${index + 1}` }}</span>
                 <el-button class="removeReference" circle size="small" :icon="IconX" :aria-label="`Bỏ ảnh ${image.label}`"
                   :disabled="busy" @click="removeReference(image.path)" />
               </li>
@@ -181,13 +182,14 @@
 <script setup lang="ts">
 import { computed, inject, onScopeDispose, ref, shallowReactive, shallowRef, watch } from "vue";
 import { ElButton, ElCheckbox, ElDialog, ElImageViewer, ElMessage, ElOption, ElSelect } from "element-plus";
-import { IconFolder, IconMaximize, IconPhoto, IconPlayerPlay, IconUpload, IconX } from "@tabler/icons-vue";
+import { IconFolder, IconMaximize, IconPhoto, IconPlayerPlay, IconUpload, IconUsersGroup, IconX } from "@tabler/icons-vue";
 import { createBrowserFfmpeg } from "@toonflow/ffmpeg/browser";
 import { findNodeModel, getNodeModelIdentity, getNodeModelKey, useNodeAi, useNodeModelMemory, type NodeMediaModel, type NodeVideoResult } from "@toonflow/nodes-scaffold/nodeAi";
 import { uploadNodeFile, type WorkspaceFiles } from "@toonflow/nodes-scaffold/workspaceFiles";
 import { useMediaPreview } from "@toonflow/node-shared/mediaPreview";
 import { probeMedia } from "@toonflow/node-shared/mediaCommands";
 import { getMediaMimeType } from "@toonflow/node-shared/mediaTypes";
+import { isCharacterImage, useCharacterLibrary } from "@toonflow/node-shared/characterReferences";
 import type { StudioContext, StudioReference } from "@toonflow/node-shared/studioContext";
 import modelForm from "@toonflow/node-shared/modelForm";
 import modelSelect from "@toonflow/node-shared/modelSelect";
@@ -212,6 +214,8 @@ const openModelSettings = inject<((panel: string) => void) | undefined>("openSet
 const confirmMediaCost = inject<ConfirmMediaCost | undefined>("confirmMediaCost", undefined);
 const visible = ref(false);
 const context = shallowRef<Context>();
+const characterLibrary = useCharacterLibrary();
+const hasCharacterLibrary = computed(() => !!context.value && characterLibrary?.directory.value === context.value.directory);
 const source = shallowRef<Source>();
 const sourceName = computed(() => source.value?.name || source.value?.url.split(/[\\/]/).at(-1));
 const fileInput = ref<HTMLInputElement>();
@@ -279,7 +283,7 @@ const referenceMentions = computed<ReferenceMention[]>(() => {
   });
   return [...boundaries, ...extraReferences.value.map((image, index) => ({
     id: `extra:${image.path}`, name: image.label, value: `{{ref ${boundaries.length + index + 1}}}`, dataType: "IMAGE",
-    label: `Ảnh ${index + 1}`, avatar: referenceUrls.get(image.path),
+    label: isCharacterImage(image.path) ? image.label : `Ảnh ${index + 1}`, avatar: referenceUrls.get(image.path),
   }))];
 });
 const plan = computed(() => selectedModel.value && validRange.value && referenceInput.value
@@ -521,6 +525,16 @@ function addReferences(items: StudioReference[]) {
   const images = items.filter(item => item.mimeType.startsWith("image/"));
   extraReferences.value = [...new Map([...extraReferences.value, ...images].map(item => [item.path, item])).values()];
   if (images.length !== items.length) showError(new Error("Chỉ nhận tệp ảnh làm tham chiếu bổ sung."));
+}
+async function attachCharacter(image: StudioReference) {
+  if (!hasCharacterLibrary.value || !visible.value || busy.value || pending.value) return;
+  addReferences([image]);
+  return referenceMentions.value.find(item => item.id === `extra:${image.path}`);
+}
+async function pickCharacter() {
+  const origin = context.value;
+  const image = await characterLibrary?.pick();
+  if (image && context.value === origin) await attachCharacter(image);
 }
 function removeReference(path: string) {
   extraReferences.value = extraReferences.value.filter(item => item.path !== path);

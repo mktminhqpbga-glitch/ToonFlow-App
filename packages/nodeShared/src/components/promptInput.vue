@@ -15,6 +15,7 @@
       ref="mentionMenu"
       :references="references"
       :materials="materials ?? []"
+      :showCharacters="!!attachCharacter"
       :query="mentionQuery"
       :anchor="mentionAnchor"
       :zIndex="mentionZIndex"
@@ -22,6 +23,7 @@
       :hasAssetLibrary="!!selectAsset"
       @select="id => chooseReference(() => references.find(item => item.id === id))"
       @selectMaterial="id => chooseReference(() => selectMaterial?.(id))"
+      @selectCharacter="image => chooseReference(() => attachCharacter?.(image))"
       @selectAsset="chooseReference(() => selectAsset?.())"
       @close="dismissMentionMenu" />
   </teleport>
@@ -34,6 +36,8 @@ import { IconMaximize } from "@tabler/icons-vue";
 import xSender, { type AnyTagProps, type MentionItem } from "x-sender";
 import "x-sender/lib/XSender.css";
 import type { MaterialMention, ReferenceMention } from "../useNodeReferences";
+import { useCharacterLibrary } from "../characterReferences";
+import type { StudioReference } from "../studioContext";
 import { getPromptText, promptReferencePattern } from "../promptText";
 import promptReferenceMenu from "./promptReferenceMenu.vue";
 
@@ -42,16 +46,18 @@ const props = defineProps<{
   references: Reference[];
   materials?: MaterialMention[];
   selectMaterial?: (id: string) => Promise<Reference | undefined>;
+  attachCharacter?: (image: StudioReference) => Promise<Reference | undefined>;
   selectAsset?: () => Promise<Reference | undefined>;
   expandable?: boolean;
   placeholder?: string;
   ariaLabel?: string;
   disabled?: boolean;
 }>();
+const characterLibrary = useCharacterLibrary();
 const emit = defineEmits<{ referenceInserted: [] }>();
 const model = defineModel<AnyTagProps[][]>({ required: true });
 const text = defineModel<string>("text", { default: "" });
-const customMentionMenu = computed(() => props.materials !== undefined || !!props.selectAsset);
+const customMentionMenu = computed(() => props.materials !== undefined || !!props.selectAsset || !!props.attachCharacter);
 const senderElement = ref<HTMLElement>();
 const expanded = ref(false);
 const expandedTarget = ref<HTMLElement>();
@@ -94,7 +100,12 @@ function updateMentionMenu() {
   if (cursor.instance?.type !== "Write") return closeMentionMenu();
   const before = cursor.instance.text.slice(0, cursor.offset);
   const start = before.lastIndexOf("@");
-  if (start < 0 || /\s/.test(before.slice(start + 1))) return closeMentionMenu();
+  if (start < 0) return closeMentionMenu();
+  const query = before.slice(start + 1);
+  if (/\s/.test(query) && (!props.attachCharacter || !query.trim() ||
+    !characterLibrary?.records.value.some(record => record.name.toLocaleLowerCase().startsWith(query.toLocaleLowerCase())))) {
+    return closeMentionMenu();
+  }
   const gridIndex = instance.chatEditor.NODES.indexOf(cursor.instance.context);
   const childIndex = cursor.instance.context.children.indexOf(cursor.instance);
   if (gridIndex < 0 || childIndex < 0) return closeMentionMenu();
@@ -102,7 +113,7 @@ function updateMentionMenu() {
   const range = selection.getRangeAt(0);
   const rect = range.getClientRects()[0] ?? editor.getBoundingClientRect();
   mentionAnchor.value = { left: rect.left, top: rect.top, bottom: rect.bottom };
-  mentionQuery.value = before.slice(start + 1);
+  mentionQuery.value = query;
   mentionTarget.value = expanded.value && expandedTarget.value ? expandedTarget.value : editor.closest<HTMLElement>(".el-dialog") ?? document.body;
   if (!mentionVisible.value) mentionZIndex.value = nextZIndex();
   mentionVisible.value = true;

@@ -6,6 +6,7 @@
           <component :is="currentComponent" />
         </transition>
       </router-view>
+      <characterDialogs :host="characterHost" />
       <generationCostDialog v-if="costPrompt" :key="costPrompt.key" :modelValue="true" v-bind="costPrompt.props"
         @update:modelValue="costPrompt.setVisible" @confirm="costPrompt.confirm" />
       <loadingPage v-model:visible="workspaceStore.projectLoadingVisible" v-model:drawn="workspaceStore.projectLoadingDrawn" :active="workspaceStore.projectLoading" />
@@ -64,6 +65,8 @@ import { desktopUpdateSnapshot, stopDesktopUpdateObservation } from "@/stores/de
 import { useWorkspaceStore } from "@/stores/workspace";
 import { currentUser } from "@/stores/multiTenant";
 import loadingPage from "@/components/loadingPage.vue";
+import { provideCharacterLibrary } from "@/lib/characterLibrary";
+import characterDialogs from "@/components/characters/characterDialogs.vue";
 import generationCostDialog from "@/components/generationCostDialog.vue";
 import { useMediaCostReminder } from "@/lib/mediaCostReminder";
 import { useMcpControl } from "@/lib/mcpControl";
@@ -76,6 +79,7 @@ const updateBox = defineAsyncComponent(() => import("@/components/updateBox/inde
 if (currentUser.value?.role !== "user") useMcpControl();
 const workspaceStore = useWorkspaceStore();
 const costPrompt = useMediaCostReminder();
+const characterHost = provideCharacterLibrary();
 
 // ACT: TDesign 缺少的语言使用英语基底，聊天控件由应用字典补齐。
 const tdesignLocales = {

@@ -39,7 +39,7 @@
             <div class="stageHeader"><div class="resultHeading"><el-tag :type="statusTag(selectedJob.state)" size="small">{{ stateLabels[selectedJob.state] }}</el-tag><span>{{ selectedJob.modelLabel }}</span></div><time>{{ formatDate(selectedJob.createdAt) }}</time></div>
             <div class="stageMedia"><studioPreview v-if="currentResult" :key="currentResult.path" :context="context" :media="currentResult" :label="selectedJob.prompt" large /><div v-else class="resultPlaceholder"><icon-loader-2 v-if="['pending','running'].includes(selectedJob.state)" :size="36" class="spinning" /><icon-alert-circle v-else-if="selectedJob.error" :size="36" /><icon-sparkles v-else :size="36" /><h2>{{ stateLabels[selectedJob.state] }}</h2><p>{{ selectedJob.error || (selectedJob.state === 'pending' ? 'Yêu cầu đã được lưu vào hàng chờ của xưởng.' : selectedJob.state === 'running' ? 'Bạn có thể tiếp tục soạn prompt khác trong khi chờ kết quả.' : 'Prompt và thông số đã được lưu trong dự án.') }}</p></div></div>
             <div class="stageDetails"><div v-if="selectedJob.results.length > 1" class="resultActions"><el-button v-for="(result, index) in selectedJob.results" :key="result.path" size="small" :type="result.path === currentResult?.path ? 'primary' : 'default'" @click="resultIndex = index">Kết quả {{ index + 1 }}</el-button></div><details><summary class="jobSummary">{{ selectedJob.prompt }}</summary><p class="jobPrompt">{{ selectedJob.request.prompt }}</p><p>Mã tác vụ: <code>{{ selectedJob.id }}</code></p><p v-if="selectedJob.finishedAt">Thời gian xử lý: {{ Math.max(0, Math.round((selectedJob.finishedAt - (selectedJob.startedAt || selectedJob.createdAt)) / 1000)) }} giây</p></details><small>{{ selectedJob.request.ratio || 'Tỷ lệ mặc định' }} · {{ selectedJob.request.resolution || selectedJob.request.size || 'Độ phân giải mặc định' }}{{ selectedJob.request.duration ? ` · ${selectedJob.request.duration} giây` : '' }}</small><p v-if="currentResult && selectedJob.error" class="studioError" role="alert">{{ selectedJob.error }}</p>
-              <div class="resultActions"><el-button v-if="currentResult" size="small" :icon="IconFolderPlus" @click="context.saveAsset(currentResult)">Lưu vào kho</el-button><el-button v-if="currentResult" size="small" :icon="IconLayoutDashboard" @click="sendToCanvas([currentResult])">Đưa vào Canvas</el-button><el-button size="small" @click="reuseJob(selectedJob)">Dùng lại prompt và thông số</el-button><el-button v-if="['notSubmitted','pending','running','interrupted'].includes(selectedJob.state)" size="small" type="danger" plain :disabled="busy" @click="cancel(selectedJob)">Hủy</el-button><el-button v-if="['notSubmitted','interrupted'].includes(selectedJob.state)" size="small" type="primary" :disabled="busy" @click="recover(selectedJob)">{{ selectedJob.state === 'notSubmitted' ? 'Gửi yêu cầu đã lưu' : 'Kiểm tra lại' }}</el-button><el-button v-if="['failed','cancelled'].includes(selectedJob.state)" size="small" :disabled="busy" @click="retry(selectedJob)">Tạo lại</el-button></div>
+              <div class="resultActions"><el-button v-if="currentResult" size="small" :icon="IconFolderPlus" @click="context.saveAsset(currentResult)">Lưu vào kho</el-button><el-button v-if="kind === 'image' && currentResult && hasCharacterLibrary" size="small" :icon="IconUsersGroup" @click="saveCharacterResult">Lưu vào Kho nhân vật</el-button><el-button v-if="currentResult" size="small" :icon="IconLayoutDashboard" @click="sendToCanvas([currentResult])">Đưa vào Canvas</el-button><el-button size="small" @click="reuseJob(selectedJob)">Dùng lại prompt và thông số</el-button><el-button v-if="['notSubmitted','pending','running','interrupted'].includes(selectedJob.state)" size="small" type="danger" plain :disabled="busy" @click="cancel(selectedJob)">Hủy</el-button><el-button v-if="['notSubmitted','interrupted'].includes(selectedJob.state)" size="small" type="primary" :disabled="busy" @click="recover(selectedJob)">{{ selectedJob.state === 'notSubmitted' ? 'Gửi yêu cầu đã lưu' : 'Kiểm tra lại' }}</el-button><el-button v-if="['failed','cancelled'].includes(selectedJob.state)" size="small" :disabled="busy" @click="retry(selectedJob)">Tạo lại</el-button></div>
             </div>
           </template>
           <div v-else class="resultPlaceholder emptyStage">
@@ -55,7 +55,7 @@
 
           <input ref="fileInput" hidden type="file" multiple accept="image/*,video/*,.txt,text/plain" @change="chooseFiles" />
           <div class="promptLabel"><span>Mô tả ý tưởng</span><small>{{ draft.prompt.length.toLocaleString('vi-VN') }} / 100.000</small></div>
-          <promptInput v-model="promptModel" v-model:text="draft.prompt" :references="referenceMentions" :selectAsset="selectPromptAsset"
+          <promptInput v-model="promptModel" v-model:text="draft.prompt" :references="referenceMentions" :selectAsset="selectPromptAsset" :attachCharacter="hasCharacterLibrary ? attachCharacter : undefined"
             :disabled="busy || !ready" ariaLabel="Mô tả ý tưởng" :placeholder="kind === 'image' ? 'Mô tả hình ảnh. Gõ @ để chèn tham chiếu.' : 'Mô tả cảnh quay. Gõ @ để chèn tham chiếu.'"
             @focusout="savePrompt" @referenceInserted="savePrompt" />
           <footer class="composerFooter"><div class="studioEstimate"><el-button text size="small" :loading="quoting" :disabled="busy || !selected || !draft.prompt.trim()" @click="estimate">Ước tính chi phí</el-button><span>{{ quote?.price || 'Theo nhà cung cấp' }}</span><small v-if="quote?.tips">{{ quote.tips }}</small></div><el-button class="createButton" type="primary" nativeType="submit" :icon="IconSparkles" :loading="busy && !quoting" :disabled="busy || !ready || !selected || !draft.prompt.trim()">{{ busy && !quoting ? 'Đang gửi…' : kind === 'image' ? 'Tạo ảnh' : 'Tạo video' }}</el-button></footer>
@@ -98,7 +98,7 @@
         </div>
         <section v-show="activePanel === 'context'" class="settingsSection contextSection"><div class="sectionHeading"><h2>Phong cách chung</h2></div><p class="fieldHint">Chọn một lần, dùng nhất quán trong ảnh, video và Huobao.</p><stylePicker v-model="draft.styleId" v-model:localText="draft.style" :context="context" :plugin="`${kind}Studio`" :disabled="busy || !ready" @change="persist" /><div class="contextNote"><icon-books :size="18" /><p>Mỗi lần viết prompt hoặc tạo sản phẩm đều đọc lại toàn bộ phong cách, tài liệu .txt và tham chiếu. AI không cần nhớ tác vụ trước.</p></div></section>
         <details v-if="activePanel === 'context' && draft.promptHistory.length" class="settingsSection"><summary>Lịch sử nháp ({{ draft.promptHistory.length }}/5)</summary><div v-for="version in draft.promptHistory" :key="version.savedAt" class="draftVersion"><details><summary>{{ formatDate(version.savedAt) }}</summary><p class="incomingText">{{ version.prompt }}</p></details><el-button size="small" :disabled="busy" @click="restorePrompt(version)">Dùng bản này</el-button></div></details>
-          <div v-show="activePanel === 'references'" class="referencePanel"><h2>Tài liệu tham chiếu</h2><p class="fieldHint">Thứ tự dưới đây là số tham chiếu gửi cho AI. Với video ảnh đầu/cuối, ảnh số 1 và 2 giữ vai trò tương ứng.</p><div class="referenceArea"><div v-for="item in references" :key="item.path" class="referenceItem"><studioPreview :context="context" :media="item" :label="item.label" compact /><small :title="item.label">{{ referenceNumber(item) }}. {{ item.label }}</small><div v-if="draft.references.some(ref => ref.path === item.path)" class="referenceOrder"><el-button size="small" text :disabled="busy || draft.references[0]?.path === item.path" :aria-label="`Đưa ${item.label} lên trước`" @click="moveReference(item.path,-1)">←</el-button><el-button size="small" text :disabled="busy || draft.references.at(-1)?.path === item.path" :aria-label="`Đưa ${item.label} về sau`" @click="moveReference(item.path,1)">→</el-button></div><el-button v-if="draft.references.some(ref => ref.path === item.path)" circle size="small" :icon="IconX" :disabled="busy" :aria-label="`Bỏ ${item.label}`" @click="removeReference(item.path)" /><small v-else>Từ Canvas</small></div><button type="button" class="referenceAdd" :disabled="busy || !ready" @click="fileInput?.click()"><icon-plus :size="20" /><span>Tải tệp lên</span></button></div><div class="referenceActions"><el-button size="small" :disabled="busy || !ready" @click="pickAssets">Chọn từ kho</el-button><el-button v-if="kind === 'image' && currentResult" size="small" :disabled="busy" @click="useReference(currentResult)">Dùng ảnh kết quả</el-button><small>Kéo thả ảnh, video hoặc .txt vào khung soạn.</small></div></div>
+          <div v-show="activePanel === 'references'" class="referencePanel"><h2>Tài liệu tham chiếu</h2><p class="fieldHint">Thứ tự dưới đây là số tham chiếu gửi cho AI. Với video ảnh đầu/cuối, ảnh số 1 và 2 giữ vai trò tương ứng.</p><div class="referenceArea"><div v-for="item in references" :key="item.path" class="referenceItem"><studioPreview :context="context" :media="item" :label="item.label" compact /><small :title="item.label">{{ referenceNumber(item) }}. {{ item.label }}</small><div v-if="draft.references.some(ref => ref.path === item.path)" class="referenceOrder"><el-button size="small" text :disabled="busy || draft.references[0]?.path === item.path" :aria-label="`Đưa ${item.label} lên trước`" @click="moveReference(item.path,-1)">←</el-button><el-button size="small" text :disabled="busy || draft.references.at(-1)?.path === item.path" :aria-label="`Đưa ${item.label} về sau`" @click="moveReference(item.path,1)">→</el-button></div><el-button v-if="draft.references.some(ref => ref.path === item.path)" circle size="small" :icon="IconX" :disabled="busy" :aria-label="`Bỏ ${item.label}`" @click="removeReference(item.path)" /><small v-else>Từ Canvas</small></div><button type="button" class="referenceAdd" :disabled="busy || !ready" @click="fileInput?.click()"><icon-plus :size="20" /><span>Tải tệp lên</span></button></div><div class="referenceActions"><el-button size="small" :disabled="busy || !ready" @click="pickAssets">Chọn từ kho</el-button><el-button v-if="hasCharacterLibrary" size="small" :icon="IconUsersGroup" :disabled="busy || !ready" @click="pickCharacter">Kho nhân vật</el-button><el-button v-if="kind === 'image' && currentResult" size="small" :disabled="busy" @click="useReference(currentResult)">Dùng ảnh kết quả</el-button><small>Kéo thả ảnh, video hoặc .txt vào khung soạn.</small></div></div>
       </aside>
 
     </div>
@@ -108,7 +108,7 @@
       <div class="writerModelRow"><label class="fieldLabel">AI viết prompt<modelSelect v-model="draft.textModel" :empty="!textModels.length" :loading="textModelsLoading" :disabled="busy" filterable placeholder="Chọn mô hình văn bản của Toonflow" @change="writerError = ''; persist()"><el-option v-for="item in textModels" :key="modelKey(item)" :label="`${item.providerLabel} · ${item.label}`" :value="modelKey(item)" /></modelSelect></label><el-button :icon="IconRefresh" :loading="textModelsLoading" :disabled="busy" aria-label="Tải lại mô hình văn bản" @click="loadTextModels(true)" /><el-button v-if="context.openSettings" :disabled="busy" @click="context.openSettings('languageModel')">Cài đặt AI văn bản</el-button></div>
       <el-alert v-if="textModelsError || (!textModelsLoading && !textModels.length)" :title="textModelsError || 'Toonflow chưa có mô hình văn bản khả dụng. Thêm hoặc bật mô hình trong Cài đặt AI văn bản, rồi bấm tải lại.'" type="warning" :closable="false" showIcon />
       <el-alert v-else-if="draft.textModel && !selectedTextModel" title="Mô hình đã lưu không còn khả dụng. Hãy chọn lại; ứng dụng không tự đổi sang mô hình khác." type="warning" :closable="false" />
-      <div class="writerColumns"><section><h3>Yêu cầu của bạn</h3><p class="writerOriginal">{{ draft.prompt }}</p><label class="fieldLabel">Hướng dẫn cho AI<el-input v-model="draft.instructions" type="textarea" :rows="5" :disabled="busy" @change="persist" /></label></section><section><h3>Prompt đề xuất</h3><promptInput v-if="writerVisible" v-model="writerModel" v-model:text="writerResult" :references="referenceMentions" :selectAsset="selectPromptAsset" :disabled="busy" ariaLabel="Prompt đề xuất" placeholder="Bấm Viết prompt hoặc nhập nội dung. Gõ @ để chèn tham chiếu." /><p class="fieldHint">{{ references.length }} tham chiếu · {{ draft.styleId || draft.style ? 'Có tài liệu phong cách' : 'Chưa chọn phong cách' }}</p></section></div>
+      <div class="writerColumns"><section><h3>Yêu cầu của bạn</h3><p class="writerOriginal">{{ draft.prompt }}</p><label class="fieldLabel">Hướng dẫn cho AI<el-input v-model="draft.instructions" type="textarea" :rows="5" :disabled="busy" @change="persist" /></label></section><section><h3>Prompt đề xuất</h3><promptInput v-if="writerVisible" v-model="writerModel" v-model:text="writerResult" :references="referenceMentions" :selectAsset="selectPromptAsset" :attachCharacter="hasCharacterLibrary ? attachCharacter : undefined" :disabled="busy" ariaLabel="Prompt đề xuất" placeholder="Bấm Viết prompt hoặc nhập nội dung. Gõ @ để chèn tham chiếu." /><p class="fieldHint">{{ references.length }} tham chiếu · {{ draft.styleId || draft.style ? 'Có tài liệu phong cách' : 'Chưa chọn phong cách' }}</p></section></div>
       <el-alert v-if="writerError" :title="writerError" type="error" :closable="false" showIcon />
       <template #footer><el-button :disabled="busy" @click="writerVisible = false">Đóng</el-button><el-button :loading="busy" :disabled="!selectedTextModel || !draft.prompt.trim() || textModelsLoading" @click="rewrite">{{ writerResult ? 'Viết lại' : 'Viết prompt' }}</el-button><el-button type="primary" :disabled="busy || !writerResult.trim()" @click="applyWriter">Áp dụng prompt</el-button></template>
     </el-dialog>
@@ -117,8 +117,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onScopeDispose, reactive, ref, shallowRef, useId, watch } from "vue";
 import { ElAlert, ElButton, ElCheckbox, ElDialog, ElInput, ElInputNumber, ElOption, ElSelect, ElTag } from "element-plus";
-import { IconAlertCircle, IconBooks, IconFolderPlus, IconHistory, IconLayoutDashboard, IconLoader2, IconPaperclip, IconPhoto, IconPlus, IconRefresh, IconSettings, IconSparkles, IconVideo, IconX } from "@tabler/icons-vue";
+import { IconAlertCircle, IconBooks, IconFolderPlus, IconHistory, IconLayoutDashboard, IconLoader2, IconPaperclip, IconPhoto, IconPlus, IconRefresh, IconSettings, IconSparkles, IconUsersGroup, IconVideo, IconX } from "@tabler/icons-vue";
 import type { NodeAiModel, NodeMediaModel, NodeMediaResult, NodeMediaPrice, NodeVideoRequest } from "@toonflow/nodes-scaffold/nodeAi";
+import { isCharacterImage, useCharacterLibrary } from "../characterReferences";
 import type { StudioContext, StudioReference, StudioStyle } from "../studioContext";
 import type { ReferenceMention } from "../useNodeReferences";
 import type { AnyTagProps } from "x-sender";
@@ -135,6 +136,8 @@ import { getMediaMimeType } from "../mediaTypes";
 import { pendingPrompt, finishPrompt, type PromptTransfer } from "../promptTransfer";
 import { getVideoRatios, imageRatioOptions, imageSizeOptions } from "@toonflow/providers";
 const props = defineProps<{ kind: "image" | "video"; context: StudioContext; embedded?: boolean }>();
+const characterLibrary = useCharacterLibrary();
+const hasCharacterLibrary = computed(() => characterLibrary?.directory.value === props.context.directory);
 const studioRoot = ref<HTMLElement>();
 const settingsPanel = ref<HTMLElement>();
 const settingsToggle = ref<InstanceType<typeof ElButton>>();
@@ -152,9 +155,10 @@ const referenceMentions = computed<ReferenceMention[]>(() => {
     const type = item.mimeType.startsWith("image/") ? "IMAGE" : item.mimeType.startsWith("video/") ? "VIDEO" : isTextReference(item) ? "FILE" : undefined;
     if (!type) return [];
     const value = type === "FILE" ? `{{doc ${++documents}}}` : `{{ref ${++media}}}`;
-    return [{ id: item.path, name: referenceNumber(item), label: item.label, dataType: type, value }];
+    return [{ id: item.path, name: referenceNumber(item), label: item.label, dataType: type, value, avatar: characterLibrary?.previews.get(item.path) }];
   });
 });
+watch(references, items => { if (hasCharacterLibrary.value) for (const item of items.filter(item => isCharacterImage(item.path))) void characterLibrary?.preview(item); }, { immediate: true });
 const referenceByPath = computed(() => new Map(referenceMentions.value.map(item => [item.id, item])));
 const promptModel = ref<AnyTagProps[][]>([]);
 const writerModel = ref<AnyTagProps[][]>([]);
@@ -545,6 +549,24 @@ async function pickAssets() { try { await addAssets(true); } catch (cause) { err
 async function selectPromptAsset() {
   const [item] = await addAssets(false);
   return item && referenceByPath.value.get(item.path);
+}
+async function attachCharacter(image: StudioReference) {
+  if (!hasCharacterLibrary.value || disposed || busy.value || !ready.value) return;
+  if (!references.value.some(item => image.path === item.path)) {
+    draft.references.push(image);
+    await save();
+  }
+  return referenceByPath.value.get(image.path);
+}
+async function pickCharacter() {
+  try {
+    const image = await characterLibrary?.pick();
+    if (image) await attachCharacter(image);
+  } catch (cause) { error.value = message(cause); }
+}
+function saveCharacterResult() {
+  const result = currentResult.value;
+  if (result && hasCharacterLibrary.value) characterLibrary?.save([{ ...result, label: "Ảnh kết quả" }]);
 }
 async function rewrite() {
   if (busy.value || !draft.textModel) return;

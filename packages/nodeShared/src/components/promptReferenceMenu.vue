@@ -11,6 +11,13 @@
           <span class="itemName">{{ item.label || item.name }}</span>
         </button>
       </section>
+      <section v-if="matchingCharacters.length" class="materialSection" aria-label="Kho nhân vật">
+        <h2 class="sectionTitle">Kho nhân vật</h2>
+        <button v-for="item in matchingCharacters" :key="item.path" type="button" class="menuItem" :class="{ active: activeKey === characterKey(item) }" :data-key="characterKey(item)" :title="item.label" :disabled="busy" @mousedown.prevent @mouseenter="focusCharacter(item)" @focus="focusCharacter(item)" @click="emit('selectCharacter', item)">
+          <promptReferenceThumbnail dataType="IMAGE" :avatar="library?.previews.get(item.path)" />
+          <span class="itemName">{{ item.label }}</span>
+        </button>
+      </section>
       <section v-if="!search.trim() && materials.length" class="materialSection" aria-label="素材引用">
         <button v-for="group in groups" :key="group.type" type="button" class="menuItem categoryItem" :class="{ active: activeGroup === group.type || activeKey === `group:${group.type}` }" :data-key="`group:${group.type}`" :disabled="busy || !group.items.length" aria-haspopup="true" :aria-expanded="activeGroup === group.type" @mousedown.prevent @mouseenter="openGroup(group.type)" @focus="openGroup(group.type)" @click="openGroup(group.type)">
           <component :is="group.icon" class="itemIcon" :size="18" aria-hidden="true" />
@@ -46,6 +53,8 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { IconChevronRight, IconFileText, IconFolder, IconMusic, IconPhoto, IconSearch, IconVideo } from "@tabler/icons-vue";
 import { translate } from "@toonflow/i18n/vue";
 import type { MaterialMention, ReferenceMention } from "../useNodeReferences";
+import { useCharacterLibrary } from "../characterReferences";
+import type { StudioReference } from "../studioContext";
 import promptReferenceThumbnail from "./promptReferenceThumbnail.vue";
 
 const props = defineProps<{
@@ -56,8 +65,10 @@ const props = defineProps<{
   zIndex: number;
   busy?: boolean;
   hasAssetLibrary: boolean;
+  showCharacters?: boolean;
 }>();
-const emit = defineEmits<{ select: [id: string]; selectMaterial: [id: string]; selectAsset: []; close: [] }>();
+const emit = defineEmits<{ select: [id: string]; selectMaterial: [id: string]; selectAsset: []; selectCharacter: [image: StudioReference]; close: [] }>();
+const library = useCharacterLibrary();
 const menu = ref<HTMLElement>();
 const submenu = ref<HTMLElement>();
 const search = ref(props.query);
@@ -75,12 +86,21 @@ const categories = [
 const groups = computed(() => categories.map(group => ({ ...group, items: props.materials.filter(item => item.dataType === group.type) })));
 const matches = (name: string) => name.toLocaleLowerCase().includes(search.value.trim().toLocaleLowerCase());
 const matchingReferences = computed(() => props.references.filter(item => matches(item.name) || !!item.label && matches(item.label)));
+const matchingCharacters = computed(() => props.showCharacters
+  ? library?.records.value.flatMap(record => record.images.filter(item => matches(item.label))).slice(0, 20) ?? [] : []);
+const characterKey = (item: StudioReference) => `character:${item.path}`;
+function focusCharacter(item: StudioReference) {
+  activeGroup.value = undefined;
+  activeKey.value = characterKey(item);
+}
+watch([() => props.showCharacters, () => library?.directory.value], ([enabled]) => { if (enabled) void library?.load(); }, { immediate: true });
+watch(matchingCharacters, images => { for (const image of images) void library?.preview(image); }, { immediate: true });
 const matchingGroups = computed(() => groups.value.map(group => ({ ...group, items: group.items.filter(item => matches(item.name)) })).filter(group => group.items.length));
 const activeCategory = computed(() => groups.value.find(group => group.type === activeGroup.value));
 
 watch(() => props.query, value => { search.value = value; });
 watch(search, () => { activeGroup.value = undefined; activeKey.value = ""; });
-watch([() => props.anchor, activeGroup, matchingReferences, matchingGroups], () => { void nextTick(updatePosition); }, { deep: true });
+watch([() => props.anchor, activeGroup, matchingReferences, matchingCharacters, matchingGroups], () => { void nextTick(updatePosition); }, { deep: true });
 
 function updatePosition() {
   const element = menu.value;

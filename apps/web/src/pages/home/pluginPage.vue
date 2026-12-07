@@ -8,7 +8,7 @@
     </header>
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-if="!workspace.project && requiresWorkspace">Hãy chọn hoặc mở một dự án để dùng chung kho tài nguyên và lịch sử tác vụ.</p>
-    <p v-else-if="loading" role="status">Đang tải plugin…</p>
+    <p v-else-if="loading" role="status">{{ builtIn ? "Đang tải kho nhân vật…" : "Đang tải plugin…" }}</p>
     <component :is="component" v-else-if="component && context" :key="JSON.stringify([name, context.directory])" :pageContext="context" />
     <workspacePicker ref="picker" hideTrigger />
     <el-dialog v-model="selecting" title="Chọn tài nguyên từ thư viện chung" width="min(900px, 95vw)" appendToBody @closed="finishPick([])">
@@ -34,7 +34,7 @@ import { loadNodeComponent } from "@/pages/workspace/panels/canvas/loadNodeCompo
 import { isCanvasFile } from "@/pages/workspace/canvasFile";
 import assetLibrary from "@/pages/workspace/panels/canvas/components/assetLibrary.vue";
 import workspacePicker from "./workspacePicker.vue";
-const props = defineProps<{ name: string }>();
+const props = defineProps<{ name: string; builtIn?: "characterLibrary" }>();
 const workspace = useWorkspaceStore();
 const router = useRouter();
 const ai = useNodeAi();
@@ -132,10 +132,15 @@ const context = computed<StudioContext | undefined>(() => {
 function retakeCanvasPath(jobId: string) {
   return `canvasRetake${jobId}.json`;
 }
-watch(() => props.name, async (name, _old, cleanup) => {
+watch(() => [props.name, props.builtIn] as const, async ([name, builtIn], _old, cleanup) => {
   let stale = false; cleanup(() => { stale = true; });
   component.value = undefined; loading.value = true; error.value = "";
   try {
+    if (builtIn === "characterLibrary") {
+      const page = await import("@/components/characters/characterPage.vue");
+      if (!stale) { requiresWorkspace.value = true; component.value = markRaw(page.default); }
+      return;
+    }
     const { data } = await axios.get("/api/nodes/get", { headers: { "x-toonflow-workspace": "1" } });
     const plugin = data.data?.find((item: { name: string; page?: boolean; enabled: boolean }) => item.name === name && item.page && item.enabled);
     if (!plugin || plugin.loadError) throw new Error(plugin?.loadError || "Plugin chưa được cài hoặc đã tắt. Hãy cài tệp plugin trong Chợ plugin.");
