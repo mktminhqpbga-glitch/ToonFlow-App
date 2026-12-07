@@ -43,7 +43,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, shallowRef, watch, watchEffect } from "vue";
+import { computed, defineAsyncComponent, onBeforeUnmount, ref, shallowRef, watch, watchEffect } from "vue";
 import { useZIndex } from "element-plus";
 import { elementLocales } from "@toonflow/i18n/elementPlus";
 import { ConfigProvider, type GlobalConfigProvider } from "tdesign-vue-next";
@@ -69,10 +69,10 @@ import { useMediaCostReminder } from "@/lib/mediaCostReminder";
 import { useMcpControl } from "@/lib/mcpControl";
 import ffmpegRequired from "@/components/settings/ffmpegRequired.vue";
 import desktopQuit from "@/components/desktopQuit.vue";
-import updateBox from "@/components/updateBox/index.vue";
 import { useUpdateBox } from "@/components/updateBox/useUpdateBox";
 import "element-plus/theme-chalk/dark/css-vars.css";
 
+const updateBox = defineAsyncComponent(() => import("@/components/updateBox/index.vue"));
 if (currentUser.value?.role !== "user") useMcpControl();
 const workspaceStore = useWorkspaceStore();
 const costPrompt = useMediaCostReminder();

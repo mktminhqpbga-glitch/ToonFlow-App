@@ -3,7 +3,7 @@
     <header class="studioHeader">
       <div class="studioTitle"><span class="studioMark"><icon-photo v-if="kind === 'image'" :size="22" /><icon-video v-else :size="22" /></span><div><h1>{{ title }}</h1><p>AI và tài nguyên Toonflow · {{ runningCount }} đang tạo · {{ waitingCount }} đang chờ</p></div></div>
       <div class="headerActions">
-        <slot v-if="kind === 'video'" name="videoTools" :context="context" :result="currentResult" />
+        <slot v-if="kind === 'video'" name="videoTools" :context="context" :result="currentResult" :preferredModel="draft.model" />
         <el-button ref="settingsToggle" :icon="IconSettings" :aria-expanded="settingsVisible" :aria-controls="settingsId"
           @click="settingsVisible ? closeSettings() : openSettingsPanel()">Thông số</el-button>
         <el-button :icon="IconRefresh" :loading="modelsLoading" aria-label="Làm mới mô hình và trạng thái tác vụ" @click="refresh">Làm mới</el-button>
@@ -66,7 +66,7 @@
         <nav class="settingsTabs" aria-label="Các phần thiết lập"><button v-for="tab in [{id:'model',label:'Thiết lập'},{id:'context',label:'Phong cách'},{id:'references',label:'Tham chiếu'}]" :key="tab.id" type="button" :class="{active:activePanel===tab.id}" :aria-pressed="activePanel===tab.id" @click="activePanel=tab.id">{{ tab.label }}<small v-if="tab.id==='references' && references.length">{{ references.length }}</small></button></nav>
         <div v-show="activePanel === 'model'">
         <section class="settingsSection"><div class="sectionHeading"><h2>Mô hình AI</h2><el-button v-if="context.openSettings" text size="small" aria-label="Mở cài đặt mô hình AI" @click="context.openSettings('mediaModel')"><icon-settings :size="16" /></el-button></div>
-          <label class="fieldLabel">Mô hình {{ kind === 'image' ? 'ảnh' : 'video' }}<el-select v-model="draft.model" filterable :disabled="busy" placeholder="Chọn mô hình" @change="saveVideoOutput"><el-option v-for="item in models" :key="modelKey(item)" :label="`${item.providerLabel} · ${item.label}`" :value="modelKey(item)" /></el-select></label>
+          <label class="fieldLabel">Mô hình {{ kind === 'image' ? 'ảnh' : 'video' }}<el-select v-model="draft.model" filterable :disabled="busy" placeholder="Chọn mô hình" @change="saveSelectedModel"><el-option v-for="item in models" :key="modelKey(item)" :label="`${item.providerLabel} · ${item.label}`" :value="modelKey(item)" /></el-select></label>
           <p v-if="selected" class="fieldHint">{{ selected.label }}</p>
           <el-alert v-else-if="!modelsLoading" title="Chọn mô hình để bắt đầu" type="info" :closable="false" />
         </section>
@@ -161,10 +161,12 @@ const writerModel = ref<AnyTagProps[][]>([]);
 const models = shallowRef<NodeMediaModel[]>([]);
 const textModels = ref<NodeAiModel[]>([]);
 const jobs = ref<Job[]>([]);
+const jobsById = computed(() => new Map(jobs.value.map(job => [job.id, job])));
 const incomingPrompt = ref<PromptTransfer>();
 const selected = computed(() => findNodeModel(models.value, draft.model));
 const selectedTextModel = computed(() => findNodeModel(textModels.value, draft.textModel));
 const textMemory = useNodeModelMemory("text");
+const mediaMemory = useNodeModelMemory(props.kind);
 const activePanel = ref("model");
 const writerResult = ref("");
 const writerError = ref("");
@@ -183,7 +185,7 @@ const shown = ref(20);
 const historyFilter = ref("all");
 const filteredJobs = computed(() => [...jobs.value].reverse().filter(job => historyFilter.value === "all" || job.state === historyFilter.value));
 const visibleJobs = computed(() => filteredJobs.value.slice(0, shown.value));
-const selectedJob = computed(() => jobs.value.find(job => job.id === draft.selectedJobId) ?? jobs.value.at(-1));
+const selectedJob = computed(() => jobsById.value.get(draft.selectedJobId) ?? jobs.value.at(-1));
 const resultIndex = ref(0);
 const currentResult = computed(() => selectedJob.value?.results[resultIndex.value] ?? selectedJob.value?.results[0]);
 const runningCount = computed(() => jobs.value.filter(job => job.state === "running").length);
@@ -210,6 +212,10 @@ function normalizeVideoOutput() {
 async function saveVideoOutput() {
   outputNotice.value = "";
   await persist();
+}
+async function saveSelectedModel() {
+  if (selected.value) mediaMemory.set(modelKey(selected.value));
+  await saveVideoOutput();
 }
 function formatDate(value: number) { return new Date(value).toLocaleString("vi-VN"); }
 function statusTag(state: Job["state"]): "success" | "danger" | "warning" | "info" { return state === "succeeded" ? "success" : state === "failed" ? "danger" : ["running", "interrupted"].includes(state) ? "warning" : "info"; }
@@ -305,7 +311,11 @@ function loadModels(fresh = false): Promise<void> {
   if (catalogLoading) return catalogLoading;
   modelsLoading.value = true;
   catalogLoading = Promise.allSettled([
-    props.context.ai.getMediaModels(lifetime.signal, fresh).then(media => { models.value = media.filter(item => item.type === props.kind); const matched = findNodeModel(models.value, draft.model); if (matched) draft.model = modelKey(matched); }),
+    props.context.ai.getMediaModels(lifetime.signal, fresh).then(media => {
+      models.value = media.filter(item => item.type === props.kind);
+      const matched = findNodeModel(models.value, draft.model || mediaMemory.get());
+      if (matched) draft.model = modelKey(matched);
+    }),
     loadTextModels(fresh),
   ]).then(results => { const failure = results[0]; if (failure?.status === "rejected" && !disposed) error.value = message(failure.reason); }).finally(() => { modelsLoading.value = false; catalogLoading = undefined; });
   return catalogLoading;
@@ -498,7 +508,7 @@ function processQueue(): Promise<void> {
         const statuses = await props.context.action(`${props.kind}Studio`, "mediaQueueStatus", { ids: pending.slice(offset, offset + 100).map(job => job.id) }) as QueueStatus[];
         if (disposed) return;
         for (const status of statuses) {
-          const job = jobs.value.find(job => job.id === status.taskId);
+          const job = jobsById.value.get(status.taskId);
           if (!job) continue;
           const state: Job["state"] = status.state === "queued" ? "pending" : stateLabels[status.state as Job["state"]] ? status.state as Job["state"] : "interrupted";
           if (job.state !== state) { job.state = state; if (["succeeded", "failed", "cancelled"].includes(state)) job.finishedAt = Date.now(); changed = true; }

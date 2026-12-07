@@ -9,19 +9,18 @@
     :fullscreenVisible="false"
     style="width: 360px">
     <template #topActions>
-      <el-button :icon="IconTextRecognition" :loading="transcribing" :disabled="!outputFile || uploading || actions?.processing" text title="语音转文字" aria-label="语音转文字" @click.stop="transcribe">语音转文字</el-button>
-      <el-button v-if="transcribing" :icon="IconPlayerStop" text title="取消转文字" aria-label="取消转文字" @click.stop="cancelTranscription">取消</el-button>
-      <el-button :icon="IconScissors" :disabled="!previewUrl || uploading || transcribing || actions?.processing" text title="剪辑音频" aria-label="剪辑音频" @click.stop="actions?.open('audioClip', $event)">剪辑音频</el-button>
-      <el-button :icon="IconGauge" :disabled="!previewUrl || uploading || transcribing || actions?.processing" text title="调整播放速度" aria-label="调整播放速度" @click.stop="actions?.open('audioSpeed', $event)">调整播放速度</el-button>
+      <el-button :icon="IconTextRecognition" :loading="transcribing" :disabled="!outputFile || uploading || actions?.processing" text aria-label="语音转文字" @click.stop="transcribe">语音转文字</el-button>
+      <el-button v-if="transcribing" :icon="IconPlayerStop" text aria-label="取消转文字" @click.stop="cancelTranscription">取消</el-button>
+      <el-button :icon="IconScissors" :disabled="!previewUrl || uploading || transcribing || actions?.processing" text aria-label="剪辑音频" @click.stop="actions?.open('audioClip', $event)">剪辑音频</el-button>
+      <el-button :icon="IconGauge" :disabled="!previewUrl || uploading || transcribing || actions?.processing" text aria-label="调整播放速度" @click.stop="actions?.open('audioSpeed', $event)">调整播放速度</el-button>
       <el-button
         :icon="IconTransfer"
         :loading="uploading"
         :disabled="transcribing || actions?.processing"
         text
-        title="替换音频"
         aria-label="替换音频"
         @click.stop="toolMenu?.replaceSource('替换音频')">替换音频</el-button>
-      <mediaToolMenu ref="toolMenu" :tools="actions?.audioSourceTools ?? []" :source="outputFile" sourceKind="audio" :importSource="setAudioFile" :disabled="uploading || transcribing || actions?.processing" @select="actions?.openTool($event)" />
+      <mediaToolMenu iconOnly ref="toolMenu" :tools="actions?.audioSourceTools ?? []" :source="outputFile" sourceKind="audio" :importSource="setAudioFile" :disabled="uploading || transcribing || actions?.processing" @select="actions?.openTool($event)" />
     </template>
     <div class="audioContent nopan" :inert="!!task">
       <audioPlayer

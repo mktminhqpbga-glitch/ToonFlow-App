@@ -40,6 +40,11 @@ function getDataTypes(dataType: NodeHandle["dataType"]) {
 }
 
 export function isTypeCompatible(sourceType: NodeHandle["dataType"], targetType: NodeHandle["dataType"]) {
+  if (typeof sourceType === "string" && typeof targetType === "string" && !sourceType.includes(",") && !targetType.includes(",")) {
+    const source = sourceType.trim();
+    const target = targetType.trim();
+    return source.length > 0 && target.length > 0 && (source === target || source === "*" || target === "*");
+  }
   const sourceTypes = getDataTypes(sourceType);
   const targetTypes = getDataTypes(targetType);
   return sourceTypes.length > 0 && targetTypes.length > 0
@@ -49,8 +54,8 @@ export function isTypeCompatible(sourceType: NodeHandle["dataType"], targetType:
 export const validateConnection: ValidConnectionFunc = (connection, context) => {
   if (connection.source === connection.target) return false;
   const { sourceNode, targetNode } = context;
-  const sourceHandles: NodeHandle[] = Array.isArray(sourceNode?.data.handles) ? sourceNode.data.handles : [];
-  const targetHandles: NodeHandle[] = Array.isArray(targetNode?.data.handles) ? targetNode.data.handles : [];
+  const sourceHandles: NodeHandle[] = Array.isArray(sourceNode?.data?.handles) ? sourceNode.data.handles : [];
+  const targetHandles: NodeHandle[] = Array.isArray(targetNode?.data?.handles) ? targetNode.data.handles : [];
   const source = sourceHandles.find(item => item?.id === connection.sourceHandle && item.type === "source");
   const target = targetHandles.find(item => item?.id === connection.targetHandle && item.type === "target");
   if (!source || !target || !isTypeCompatible(source.dataType, target.dataType)) return false;

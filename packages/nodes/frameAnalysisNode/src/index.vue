@@ -9,9 +9,9 @@
     :style="{ width: `${nodeWidth}px` }">
     <template #top>
       <el-card class="mediaToolbar" shadow="never" :bodyStyle="{ padding: '6px', display: 'flex', alignItems: 'center' }">
-        <el-button :icon="IconTransfer" text :disabled="busy || connected" @click="fileInput?.click()">替换视频</el-button>
-        <el-button :icon="IconMaximize" text :disabled="!player?.ready" @click="player?.enterFullscreen()">全屏</el-button>
-        <el-button :icon="IconFileText" text :disabled="!lastResultMatches" @click="openReport">查看结果</el-button>
+        <el-button :icon="IconTransfer" text aria-label="替换视频" :disabled="busy || connected" @click="fileInput?.click()">替换视频</el-button>
+        <el-button :icon="IconMaximize" text aria-label="全屏" :disabled="!player?.ready" @click="player?.enterFullscreen()">全屏</el-button>
+        <el-button :icon="IconFileText" text aria-label="查看结果" :disabled="!lastResultMatches" @click="openReport">查看结果</el-button>
       </el-card>
     </template>
     <div class="analysisContent">

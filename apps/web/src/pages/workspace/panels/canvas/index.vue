@@ -199,7 +199,7 @@ import type { NodeDocumentContext, NodeDocumentState } from "@toonflow/nodes-sca
 import { useNodeToolsContext } from "@toonflow/nodes-scaffold/nodeTools";
 import { useWorkspaceStore } from "@/stores/workspace";
 import { currentUser } from "@/stores/multiTenant";
-import { generalSettings, settingsStorage } from "@/stores/settings";
+import { generalSettings } from "@/stores/settings";
 import { getShortcutBindings, shortcutLabel, shortcutMatches, shortcutPressed } from "@/lib/canvasShortcuts";
 import useWorkspaceFiles from "@/lib/workspaceFiles";
 import anonymousData from "@/lib/anonymousData";
@@ -1365,23 +1365,6 @@ onBeforeUnmount(() => {
 });
 
 provide("nodeConfig", (nodeType: string) => nodeConfigs.value[nodeType] ?? {});
-// 生成节点上次手动选择的模型按媒体类型写入用户设置，新建节点优先使用。
-function readModelMemory(): Record<string, unknown> {
-  try {
-    const value = JSON.parse(settingsStorage.getItem("toonflow.nodeModels") ?? "{}");
-    return value && typeof value === "object" && !Array.isArray(value) ? value : {};
-  } catch { return {}; }
-}
-provide("nodeModelMemory", {
-  get: (type: string) => {
-    const value = readModelMemory()[type];
-    return typeof value === "string" ? value : "";
-  },
-  set: (type: string, key: string) => {
-    const memory = readModelMemory();
-    if (memory[type] !== key) settingsStorage.setItem("toonflow.nodeModels", JSON.stringify({ ...memory, [type]: key }));
-  },
-});
 provide("workspaceFiles", () => {
   const directory = project.value?.directory;
   if (!directory) throw new Error("请先选择工作目录");

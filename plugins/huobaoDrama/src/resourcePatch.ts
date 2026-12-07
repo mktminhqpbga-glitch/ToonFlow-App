@@ -4,6 +4,8 @@ import { resolve } from "node:path";
 import vietnamese from "../resources/vietnamese.json";
 import bridgeSource from "../resources/bridge.ts" with { type: "text" };
 import errorSource from "../resources/vietnameseErrors.ts" with { type: "text" };
+import agentDiagnostics from "../resources/agentDiagnostics.ts" with { type: "text" };
+import episodeScript from "../resources/useEpisodeScript.ts" with { type: "text" };
 import pickerSource from "../resources/toonflowAssetPicker.vue" with { type: "text" };
 import pickerState from "../resources/useToonflowAssetPicker.ts" with { type: "text" };
 import urlHelper from "../resources/toonflowUrls.ts" with { type: "text" };
@@ -12,17 +14,18 @@ import inlineHelper from "../resources/inlineVietnamese.ts" with { type: "text" 
 import vietnameseFonts from "@toonflow/assets/fonts/vietnameseFonts.json";
 import vietnameseCss from "@toonflow/assets/fonts/vietnamese.css" with { type: "text" };
 import fontLicense from "@toonflow/assets/fonts/license.txt" with { type: "text" };
+import { patchEpisodeEditing } from "./episodeEditing";
 
 export async function patchResource(root: string) {
   let fontCss = vietnameseCss;
   await mkdir(resolve(root, "frontend/public/fonts"), { recursive: true });
   await writeAtomic(resolve(root, "frontend/public/fonts/license.txt"), fontLicense);
   for (const [name, content] of Object.entries(vietnameseFonts)) fontCss = fontCss.replaceAll(`./${name}`, `data:font/woff2;base64,${content}`);
-  async function replace(path: string, before: string, after: string) {
+  async function replace(path: string, before: string | RegExp, after: string) {
     const target = resolve(root, path);
     const text = await readFile(target, "utf8");
-    if (!text.includes(before)) throw new Error(`Huobao không còn tương thích với phần tích hợp: ${path}`);
-    await writeAtomic(target, text.replaceAll(before, after));
+    if (!(typeof before === "string" ? text.includes(before) : before.test(text))) throw new Error(`Huobao không còn tương thích với phần tích hợp: ${path} · ${before}`);
+    await writeAtomic(target, typeof before === "string" ? text.replaceAll(before, after) : text.replace(before, after));
   }
   const messages: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(vietnamese)) {
@@ -36,6 +39,9 @@ export async function patchResource(root: string) {
   const studioCss = resolve(root, "frontend/app/assets/studio.css");
   await writeAtomic(studioCss, `${await readFile(studioCss, "utf8")}\n${fontCss}\n:root{--font-body:var(--toonflow-font-family)}\n`);
   await writeAtomic(resolve(root, "frontend/app/composables/vietnameseErrors.ts"), errorSource);
+  await writeAtomic(resolve(root, "frontend/app/composables/useEpisodeScript.ts"), episodeScript);
+  await writeAtomic(resolve(root, "backend/src/utils/agentDiagnostics.ts"), agentDiagnostics);
+  await patchEpisodeEditing(replace);
   const inlineDictionary: Record<string, string> = {};
   for (const language of ["zh", "en"]) {
     const catalog = JSON.parse(await readFile(resolve(root, `frontend/app/locales/${language}.json`), "utf8"));
