@@ -2,6 +2,7 @@ import { createApp, watch, type App } from "vue";
 import { createPinia } from "pinia";
 import { createPersistedState } from "pinia-plugin-persistedstate";
 import type { UserSession } from "@toonflow/multi-tenant-user-web/types";
+import type { NodeModelMemory } from "@toonflow/nodes-scaffold/nodeAi";
 import { actualPlatform } from "@/lib/platform";
 import { pluginServerKey } from "@toonflow/plugin-server/vue";
 import { createPluginServerHost } from "@/lib/pluginServer";
@@ -17,6 +18,23 @@ export async function createCreationApp(session: UserSession): Promise<App<Eleme
   ]);
   await loadSettings();
   const app = createApp(appRoot);
+  // Keep the same saved choice when opening a plugin from Home or a node from Canvas.
+  function readModelMemory(): Record<string, unknown> {
+    try {
+      const value = JSON.parse(settingsStorage.getItem("toonflow.nodeModels") ?? "{}");
+      return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+    } catch { return {}; }
+  }
+  app.provide<NodeModelMemory>("nodeModelMemory", {
+    get: type => {
+      const value = readModelMemory()[type];
+      return typeof value === "string" ? value : "";
+    },
+    set: (type, key) => {
+      const memory = readModelMemory();
+      if (memory[type] !== key) settingsStorage.setItem("toonflow.nodeModels", JSON.stringify({ ...memory, [type]: key }));
+    },
+  });
   const pluginServer = createPluginServerHost();
   app.provide(pluginServerKey, pluginServer.createServer);
   app.onUnmount(pluginServer.dispose);

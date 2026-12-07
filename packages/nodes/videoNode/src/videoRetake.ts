@@ -4,8 +4,9 @@ export const retakeDirectory = "assets/videoRetake";
 export const minimumRetakeLength = 0.25;
 export const maximumRetakeLength = 30;
 
-export type VideoRetakeInput = "frames" | "framesAndClip" | "clip";
-type ReferenceMode = Extract<NonNullable<NodeVideoRequest["mode"]>, string[]>;
+export type VideoRetakeInput = "frames" | "framesAndClip" | "clip" | "firstImage";
+type VideoMode = NonNullable<NodeVideoRequest["mode"]>;
+type ReferenceMode = Extract<VideoMode, string[]>;
 
 function isReferenceMode(mode: string | string[]): mode is ReferenceMode {
   return Array.isArray(mode) && mode.length > 0 && mode.length <= 3
@@ -14,12 +15,13 @@ function isReferenceMode(mode: string | string[]): mode is ReferenceMode {
 
 export function videoRetakeModes(model: NodeMediaModel) {
   const modes = model.mode ?? [];
-  const frames = modes.find(mode => mode === "startEndRequired" || mode === "endFrameOptional" || mode === "startFrameOptional");
   const referenceModes = modes.filter(isReferenceMode);
-  const clip = referenceModes.find(mode => mode.some(field => field.startsWith("videoReference:")));
-  const framesAndClip = referenceModes.find(mode => mode.some(field => field.startsWith("videoReference:"))
-    && mode.some(field => field.startsWith("imageReference:") && Number(field.split(":")[1]) >= 2));
-  return { frames, framesAndClip, clip };
+  const imageLimit = (mode: ReferenceMode) => Number(mode.find(field => field.startsWith("imageReference:"))?.split(":")[1] ?? 0);
+  const videoModes = referenceModes.filter(mode => mode.some(field => field.startsWith("videoReference:")));
+  const frames = modes.find(mode => mode === "startEndRequired" || mode === "endFrameOptional" || mode === "startFrameOptional")
+    ?? referenceModes.find(mode => imageLimit(mode) >= 2);
+  const firstImage = modes.includes("singleImage") ? "singleImage" as const : referenceModes.find(mode => imageLimit(mode) >= 1);
+  return { frames, firstImage, framesAndClip: videoModes.find(mode => imageLimit(mode) >= 2), clip: videoModes[0] };
 }
 
 export function retakeTimingNeedsConfirmation(expected: number, actual: number) {
@@ -44,17 +46,22 @@ export function videoRetakePlan(model: NodeMediaModel, length: number, aspect: n
   return { mode, duration, ratio, resolution };
 }
 
-export function videoRetakeReferenceOrder(input: VideoRetakeInput): NonNullable<NodeVideoRequest["referenceOrder"]> {
-  if (input === "frames") return [{ type: "firstFrame" }, { type: "lastFrame" }];
+export function videoRetakeReferenceOrder(input: VideoRetakeInput, mode: VideoMode): NonNullable<NodeVideoRequest["referenceOrder"]> {
+  if (input === "frames" && !Array.isArray(mode)) return [{ type: "firstFrame" }, { type: "lastFrame" }];
+  const first = { type: "image" as const, index: 0 };
+  const last = { type: "image" as const, index: 1 };
+  if (input === "frames") return [first, last];
+  if (input === "firstImage") return [first];
   const video = { type: "video" as const, index: 0 };
-  return input === "framesAndClip" ? [{ type: "image", index: 0 }, { type: "image", index: 1 }, video] : [video];
+  return input === "framesAndClip" ? [first, last, video] : [video];
 }
 
-export function videoRetakeReferences(input: VideoRetakeInput, clip: string, first: string, last: string) {
+export function videoRetakeReferences(input: VideoRetakeInput, mode: VideoMode, clip: string, first: string, last: string) {
   const frames = [{ path: first, mimeType: "image/jpeg" }, { path: last, mimeType: "image/jpeg" }];
   const videos = [{ path: clip, mimeType: "video/mp4" }];
-  const referenceOrder = videoRetakeReferenceOrder(input);
-  if (input === "frames") return { firstFrame: frames[0], lastFrame: frames[1], referenceOrder };
+  const referenceOrder = videoRetakeReferenceOrder(input, mode);
+  if (input === "frames") return Array.isArray(mode) ? { images: frames, referenceOrder } : { firstFrame: frames[0], lastFrame: frames[1], referenceOrder };
+  if (input === "firstImage") return { images: frames.slice(0, 1), referenceOrder };
   return input === "framesAndClip" ? { videos, images: frames, referenceOrder } : { videos, referenceOrder };
 }
 

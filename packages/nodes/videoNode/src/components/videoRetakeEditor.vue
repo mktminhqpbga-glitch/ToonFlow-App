@@ -63,12 +63,16 @@
         <template v-if="!pending">
           <section class="generationFields">
             <label>Mô hình
-              <el-select v-model="modelKey" filterable :disabled="busy" placeholder="Chọn mô hình hỗ trợ video tham chiếu">
-                <el-option v-for="model in models" :key="getNodeModelKey(model)" :label="`${model.label} · ${model.providerLabel}`" :value="getNodeModelKey(model)" />
-              </el-select>
+              <modelSelect v-model="modelKey" :empty="!models.length" :loading="modelsLoading" filterable :disabled="busy"
+                placeholder="Chọn mô hình video của ToonFlow" @change="rememberModel">
+                <el-option v-for="model in models" :key="getNodeModelKey(model)" :label="`${model.label} · ${model.providerLabel}`" :value="getNodeModelKey(model)">
+                  <span>{{ model.label }} · {{ model.providerLabel }}</span>
+                  <small v-if="!supportsRetake(model)" class="modelNote"> · Chưa hỗ trợ tham chiếu</small>
+                </el-option>
+              </modelSelect>
             </label>
             <label>Cách gửi tham chiếu
-              <el-select v-model="referenceInput" :disabled="busy || !selectedModel" placeholder="Theo khả năng mô hình">
+              <el-select v-model="referenceInput" :disabled="busy || !availableInputs.length" placeholder="Theo khả năng mô hình">
                 <el-option v-for="input in availableInputs" :key="input" :label="inputLabels[input]" :value="input" />
               </el-select>
             </label>
@@ -77,8 +81,15 @@
             <summary>Tùy chọn nhà cung cấp</summary>
             <modelForm v-model="providerOptions" :rules="selectedModel.rules" :disabled="busy" />
           </details>
-          <p v-if="noModels" class="retakeStatus">Chưa có mô hình hỗ trợ hai khung hình hoặc video tham chiếu.</p>
+          <p v-if="modelsError" class="retakeStatus" role="alert">{{ modelsError }}</p>
+          <p v-else-if="!modelsLoading && !models.length" class="retakeStatus">Chưa có mô hình video trong cài đặt ToonFlow.</p>
+          <p v-else-if="selectedModel && !availableInputs.length" class="retakeStatus">Mô hình này chưa khai báo cách nhận ảnh hoặc video tham chiếu. Hãy chọn mô hình khác để tạo lại đoạn.</p>
+          <div v-if="modelsError || !selectedModel || !availableInputs.length" class="retakeButtons">
+            <el-button v-if="openModelSettings" size="small" :disabled="busy" @click="openModelSettings('mediaModel')">Cài đặt AI ảnh và video</el-button>
+            <el-button size="small" :loading="modelsLoading" :disabled="busy" @click="loadModels(true)">Tải lại mô hình</el-button>
+          </div>
           <p v-if="referenceInput === 'clip'" class="retakeStatus">Mô hình nhận đoạn video đã cắt. Hai ảnh chỉ dùng để xem trước.</p>
+          <p v-if="referenceInput === 'firstImage'" class="retakeStatus">Mô hình nhận một ảnh tham chiếu. Khung hình cuối chỉ dùng để xem trước.</p>
           <p v-if="plan" class="retakeStatus">{{ plan.duration ? `Mô hình tạo ${plan.duration} giây cho vùng chọn ${length.toFixed(2)} giây.` : 'Mô hình tự quyết định thời lượng clip.' }} Bản ghép giữ thời lượng video gốc.</p>
           <div class="retakePrompt"><span>Bạn muốn sửa gì trong cảnh này?</span>
             <promptInput v-model="promptModel" v-model:text="prompt" :references="referenceMentions" :materials="[]" :disabled="busy"
@@ -95,7 +106,7 @@
       <el-button v-else @click="visible = false">Đóng</el-button>
       <template v-if="!result && !pending">
         <el-button :disabled="busy || !validRange || !!prepared" @click="preparePreview">Xem khung đầu/cuối</el-button>
-        <el-button type="primary" :disabled="busy || !validRange || !plan || !prompt.trim() || (needsTimingApproval && !timingApproved)" @click="submit">Tạo lại và ghép</el-button>
+        <el-button type="primary" :disabled="busy || modelsLoading || !!modelsError || !validRange || !plan || !prompt.trim() || (needsTimingApproval && !timingApproved)" @click="submit">Tạo lại và ghép</el-button>
       </template>
       <template v-else-if="pending && !result && !busy">
         <el-button @click="newEdit">Chọn đoạn khác</el-button>
@@ -111,11 +122,12 @@
 import { computed, inject, onScopeDispose, ref, shallowRef, watch } from "vue";
 import { ElButton, ElCheckbox, ElDialog, ElOption, ElSelect } from "element-plus";
 import { createBrowserFfmpeg } from "@toonflow/ffmpeg/browser";
-import { findNodeModel, getNodeModelIdentity, getNodeModelKey, useNodeAi, type NodeMediaModel, type NodeVideoResult } from "@toonflow/nodes-scaffold/nodeAi";
+import { findNodeModel, getNodeModelIdentity, getNodeModelKey, useNodeAi, useNodeModelMemory, type NodeMediaModel, type NodeVideoResult } from "@toonflow/nodes-scaffold/nodeAi";
 import { uploadNodeFile, type WorkspaceFiles } from "@toonflow/nodes-scaffold/workspaceFiles";
 import { useMediaPreview } from "@toonflow/node-shared/mediaPreview";
 import { probeMedia } from "@toonflow/node-shared/mediaCommands";
 import modelForm from "@toonflow/node-shared/modelForm";
+import modelSelect from "@toonflow/node-shared/modelSelect";
 import promptInput from "@toonflow/node-shared/promptInput";
 import { getPromptText, promptReferencePattern } from "@toonflow/node-shared/promptText";
 import type { ReferenceMention } from "@toonflow/node-shared/useNodeReferences";
@@ -130,8 +142,10 @@ type Source = VideoRetakeJob["source"];
 type Context = { directory: string; files: WorkspaceFiles };
 type Prepared = { directory: string; clip: string; first: string; last: string };
 type PromptModel = NonNullable<InstanceType<typeof promptInput>["$props"]["modelValue"]>;
-const props = defineProps<{ context?: Context; initialSource?: Source; trigger?: boolean; allowUpload?: boolean; canSave?: boolean; saveLabel?: string; save?: (result: NodeVideoResult) => void | Promise<void> }>();
-const ai = useNodeAi();
+const props = defineProps<{ context?: Context; initialSource?: Source; preferredModel?: string; trigger?: boolean; allowUpload?: boolean; canSave?: boolean; saveLabel?: string; save?: (result: NodeVideoResult) => void | Promise<void> }>();
+const ai = useNodeAi({ onModelsChanged: () => { if (visible.value && !busy.value) return loadModels(); } });
+const modelMemory = useNodeModelMemory("video");
+const openModelSettings = inject<((panel: string) => void) | undefined>("openSettingsPanel", undefined);
 const confirmMediaCost = inject<ConfirmMediaCost | undefined>("confirmMediaCost", undefined);
 const visible = ref(false);
 const context = shallowRef<Context>();
@@ -151,10 +165,11 @@ const busy = ref(false);
 const stage = ref("");
 const error = ref("");
 const models = shallowRef<NodeMediaModel[]>([]);
-const noModels = ref(false);
+const modelsLoading = ref(false);
+const modelsError = ref("");
 const modelKey = ref("");
 const providerOptions = ref<Record<string, unknown>>({});
-const referenceInput = ref<VideoRetakeInput>("frames");
+const referenceInput = ref<VideoRetakeInput | "">("");
 const prepared = shallowRef<Prepared>();
 const pending = shallowRef<VideoRetakeJob>();
 const jobs = shallowRef<VideoRetakeJob[]>([]);
@@ -167,27 +182,33 @@ const mediaUrls = ref<Record<string, string>>({});
 let controller: AbortController | undefined;
 let stopAt: number | undefined;
 
-const inputLabels = { frames: "Hai khung hình đầu/cuối", framesAndClip: "Hai khung hình và đoạn gốc", clip: "Đoạn video gốc" };
-const inputOrder = ["framesAndClip", "frames", "clip"] as const;
+const inputLabels = { frames: "Hai khung hình đầu/cuối", framesAndClip: "Hai khung hình và đoạn gốc", clip: "Đoạn video gốc", firstImage: "Ảnh khung hình đầu" };
+const inputOrder = ["framesAndClip", "frames", "clip", "firstImage"] as const;
 const length = computed(() => end.value - start.value);
 const validRange = computed(() => duration.value > 0 && start.value >= 0 && end.value <= duration.value
   && length.value >= minimumRetakeLength - 0.000001 && length.value <= maximumRetakeLength + 0.000001);
 const selectedModel = computed(() => findNodeModel(models.value, modelKey.value));
-const availableInputs = computed(() => selectedModel.value ? inputOrder.filter(input => videoRetakeModes(selectedModel.value!)[input]) : []);
-const referenceMentions = computed<ReferenceMention[]>(() => videoRetakeReferenceOrder(referenceInput.value).map((reference, index) => {
-  const video = reference.type === "video";
-  const first = reference.type === "firstFrame" || (reference.type === "image" && reference.index === 0);
-  const id = video ? "clip" : first ? "first" : "last";
-  const name = video ? "Đoạn video gốc" : first ? "Khung hình đầu" : "Khung hình cuối";
-  return { id, name, value: `{{ref ${index + 1}}}`, dataType: video ? "VIDEO" : "IMAGE", avatar: video ? undefined : mediaUrls.value[id] };
-}));
-const plan = computed(() => selectedModel.value && validRange.value ? videoRetakePlan(selectedModel.value, length.value, aspect.value, referenceInput.value) : undefined);
+const referenceModes = computed(() => selectedModel.value && videoRetakeModes(selectedModel.value));
+const availableInputs = computed(() => inputOrder.filter(input => referenceModes.value?.[input]));
+const referenceMentions = computed<ReferenceMention[]>(() => {
+  const input = referenceInput.value;
+  const mode = input && referenceModes.value?.[input];
+  if (!input || !mode) return [];
+  return videoRetakeReferenceOrder(input, mode).map((reference, index) => {
+    const video = reference.type === "video";
+    const first = reference.type === "firstFrame" || (reference.type === "image" && reference.index === 0);
+    const id = video ? "clip" : first ? "first" : "last";
+    const name = video ? "Đoạn video gốc" : first ? "Khung hình đầu" : "Khung hình cuối";
+    return { id, name, value: `{{ref ${index + 1}}}`, dataType: video ? "VIDEO" : "IMAGE", avatar: video ? undefined : mediaUrls.value[id] };
+  });
+});
+const plan = computed(() => selectedModel.value && validRange.value && referenceInput.value ? videoRetakePlan(selectedModel.value, length.value, aspect.value, referenceInput.value) : undefined);
 const needsTimingApproval = computed(() => !!plan.value?.duration && retakeTimingNeedsConfirmation(length.value, plan.value.duration));
 const timingApproved = ref(false);
 const preview = useMediaPreview(() => mediaUrls.value.source, "video");
 
 watch(availableInputs, options => {
-  if (options[0] && !options.includes(referenceInput.value)) referenceInput.value = options[0];
+  if (!referenceInput.value || !options.includes(referenceInput.value)) referenceInput.value = options[0] ?? "";
 });
 watch(selectedModel, model => { providerOptions.value = model ? getModelFormValues(model, {}) : {}; });
 watch([start, end, source], () => { prepared.value = undefined; stopAt = undefined; });
@@ -243,6 +264,22 @@ function newEdit() {
   replacementDuration.value = 0;
   error.value = "";
 }
+function supportsRetake(model: NodeMediaModel) { return Object.values(videoRetakeModes(model)).some(Boolean); }
+function rememberModel() { if (selectedModel.value) modelMemory.set(getNodeModelKey(selectedModel.value)); }
+async function loadModels(fresh = false, signal?: AbortSignal) {
+  if (modelsLoading.value) return;
+  modelsLoading.value = true;
+  modelsError.value = "";
+  try {
+    const catalog = await ai.getMediaModels(signal, fresh);
+    models.value = catalog.filter(model => model.type === "video");
+    const model = selectedModel.value ?? findNodeModel(models.value, props.preferredModel ?? "")
+      ?? findNodeModel(models.value, modelMemory.get()) ?? models.value.find(supportsRetake) ?? models.value[0];
+    modelKey.value = model ? getNodeModelKey(model) : "";
+  } catch {
+    if (!signal?.aborted) modelsError.value = "Không tải được danh sách mô hình video. Hãy bấm Tải lại mô hình.";
+  } finally { modelsLoading.value = false; }
+}
 async function open(ctx = props.context, video = props.initialSource) {
   if (!ctx || visible.value || busy.value) return;
   context.value = ctx;
@@ -252,22 +289,17 @@ async function open(ctx = props.context, video = props.initialSource) {
   promptModel.value = [];
   keepAudio.value = true;
   models.value = [];
-  noModels.value = false;
+  modelKey.value = "";
   jobs.value = [];
   completedJobs.value = [];
   visible.value = true;
   await run("Đang tải mô hình và tác vụ…", async signal => {
-    const [catalog, entries] = await Promise.allSettled([ai.getMediaModels(signal, true), readJobs(ctx.files)]);
+    const [, entries] = await Promise.allSettled([loadModels(true, signal), readJobs(ctx.files)]);
     signal.throwIfAborted();
     if (entries.status === "fulfilled") {
       jobs.value = entries.value.map(item => item.job);
       completedJobs.value = entries.value.filter(item => item.completed).map(item => item.job.id);
     }
-    if (catalog.status === "rejected") throw catalog.reason;
-    models.value = catalog.value.filter(model => model.type === "video"
-      && Object.values(videoRetakeModes(model)).some(Boolean));
-    noModels.value = !models.value.length;
-    if (!findNodeModel(models.value, modelKey.value)) modelKey.value = models.value[0] ? getNodeModelKey(models.value[0]) : "";
     if (entries.status === "rejected") throw entries.reason;
   });
 }
@@ -386,9 +418,9 @@ function preparePreview() {
 function pendingPath(id: string) { return `${retakeDirectory}/pending${id}.json`; }
 async function submit() {
   const ctx = context.value, model = selectedModel.value, video = source.value, output = plan.value;
-  if (!ctx || !model || !video || !output || !prompt.value.trim() || (needsTimingApproval.value && !timingApproved.value)) return;
-  const selection = { start: start.value, end: end.value };
   const input = referenceInput.value;
+  if (!ctx || !model || !video || !output || !input || modelsLoading.value || modelsError.value || !prompt.value.trim() || (needsTimingApproval.value && !timingApproved.value)) return;
+  const selection = { start: start.value, end: end.value };
   const instructions = getPromptText(promptModel.value, id => referenceMentions.value.find(item => item.id === id)?.value ?? "").trim();
   if (!instructions || instructions.length > 8000) { showError(new Error("Nhập yêu cầu sửa cảnh trong tối đa 8.000 ký tự.")); return; }
   const markers = new Set([...instructions.matchAll(promptReferencePattern)].map(([marker]) => marker));
@@ -402,14 +434,14 @@ async function submit() {
     const assets = await prepare(signal);
     const id = assets.directory.split("/").at(-1)!;
     let clip = assets.clip;
-    if (input !== "frames" && output.duration && Math.abs(output.duration - length.value) > 0.01) {
+    if ((input === "clip" || input === "framesAndClip") && output.duration && Math.abs(output.duration - length.value) > 0.01) {
       clip = `${assets.directory}/reference${crypto.randomUUID()}.mp4`;
       const engine = await createBrowserFfmpeg(ctx.directory, signal);
       await processVideo(engine, video.url, { ...selection, action: "trim", videoPath: clip, stretchTo: output.duration }, signal);
     }
     signal.throwIfAborted();
     const request = { ...getNodeModelIdentity(model), directory: ctx.directory, outputDirectory: assets.directory,
-      prompt: generationPrompt, other, ...output, ...videoRetakeReferences(input, clip, assets.first, assets.last),
+      prompt: generationPrompt, other, ...output, ...videoRetakeReferences(input, output.mode, clip, assets.first, assets.last),
       ...(model.audio === "optional" && keepOriginalAudio ? { generateAudio: false } : {}),
     };
     const job: VideoRetakeJob = { id, source: video, ...selection, keepOriginalAudio, request };
@@ -526,6 +558,7 @@ defineExpose({ open, close: () => { visible.value = false; }, visible });
 .boundaryFrames figure { display: grid; margin: 0; place-items: center; padding: 6px; background: var(--el-fill-color-light); border-radius: 8px; }
 .boundaryFrames img { max-width: 100%; max-height: 94px; object-fit: contain; }
 .generationFields label, .retakePrompt { display: grid; gap: 5px; min-width: 0; }
+.modelNote { color: var(--el-text-color-secondary); }
 .retakePrompt :deep(.promptInputWrap) { margin: 0; }
 .retakeStatus, .retakeError { margin: 0; }
 .retakeError { color: var(--el-color-danger); overflow-wrap: anywhere; }
