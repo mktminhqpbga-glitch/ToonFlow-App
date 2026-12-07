@@ -136,7 +136,15 @@ export default Router().post("/", validateFields(inputSchema.shape), async (req,
   } catch (cause) {
     if (!res.headersSent) throw cause;
     const receipt = (cause as ModelRunFailure | null)?.billing ?? billing;
-    send({ type: "error", message: configured.route ? translateMessage("模型请求失败，请稍后重试") : cause instanceof Error ? translateError(cause) : translateMessage("模型请求失败"),
+    const status = stream?.upstreamStatus();
+    const providerError = ({
+      401: "Nhà cung cấp từ chối xác thực mô hình. Hãy kiểm tra khóa và header trong Cài đặt AI văn bản.",
+      403: "Nhà cung cấp từ chối quyền sử dụng mô hình này. Hãy kiểm tra quyền của tài khoản kết nối.",
+      404: "Nhà cung cấp không tìm thấy mô hình hoặc đường dẫn tạo nội dung. Hãy kiểm tra địa chỉ và giao thức đã chọn.",
+      429: "Dịch vụ đang giới hạn lượt dùng. Hãy chờ một chút hoặc kiểm tra hạn mức tài khoản.",
+    } as Record<number, string | undefined>)[status ?? 0];
+    send({ type: "error", message: configured.route ? translateMessage("模型请求失败，请稍后重试") : providerError ?? (cause instanceof Error ? translateError(cause) : translateMessage("模型请求失败")),
+      ...(!configured.route && providerError ? { status } : {}),
       ...(receipt ? { billing: receipt } : {}) });
   } finally {
     clearInterval(heartbeat);

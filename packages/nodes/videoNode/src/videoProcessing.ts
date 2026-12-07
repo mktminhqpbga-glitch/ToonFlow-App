@@ -71,9 +71,24 @@ export async function processVideo(ffmpeg: BrowserFfmpegFactory, source: string,
 /** duration 为替换片段要使用的内容时长，与区间时长不同时匀速拉伸到区间时长；省略则按区间时长截取。 */
 export type VideoReplacement = { start: number; end: number; path: string; duration?: number };
 
+export async function extractVideoBoundaries(ffmpeg: BrowserFfmpegFactory, clip: string, first: string, last: string, signal?: AbortSignal) {
+  if (new Set([clip, first, last].map(normalizePath)).size !== 3) throw new Error("Đường dẫn khung hình phải khác đường dẫn video.");
+  const media = await probeMedia(ffmpeg, clip, signal);
+  const video = media.streams.find(stream => stream.codec_type === "video" && !stream.disposition?.attached_pic);
+  const duration = Number(video?.duration ?? media.format.duration);
+  if (!video || !Number.isFinite(duration) || duration <= 0) throw new Error("Không đọc được khung hình của đoạn đã cắt.");
+  const capture = () => ffmpeg(clip).noAudio().outputOptions("-map", `0:${video.index}`, "-q:v", "2").frames(1);
+  await runCommand(capture().output(first), signal);
+  // Decode only the tail and reverse it so that the second still is the last decoded frame.
+  const lastFrames = Math.max(0.5, 2 / (videoFrameRate(video)?.fps ?? 4));
+  await runCommand(capture().seekInput(Math.max(0, duration - lastFrames)).videoFilters("reverse").output(last), signal);
+}
+
 /** 用新片段替换原视频中互不重叠的区间，画面缩放到原视频尺寸，声音统一为 48 kHz 立体声；目录与失败清理由调用方负责。 */
-export async function spliceVideo(ffmpeg: BrowserFfmpegFactory, source: string, replacements: VideoReplacement[], videoPath: string, signal?: AbortSignal) {
+export async function spliceVideo(ffmpeg: BrowserFfmpegFactory, source: string, replacements: VideoReplacement[], videoPath: string, signal?: AbortSignal,
+  { keepOriginalAudio = false } = {}) {
   signal?.throwIfAborted();
+  if (!replacements.length) throw new Error("Chưa có đoạn video thay thế.");
   const sources = [source, ...replacements.map(item => item.path)];
   if (sources.map(normalizePath).includes(normalizePath(videoPath))) throw new Error("输出文件不能覆盖原视频或替换片段");
   const media = await Promise.all(sources.map(path => probeMedia(ffmpeg, path, signal)));
@@ -106,7 +121,8 @@ export async function spliceVideo(ffmpeg: BrowserFfmpegFactory, source: string, 
   const height = Number(swapped ? video.width : video.height);
   if (!(width > 0 && height > 0)) throw new Error("无法读取原视频画面尺寸");
   const rate = videoFrameRate(video)?.expression ?? "30";
-  const sound = streams.some(item => item.audio);
+  const originalAudio = keepOriginalAudio ? streams[0]!.audio : undefined;
+  const sound = !keepOriginalAudio && streams.some(item => item.audio);
   const command = ffmpeg(sources[segments[0]!.input]!);
   const graph: string[] = [];
   // ACT: 每段单独作为输入并在输入端定位，避免同一原片被多条滤镜分支共用时缓存大量解码帧。
@@ -120,10 +136,12 @@ export async function spliceVideo(ffmpeg: BrowserFfmpegFactory, source: string, 
     graph.push(`[${index}:${picture!.index}]setpts=(PTS-STARTPTS)/${speed},${fitSize(Math.max(2, width - width % 2), Math.max(2, height - height % 2))},fps=${rate},format=yuv420p,tpad=stop_mode=clone:stop_duration=${segment.length},trim=duration=${segment.length},setpts=PTS-STARTPTS[v${index}]`);
     if (sound) graph.push(`${audio ? `[${index}:${audio.index}]asetpts=PTS-STARTPTS,${speed === 1 ? "" : `${tempo(speed)},`}aresample=48000,aformat=channel_layouts=stereo,apad` : "anullsrc=r=48000:cl=stereo"},atrim=duration=${segment.length},asetpts=PTS-STARTPTS[a${index}]`);
   });
+  if (originalAudio) command.input(source);
   graph.push(`${segments.map((_, index) => `[v${index}]${sound ? `[a${index}]` : ""}`).join("")}concat=n=${segments.length}:v=1:a=${Number(sound)}[v]${sound ? "[a]" : ""}`);
   command.complexFilter(graph).output(videoPath).outputOptions("-map", "[v]").videoCodec("libx264").format("mp4")
     .outputOptions("-preset", "fast", "-crf", "18", "-pix_fmt", "yuv420p", "-movflags", "+faststart");
   if (sound) command.outputOptions("-map", "[a]").audioCodec("aac").audioBitrate(192);
+  if (originalAudio) command.outputOptions("-map", `${segments.length}:${originalAudio.index}`).audioCodec("aac").audioBitrate(192);
   await runCommand(command, signal);
   const result = await probeMedia(ffmpeg, videoPath, signal);
   const resultDuration = Number(result.format.duration);

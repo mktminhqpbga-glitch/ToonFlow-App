@@ -4,7 +4,8 @@
   "type": "module",
   "dependencies": {
     "@toonflow/nodes-scaffold": "workspace:*",
-    "@toonflow/node-shared": "workspace:*"
+    "@toonflow/node-shared": "workspace:*",
+    "@toonflow/node-video": "workspace:*"
   },
   "scripts": {
     "typecheck": "vue-tsc --noEmit"

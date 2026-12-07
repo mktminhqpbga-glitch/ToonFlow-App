@@ -4,6 +4,7 @@ import type { ThinkingLevel } from "@/lib/modelReasoning";
 import { getConfiguredModel } from "@/utils/ai";
 import { currentIdentity } from "@/utils/multiTenant/context";
 import { t } from "@/lib/i18n";
+import { providerSdkAuth } from "@/utils/ai/providerAuth";
 
 export async function getAgentModelConfiguration(providerId: string, modelId: string, thinkingLevel?: ThinkingLevel) {
   const configured = await getConfiguredModel(providerId, modelId);
@@ -44,14 +45,13 @@ export async function createAgentModel(providerId: string, modelId: string, thin
       contextWindow: model.contextWindow, maxTokens: model.maxOutputTokens,
     }],
   });
-  if (!provider.apiKey && Object.keys(provider.headers ?? {}).length) {
-    // ACT: SDK 配置接口不解析无密钥的附加头鉴权；复用模型定义，仅提供本次配置的原始请求头。
+  if (!provider.apiKey) {
     const registered = runtime.getProvider(providerId)!;
     runtime.registerNativeProvider({
       ...registered,
       auth: { apiKey: { name: "API key", resolve: async ({ signal }) => {
         signal.throwIfAborted();
-        return { auth: { headers: provider.headers }, source: "configured provider" };
+        return { auth: providerSdkAuth(provider), source: "configured provider" };
       } } },
     });
   } else await runtime.setRuntimeApiKey(providerId, provider.apiKey);

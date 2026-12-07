@@ -1,7 +1,11 @@
 <template>
-  <studioPanel v-if="pageContext" :kind="kind" :context="pageContext" />
+  <studioPanel v-if="pageContext" :kind="kind" :context="pageContext">
+    <template #videoTools="tools"><slot name="videoTools" v-bind="tools" /></template>
+  </studioPanel>
   <nodeSkeleton v-else-if="canvasContext" v-bind="node!.nodeProps.value" :width="760">
-    <studioPanel :kind="kind" :context="canvasContext!" embedded />
+    <studioPanel :kind="kind" :context="canvasContext!" embedded>
+      <template #videoTools="tools"><slot name="videoTools" v-bind="tools" /></template>
+    </studioPanel>
   </nodeSkeleton>
 </template>
 <script setup lang="ts">
@@ -23,7 +27,7 @@ onMounted(async () => {
   references: () => (inputs?.getTargetValues(node.id, "references") ?? []).flatMap(item => item.value && (item.dataType === "IMAGE" || item.dataType === "VIDEO" || item.dataType === "FILE") ? [{ path: item.value.url, mimeType: item.value.mimeType, label: `Tài nguyên từ nút ${item.source}` }] : []),
   referenceText: () => (inputs?.getTargetValues(node.id, "context") ?? []).flatMap(item => item.dataType === "STRING" && typeof item.value === "string" ? [item.value] : []).join("\n\n"),
   async upload(file) { if (file.size > 100 * 1024 * 1024) throw new Error("Tệp tham chiếu tối đa 100 MB."); return { path: await node.files.uploadFile(file), mimeType: getMediaMimeType(file) || (/\.txt$/i.test(file.name) ? "text/plain" : "application/octet-stream"), label: file.name }; },
-  async pickAssets(accept) { return Promise.all((await node.files.pickAssets?.(accept, true) ?? []).map(file => this.upload(file))); },
+  async pickAssets(accept, multiple = true) { return Promise.all((await node.files.pickAssets?.(accept, multiple) ?? []).map(file => this.upload(file))); },
   saveAsset() { node.nodeEvent.emit("save"); },
   async sendCanvas(results) {
     const result = results[0];
