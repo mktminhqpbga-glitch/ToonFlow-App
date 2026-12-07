@@ -45,11 +45,14 @@
 
         <label class="field">
           <span>Tư liệu gửi tới API</span>
-          <select v-model="data.mode" :disabled="busy">
-            <option value="video">Video · giữ âm thanh</option>
+          <select v-model="analysisMode" :disabled="busy" :aria-describedby="requiresFrames ? `${id}-analysis-format` : undefined">
+            <option value="video" :disabled="requiresFrames">Video · giữ âm thanh</option>
             <option value="frames">Khung hình · chỉ gửi ảnh mẫu</option>
           </select>
         </label>
+        <p v-if="requiresFrames" :id="`${id}-analysis-format`" class="hint">
+          Node sẽ gửi khung hình mẫu cho model này. Chọn Gemini hỗ trợ video để phân tích cả hình và âm thanh.
+        </p>
       </div>
 
       <button v-if="processing && !publishing" type="button" class="secondary" :disabled="stopping" @click="stop">
@@ -61,7 +64,7 @@
       </button>
       <p v-if="progress" class="hint" role="status">{{ progress }}</p>
       <p v-if="message" class="message" role="alert">{{ message }}</p>
-      <div v-if="videoFailed && data.mode === 'video'" class="recovery">
+      <div v-if="videoFailed && analysisMode === 'video'" class="recovery">
         <button v-if="retryCompact" type="button" class="secondary" :disabled="!canAnalyze" @click="analyze(true)">Thử bản nén</button>
         <button type="button" class="secondary" :disabled="!canAnalyze" @click="analyzeFrames">Phân tích bằng khung hình</button>
       </div>
@@ -136,6 +139,17 @@ const source = computed<VideoSource | undefined>(() => {
 const models = shallowRef<NodeAiModel[]>([]);
 const modelsLoading = ref(false);
 const selectedModel = computed(() => findNodeModel(models.value, data.model));
+const requiresFrames = computed(() => {
+  const model = selectedModel.value;
+  if (!model) return false;
+  // Gateway customer routes may expose a prefixed ID like cli-text-gpt-6-sol.
+  return [model.modelId, model.routeId].some(value =>
+    /^(?:cli-text-)?(?:gpt|chatgpt|codex)(?:-|$)/i.test(value?.trim().split("/").at(-1) ?? ""));
+});
+const analysisMode = computed<AnalysisMode>({
+  get: () => requiresFrames.value ? "frames" : data.mode,
+  set: mode => { data.mode = mode; },
+});
 const uploading = ref(false);
 const processing = ref(false);
 const publishing = ref(false);
@@ -149,7 +163,7 @@ const progress = ref("");
 const videoFailed = ref(false);
 const retryCompact = ref(false);
 const staleResult = computed(() => data.result && (data.result.source !== source.value?.url
-  || data.result.product !== data.product.trim() || data.result.mode !== data.mode
+  || data.result.product !== data.product.trim() || data.result.mode !== analysisMode.value
   || (data.result.prompt ?? defaultAnalysisPrompt) !== trimmedPrompt.value
   || (data.result.model !== undefined && data.result.model !== data.model)));
 const previewUrl = files.useFileUrl(source, () => { previewError.value = true; });
@@ -158,8 +172,18 @@ let disposed = false;
 let modelLoadId = 0;
 
 function errorText(error: unknown) {
-  const httpError = error as { response?: { data?: { message?: string } } } | undefined;
-  return httpError?.response?.data?.message || (error instanceof Error ? error.message : String(error));
+  const httpError = error as { response?: { data?: { message?: unknown } } } | undefined;
+  const detail = httpError?.response?.data?.message;
+  const text = typeof detail === "string" && detail ? detail : (error instanceof Error ? error.message : String(error));
+  const payload = /^\d{3}:\s*(\{[\s\S]*\})$/.exec(text.trim())?.[1];
+  if (payload) {
+    try {
+      const body = JSON.parse(payload);
+      const message = body?.error?.message ?? body?.message;
+      if (typeof message === "string" && message.trim()) return message;
+    } catch { /* Show the original message when a provider returns non-JSON text. */ }
+  }
+  return text;
 }
 
 async function loadModels() {
@@ -299,7 +323,7 @@ async function analyze(forceCompact = false) {
   const owner = new AbortController();
   controller = owner;
   const signal = owner.signal;
-  const mode = data.mode;
+  const mode = analysisMode.value;
   const modelKey = data.model;
   const product = data.product.trim();
   processing.value = true;

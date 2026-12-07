@@ -398,10 +398,10 @@ const videoScriptPlugin: Plugin = {
   name: "videoScriptNote",
   displayName: "Video → Kịch bản",
   author: "MacFlow",
-  version: "1.2.0",
+  version: "1.2.1",
   fileName: "videoScriptNote.umd.js",
   description: "Thả video mẫu vào Canvas và chuyển bố cục từng cảnh thành kịch bản cho sản phẩm mới.",
-  readme: "Thêm node **Video → Kịch bản** vào Canvas. Chọn video, chỉnh **Prompt phân tích** và chọn mô hình nhận video. Kịch bản từ API được lưu vào node Văn bản có kết nối hoặc một node Văn bản mới. Có thể dùng Khung hình với mô hình đọc ảnh.",
+  readme: "Thêm node **Video → Kịch bản** vào Canvas, chọn video và chỉnh **Prompt phân tích**. GPT/Codex tự dùng khung hình. Chọn mô hình nhận video để phân tích cả hình và âm thanh. Kịch bản được lưu vào node Văn bản có kết nối hoặc một node Văn bản mới.",
 };
 const activeTab = ref<keyof typeof tabs>("discover");
 const isMarketTab = computed(() => activeTab.value === "discover");
