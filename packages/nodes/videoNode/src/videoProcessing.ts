@@ -68,7 +68,7 @@ export async function processVideo(ffmpeg: BrowserFfmpegFactory, source: string,
   return { duration: resultDuration, width: resultVideo?.width ?? video.width, height: resultVideo?.height ?? video.height };
 }
 
-/** duration 为替换片段要使用的内容时长，与区间时长不同时匀速拉伸到区间时长；省略则按区间时长截取。 */
+/** duration 为替换片段要使用的内容时长；省略时使用实际视频时长，再统一缩放到区间时长。 */
 export type VideoReplacement = { start: number; end: number; path: string; duration?: number };
 
 export async function extractVideoBoundaries(ffmpeg: BrowserFfmpegFactory, clip: string, first: string, last: string, signal?: AbortSignal) {
@@ -107,10 +107,11 @@ export async function spliceVideo(ffmpeg: BrowserFfmpegFactory, source: string, 
   for (const range of ranges) {
     // ACT: 容许 0.05 秒的时长探测误差，超出部分按原片结尾截断。
     if (!(range.start >= cursor - 0.000001 && range.end > range.start && range.start < duration && range.end <= duration + 0.05)) throw new Error("替换区间须互不重叠且位于原视频时长内");
-    if (range.duration !== undefined && !(Number.isFinite(range.duration) && range.duration > 0)) throw new Error("替换片段的时长须为正数");
+    const actual = range.duration ?? (Number(streams[range.input]!.video?.duration) || Number(media[range.input]!.format.duration));
+    if (!Number.isFinite(actual) || actual <= 0) throw new Error("Không đọc được thời lượng đoạn thay thế.");
     if (range.start - cursor > 0.001) segments.push({ input: 0, start: cursor, read: range.start - cursor, length: range.start - cursor });
     const length = Math.min(range.end, duration) - range.start;
-    segments.push({ input: range.input, read: range.duration ?? length, length });
+    segments.push({ input: range.input, read: actual, length });
     cursor = Math.min(range.end, duration);
   }
   if (duration - cursor > 0.001) segments.push({ input: 0, start: cursor, read: duration - cursor, length: duration - cursor });
@@ -137,8 +138,10 @@ export async function spliceVideo(ffmpeg: BrowserFfmpegFactory, source: string, 
     if (sound) graph.push(`${audio ? `[${index}:${audio.index}]asetpts=PTS-STARTPTS,${speed === 1 ? "" : `${tempo(speed)},`}aresample=48000,aformat=channel_layouts=stereo,apad` : "anullsrc=r=48000:cl=stereo"},atrim=duration=${segment.length},asetpts=PTS-STARTPTS[a${index}]`);
   });
   if (originalAudio) command.input(source);
-  graph.push(`${segments.map((_, index) => `[v${index}]${sound ? `[a${index}]` : ""}`).join("")}concat=n=${segments.length}:v=1:a=${Number(sound)}[v]${sound ? "[a]" : ""}`);
-  command.complexFilter(graph).output(videoPath).outputOptions("-map", "[v]").videoCodec("libx264").format("mp4")
+  graph.push(`${segments.map((_, index) => `[v${index}]${sound ? `[a${index}]` : ""}`).join("")}concat=n=${segments.length}:v=1:a=${Number(sound)}[joined]${sound ? "[a]" : ""}`);
+  // ACT: 统一输出帧时间，补齐各片段向帧边界取整造成的尾部缺口。
+  graph.push(`[joined]fps=${rate},tpad=stop_mode=clone:stop=${segments.length},trim=duration=${duration}[v]`);
+  command.complexFilter(graph).output(videoPath).duration(duration).outputOptions("-map", "[v]").videoCodec("libx264").format("mp4")
     .outputOptions("-preset", "fast", "-crf", "18", "-pix_fmt", "yuv420p", "-movflags", "+faststart");
   if (sound) command.outputOptions("-map", "[a]").audioCodec("aac").audioBitrate(192);
   if (originalAudio) command.outputOptions("-map", `${segments.length}:${originalAudio.index}`).audioCodec("aac").audioBitrate(192);

@@ -8,6 +8,7 @@
     "./videoFilmstrip": "./src/components/videoFilmstrip.vue",
     "./videoProcessing": "./src/videoProcessing.ts",
     "./videoRetakeEditor": "./src/components/videoRetakeEditor.vue",
+    "./videoRetake": "./src/videoRetake.ts",
     "./rifeFrames": "./src/rifeFrames.ts",
     "./videoSubject": "./src/videoSubject.ts",
     "./videoTextDetection": "./src/videoTextDetection.ts",

@@ -73,7 +73,7 @@
     </div>
   </el-dialog>
   <mediaToolDialog ref="toolDialog" :file="file" :src="src" :disabled="disabled || processing || creatingAnalysis" :run="runVideoTool" />
-  <videoRetakeEditor ref="retakeEditor" :canSave="true" saveLabel="Thêm video vào Canvas" :save="saveRetake">
+  <videoRetakeEditor ref="retakeEditor">
     <template #alternate><el-button text @click="openMultiRetake">Tạo lại nhiều đoạn</el-button></template>
   </videoRetakeEditor>
 </template>
@@ -91,10 +91,13 @@ import mediaToolDialog from "@toonflow/node-shared/mediaToolDialog";
 import type { MediaToolSelection } from "@toonflow/node-shared/mediaTools";
 import { videoTools, runVideoTool } from "../videoTools";
 import videoRetakeEditor from "./videoRetakeEditor.vue";
-import type { NodeVideoResult } from "@toonflow/nodes-scaffold/nodeAi";
+import { useRetakeCanvas } from "@toonflow/node-shared/retakeCanvas";
+import { getMediaMimeType } from "@toonflow/node-shared/mediaTypes";
+import { uploadNodeFile } from "@toonflow/nodes-scaffold/workspaceFiles";
 
 const props = defineProps<{ file?: NodeMediaValue; src: string; disabled?: boolean }>();
 const { node } = useNode();
+const captureRetakeCanvas = useRetakeCanvas(node.id);
 const { addNodes, addEdges, removeNodes, findNode, getNodes, nodeTypes, removeSelectedElements, addSelectedNodes, nodesSelectionActive, fitView, setCenter } = useVueFlow();
 const files = useNodeFiles();
 const loadFfmpeg = useNodeFfmpeg();
@@ -165,35 +168,20 @@ function open(value: keyof typeof actionLabels) {
 async function createRetake() {
   if (toolProcessing.value || creatingAnalysis.value || props.disabled || !props.file) return;
   const source = props.file;
+  const canvas = captureRetakeCanvas();
   try {
     const workspace = files.getWorkspaceFiles();
     const { directory } = await workspace.list();
-    if (findNode(node.id) === node && props.file === source) await retakeEditor.value?.open({ directory, files: workspace }, source);
-  } catch (cause) { showNodeError(cause, "Không mở được công cụ tạo lại đoạn"); }
-}
-
-async function saveRetake(result: NodeVideoResult) {
-  const type = "remote-videoNode";
-  const canvasId = getCanvas?.()?.id;
-  await batchHistory(async () => {
-    if (!canvasId || canvasId !== getCanvas?.()?.id || findNode(node.id) !== node || !nodeTypes?.value?.[type]) {
-      throw new Error("Canvas đã thay đổi hoặc node Video chưa được bật. Bạn vẫn có thể tải bản ghép xuống.");
-    }
-    const x = node.computedPosition.x + node.dimensions.width + 80;
-    let y = node.computedPosition.y;
-    for (const other of [...getNodes.value].sort((a, b) => a.computedPosition.y - b.computedPosition.y)) {
-      const position = other.computedPosition;
-      if (position.x < x + 320 && position.x + other.dimensions.width > x
-        && position.y < y + 320 && position.y + other.dimensions.height > y) y = position.y + other.dimensions.height + 40;
-    }
-    addNodes({
-      id: crypto.randomUUID(), type, position: { x, y },
-      data: { label: `${node.data.label || "Video"} · Bản ghép`, outputs: {
-        video: { dataType: "VIDEO", value: { url: result.path, mimeType: result.mimeType } },
-      } },
+    if (findNode(node.id) !== node || props.file !== source || canvas.canvasId !== getCanvas?.()?.id) return;
+    const pickAssets = files.pickAssets && (async (accept: string, multiple?: boolean) => {
+      const images = await files.pickAssets!(node.id, accept, multiple);
+      return Promise.all(images.map(async file => ({
+        path: await uploadNodeFile(workspace, "videoRetakeReferences", file),
+        mimeType: getMediaMimeType(file), label: file.name,
+      })));
     });
-  });
-  ElMessage.success("Đã thêm bản ghép vào Canvas.");
+    await retakeEditor.value?.open({ ...canvas, directory, files: workspace, pickAssets }, source);
+  } catch (cause) { showNodeError(cause, "Không mở được công cụ tạo lại đoạn"); }
 }
 
 async function openMultiRetake() {

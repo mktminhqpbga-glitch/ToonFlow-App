@@ -13,23 +13,23 @@ function isReferenceMode(mode: string | string[]): mode is ReferenceMode {
     && mode.every(field => /^(?:image|video|audio)Reference:(?:[1-9]\d?|1\d{2}|2[0-4]\d|25[0-6])$/.test(field));
 }
 
-export function videoRetakeModes(model: NodeMediaModel) {
+export function videoRetakeModes(model: NodeMediaModel, extraImages = 0) {
   const modes = model.mode ?? [];
   const referenceModes = modes.filter(isReferenceMode);
-  const imageLimit = (mode: ReferenceMode) => Number(mode.find(field => field.startsWith("imageReference:"))?.split(":")[1] ?? 0);
+  const imageLimit = (mode: ReferenceMode) => Math.min(64, Number(mode.find(field => field.startsWith("imageReference:"))?.split(":")[1] ?? 0));
   const videoModes = referenceModes.filter(mode => mode.some(field => field.startsWith("videoReference:")));
-  const frames = modes.find(mode => mode === "startEndRequired" || mode === "endFrameOptional" || mode === "startFrameOptional")
-    ?? referenceModes.find(mode => imageLimit(mode) >= 2);
-  const firstImage = modes.includes("singleImage") ? "singleImage" as const : referenceModes.find(mode => imageLimit(mode) >= 1);
-  return { frames, firstImage, framesAndClip: videoModes.find(mode => imageLimit(mode) >= 2), clip: videoModes[0] };
+  const frameMode = extraImages ? undefined : modes.find(mode => mode === "startEndRequired" || mode === "endFrameOptional" || mode === "startFrameOptional");
+  const frames = frameMode ?? referenceModes.find(mode => imageLimit(mode) >= 2 + extraImages);
+  const firstImage = !extraImages && modes.includes("singleImage") ? "singleImage" as const : referenceModes.find(mode => imageLimit(mode) >= 1 + extraImages);
+  return {
+    frames, firstImage,
+    framesAndClip: videoModes.find(mode => imageLimit(mode) >= 2 + extraImages),
+    clip: videoModes.find(mode => imageLimit(mode) >= extraImages),
+  };
 }
 
-export function retakeTimingNeedsConfirmation(expected: number, actual: number) {
-  return Math.abs(expected - actual) > Math.min(1, expected * 0.2);
-}
-
-export function videoRetakePlan(model: NodeMediaModel, length: number, aspect: number, input: VideoRetakeInput) {
-  const mode = videoRetakeModes(model)[input];
+export function videoRetakePlan(model: NodeMediaModel, length: number, aspect: number, input: VideoRetakeInput, extraImages = 0) {
+  const mode = videoRetakeModes(model, extraImages)[input];
   if (!mode) return;
   const rows = model.durationResolutionMap ?? [];
   const durations = rows.flatMap(row => row.duration).filter(value => Number.isFinite(value) && value > 0);
@@ -46,23 +46,35 @@ export function videoRetakePlan(model: NodeMediaModel, length: number, aspect: n
   return { mode, duration, ratio, resolution };
 }
 
-export function videoRetakeReferenceOrder(input: VideoRetakeInput, mode: VideoMode): NonNullable<NodeVideoRequest["referenceOrder"]> {
+export function videoRetakeReferenceOrder(input: VideoRetakeInput, mode: VideoMode, extraImages = 0): NonNullable<NodeVideoRequest["referenceOrder"]> {
   if (input === "frames" && !Array.isArray(mode)) return [{ type: "firstFrame" }, { type: "lastFrame" }];
   const first = { type: "image" as const, index: 0 };
   const last = { type: "image" as const, index: 1 };
-  if (input === "frames") return [first, last];
-  if (input === "firstImage") return [first];
   const video = { type: "video" as const, index: 0 };
-  return input === "framesAndClip" ? [first, last, video] : [video];
+  const boundaries = input === "framesAndClip" ? [first, last, video] : input === "frames" ? [first, last] : input === "firstImage" ? [first] : [video];
+  const boundaryImages = boundaries.filter(item => item.type === "image").length;
+  return [...boundaries, ...Array.from({ length: extraImages }, (_, index) => ({ type: "image" as const, index: boundaryImages + index }))];
 }
 
-export function videoRetakeReferences(input: VideoRetakeInput, mode: VideoMode, clip: string, first: string, last: string) {
+export function videoRetakeReferences(input: VideoRetakeInput, mode: VideoMode, clip: string, first: string, last: string,
+  extraImages: NonNullable<NodeVideoRequest["images"]> = []) {
   const frames = [{ path: first, mimeType: "image/jpeg" }, { path: last, mimeType: "image/jpeg" }];
   const videos = [{ path: clip, mimeType: "video/mp4" }];
-  const referenceOrder = videoRetakeReferenceOrder(input, mode);
-  if (input === "frames") return Array.isArray(mode) ? { images: frames, referenceOrder } : { firstFrame: frames[0], lastFrame: frames[1], referenceOrder };
-  if (input === "firstImage") return { images: frames.slice(0, 1), referenceOrder };
-  return input === "framesAndClip" ? { videos, images: frames, referenceOrder } : { videos, referenceOrder };
+  const referenceOrder = videoRetakeReferenceOrder(input, mode, extraImages.length);
+  if (input === "frames" && !Array.isArray(mode)) return { firstFrame: frames[0], lastFrame: frames[1], referenceOrder };
+  const images = [...(input === "clip" ? [] : input === "firstImage" ? frames.slice(0, 1) : frames), ...extraImages];
+  return { ...(images.length && { images }), ...((input === "clip" || input === "framesAndClip") && { videos }), referenceOrder };
+}
+
+export function retakeOutputInstructions(length: number, width: number, height: number) {
+  const seconds = length.toFixed(2);
+  let size = "";
+  if (width > 0 && height > 0) {
+    let divisor = width, remainder = height;
+    while (remainder) [divisor, remainder] = [remainder, divisor % remainder];
+    size = ` Giữ tỷ lệ ${width / divisor}:${height / divisor} và bố cục của video nguồn (${width} × ${height} px).`;
+  }
+  return `Tạo đoạn thay thế dài đúng ${seconds} giây, từ 0 đến ${seconds} giây.${size} Giữ chuyển động liền mạch ở hai điểm nối.`;
 }
 
 export type VideoRetakeJob = {
@@ -72,6 +84,7 @@ export type VideoRetakeJob = {
   end: number;
   keepOriginalAudio: boolean;
   request: NodeVideoRequest;
+  canvasId?: string | null;
 };
 
 export function retakeFileError(cause: unknown, code: string) {

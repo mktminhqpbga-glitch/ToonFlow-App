@@ -3,8 +3,7 @@
     <template #videoTools="{ context, result, preferredModel }">
       <videoRetakeEditor trigger allowUpload :context="context" :preferredModel="preferredModel"
         :initialSource="result?.mediaType === 'video' ? { url: result.path, mimeType: result.mimeType } : undefined"
-        canSave :saveLabel="pageContext ? 'Lưu vào kho' : 'Dùng làm đầu ra của node'"
-        :save="video => pageContext ? context.saveAsset(video) : context.sendCanvas([video])" />
+        :canSave="!!pageContext" saveLabel="Lưu vào kho" :save="video => context.saveAsset(video)" />
     </template>
   </studioPlugin>
 </template>

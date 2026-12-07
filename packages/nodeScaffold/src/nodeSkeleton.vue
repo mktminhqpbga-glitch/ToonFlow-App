@@ -31,7 +31,7 @@
       v-if="interactive && (documentTarget || (topVisible && slotsVisible))"
       class="floatingSlot topSlot nodrag nopan nowheel"
       :class="{ compactToolbar: compactTop }"
-      :style="{ width: typeof topWidth === 'number' ? `${topWidth}px` : topWidth }"
+      :style="compactTop ? undefined : { width: typeof topWidth === 'number' ? `${topWidth}px` : topWidth }"
       @pointerdown.stop
       @mousedown.stop
       @dblclick.stop
@@ -827,13 +827,17 @@ watch(
     }
 
     &.compactToolbar {
-      max-width: calc(100vw - 24px);
-      &:deep(.mediaToolbar) { overflow: visible; }
+      width: max-content;
+      &:deep(:is(.mediaToolbar, .paintToolbar)) {
+        width: max-content;
+        overflow: visible;
+      }
       &:deep(.mediaToolbar > .el-card__body), &:deep(.paintToolbar) {
         display: flex;
-        flex-wrap: wrap;
+        flex-wrap: nowrap;
         align-items: center;
         gap: 2px;
+        overflow: visible;
       }
       &:deep(.mediaToolbar .el-divider--vertical) { margin-inline: 3px; }
       &:deep(:is(.mediaToolbar, .paintToolbar) .el-button[aria-label]:has(> .el-icon)) {
@@ -845,6 +849,7 @@ watch(
         > span { display: none; }
         .el-icon { margin: 0; font-size: 16px; }
         &::after {
+          display: none;
           content: attr(aria-label);
           position: absolute;
           top: calc(100% + 8px);
@@ -864,10 +869,9 @@ watch(
           white-space: normal;
           text-align: center;
           pointer-events: none;
-          visibility: hidden;
           transform: translateX(-50%);
         }
-        &:is(:hover, :focus-visible):not([aria-expanded="true"])::after { visibility: visible; }
+        &:is(:hover, :focus-visible):not([aria-expanded="true"])::after { display: block; }
       }
     }
   }

@@ -25,11 +25,13 @@ import { ElMessage } from "element-plus";
 import { useNodeAi, type NodeMediaResult } from "@toonflow/nodes-scaffold/nodeAi";
 import { uploadNodeFile } from "@toonflow/nodes-scaffold/workspaceFiles";
 import type { StudioContext, StudioReference } from "@toonflow/node-shared/studioContext";
+import { getCanvasImageReferences, retakeVideoNode } from "@toonflow/node-shared/retakeCanvas";
 import { getMediaMimeType } from "@toonflow/node-shared/mediaTypes";
 import { queuePrompt } from "@toonflow/node-shared/promptTransfer";
 import useWorkspaceFiles from "@/lib/workspaceFiles";
 import { useWorkspaceStore } from "@/stores/workspace";
 import { loadNodeComponent } from "@/pages/workspace/panels/canvas/loadNodeComponent";
+import { isCanvasFile } from "@/pages/workspace/canvasFile";
 import assetLibrary from "@/pages/workspace/panels/canvas/components/assetLibrary.vue";
 import workspacePicker from "./workspacePicker.vue";
 const props = defineProps<{ name: string }>();
@@ -89,6 +91,37 @@ const context = computed<StudioContext | undefined>(() => {
       await files.writeJson(file, { toonflowCanvas: true, nodes, edges: [], viewport: { x: 80, y: 80, zoom: 1 } }, true);
       await router.push({ path: "/workspace", query: { canvas: file } });
     },
+    async getCanvasImages() {
+      const { entries } = await files.list();
+      const images = new Map<string, StudioReference>();
+      for (const entry of entries) {
+        if (entry.type === "directory" && !["assets", ".agent"].includes(entry.name.toLowerCase())) {
+          entries.push(...(await files.list(entry.path)).entries);
+        }
+        if (entry.type !== "file" || !/\.json$/i.test(entry.name) || !(await isCanvasFile(files, entry.path))) continue;
+        const canvas = await files.readJson<{ toonflowCanvas?: boolean; nodes?: unknown }>(entry.path);
+        if (canvas?.toonflowCanvas !== true || !Array.isArray(canvas.nodes)) continue;
+        for (const image of getCanvasImageReferences(canvas.nodes)) {
+          if (!images.has(image.path)) images.set(image.path, { ...image, label: `${image.label} · ${entry.path.slice(0, -5)}` });
+        }
+      }
+      return [...images.values()];
+    },
+    async addRetakeToCanvas(result, jobId) {
+      const file = retakeCanvasPath(jobId);
+      const node = retakeVideoNode(result, jobId, "Video · Bản ghép");
+      try {
+        await files.writeJson(file, { toonflowCanvas: true, nodes: [node], edges: [], viewport: { x: 80, y: 80, zoom: 1 } }, true);
+      } catch (cause) {
+        if (!axios.isAxiosError<{ data?: { code?: string } }>(cause) || cause.response?.data?.data?.code !== "EEXIST") throw cause;
+        const existing = await files.readJson<{ toonflowCanvas?: boolean }>(file);
+        if (!existing?.toonflowCanvas) throw cause;
+      }
+    },
+    async openRetakeCanvas(jobId) {
+      if (workspace.project?.directory !== directory) throw new Error("Hãy mở lại dự án của bản ghép trước khi mở Canvas.");
+      await router.push({ path: "/workspace", query: { canvas: retakeCanvasPath(jobId) } });
+    },
     async action(name, action, args = {}) {
       const { data } = await axios.post("/api/pluginPages/action", { name, action, args, directory }, { headers: { "x-toonflow-workspace": "1" }, timeout: action === "install" ? 1800000 : 120000 });
       if (data.code !== 200) throw new Error(data.message || "Không thực hiện được thao tác plugin.");
@@ -96,6 +129,9 @@ const context = computed<StudioContext | undefined>(() => {
     },
   };
 });
+function retakeCanvasPath(jobId: string) {
+  return `canvasRetake${jobId}.json`;
+}
 watch(() => props.name, async (name, _old, cleanup) => {
   let stale = false; cleanup(() => { stale = true; });
   component.value = undefined; loading.value = true; error.value = "";

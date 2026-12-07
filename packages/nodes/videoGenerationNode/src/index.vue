@@ -155,6 +155,7 @@ import promptInput from "@toonflow/node-shared/promptInput";
 import videoPlayer from "@toonflow/node-video/videoPlayer";
 import videoFilmstrip from "@toonflow/node-video/videoFilmstrip";
 import { processVideo, spliceVideo } from "@toonflow/node-video/videoProcessing";
+import { retakeOutputInstructions } from "@toonflow/node-video/videoRetake";
 import { getMediaMimeType } from "@toonflow/node-shared/mediaTypes";
 import mediaToolMenu from "@toonflow/node-shared/mediaToolMenu";
 import videoActions from "@toonflow/node-video/videoActions";
@@ -215,13 +216,14 @@ const sourceFile = computed(() => {
 });
 const sourceUrl = files.useFileUrl(sourceFile, error => showNodeError(error, "原视频读取失败"));
 const sourceDuration = ref(0);
-const sourceAspect = ref(0);
-watch(sourceUrl, () => { sourceDuration.value = 0; sourceAspect.value = 0; }, { flush: "sync" });
+const sourceSize = shallowRef({ width: 0, height: 0 });
+const sourceAspect = computed(() => sourceSize.value.height ? sourceSize.value.width / sourceSize.value.height : 0);
+watch(sourceUrl, () => { sourceDuration.value = 0; sourceSize.value = { width: 0, height: 0 }; }, { flush: "sync" });
 function readSourceDuration(event: Event) {
   const video = event.currentTarget as HTMLVideoElement;
   if (video.getAttribute("src") !== sourceUrl.value) return;
   if (Number.isFinite(video.duration)) sourceDuration.value = video.duration;
-  if (video.videoWidth && video.videoHeight) sourceAspect.value = video.videoWidth / video.videoHeight;
+  if (video.videoWidth && video.videoHeight) sourceSize.value = { width: video.videoWidth, height: video.videoHeight };
 }
 // 重拍的原视频由上方轨道展示和截取，提交的是选中片段，不作为参考素材列出。
 const shownReferences = computed({
@@ -533,11 +535,12 @@ function resolvePrompt(section: Pick<RetakeClip, "prompt" | "promptModel">, clip
 }
 const resolvedPrompt = computed(() => resolvePrompt(data.value));
 const generationInput = computed(() => resolvedPrompt.value === undefined ? undefined : getGenerationInput(resolvedPrompt.value));
-// 参考片段与生成结果都按四舍五入后的整秒计时，提示词的时间标签同样改写。
+// 请求采用模型支持时长，提示词使用选区的实际时长。
 const retakeInputs = computed(() => trackClips.value.map((clip, index) => {
   const duration = requestDuration(clip.length);
-  const prompt = duration === undefined ? undefined : resolvePrompt(promptSections.value[index]!, duration);
-  return prompt === undefined ? undefined : getGenerationInput(prompt, duration);
+  const prompt = duration === undefined ? undefined : resolvePrompt(promptSections.value[index]!, clip.length);
+  const { width, height } = sourceSize.value;
+  return prompt === undefined ? undefined : getGenerationInput(`${prompt}\n\n${retakeOutputInstructions(clip.length, width, height)}`, duration);
 }));
 // 提交时原片换成拉伸到整秒的片段：报价按各段四舍五入后的时长计算参考视频，合计为各段之和。
 const priceInput = computed(() => referenceError.value ? undefined : !data.value.retake ? generationInput.value
@@ -784,7 +787,8 @@ async function startGeneration() {
 async function applyRetake(results: NodeMediaResult[][], clips: RetakeRecovery[], signal: AbortSignal): Promise<NodeMediaResult[]> {
   const replacements = results.map(([result], index) => {
     if (result?.mediaType !== "video") throw new Error("供应商未返回视频");
-    return { ...clips[index]!, path: result.path };
+    const { start, end } = clips[index]!;
+    return { start, end, path: result.path };
   });
   const videoPath = `assets/${id}/retake${crypto.randomUUID()}.mp4`;
   retakeStage.value = "正在拼接视频…";

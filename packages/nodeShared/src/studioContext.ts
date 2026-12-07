@@ -1,4 +1,4 @@
-import type { useNodeAi, NodeMediaResult } from "@toonflow/nodes-scaffold/nodeAi";
+import type { useNodeAi, NodeMediaResult, NodeVideoResult } from "@toonflow/nodes-scaffold/nodeAi";
 import type { WorkspaceFiles } from "@toonflow/nodes-scaffold/workspaceFiles";
 import type { PromptDraft } from "./promptTransfer";
 
@@ -14,6 +14,10 @@ export interface StudioContext {
   onResult?: (results: NodeMediaResult[]) => Promise<void>;
   upload(file: File): Promise<StudioReference>;
   pickAssets(accept: string, multiple?: boolean): Promise<StudioReference[]>;
+  canvasId?: string;
+  getCanvasImages?(): Promise<StudioReference[]>;
+  addRetakeToCanvas?(result: NodeVideoResult, jobId: string): Promise<void>;
+  openRetakeCanvas?(jobId: string): Promise<void>;
   saveAsset(result: NodeMediaResult): void;
   sendCanvas(results: NodeMediaResult[]): Promise<void>;
   action(name: string, action: string, args?: Record<string, unknown>): Promise<unknown>;

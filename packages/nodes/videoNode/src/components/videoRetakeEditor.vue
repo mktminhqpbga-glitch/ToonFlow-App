@@ -1,14 +1,16 @@
 <template>
-  <el-button v-if="trigger" @click="open()">Tạo lại đoạn</el-button>
+  <el-button v-if="trigger" @click="open()">{{ busy && pending ? 'Xem tác vụ tạo lại đoạn' : 'Tạo lại đoạn' }}</el-button>
   <el-dialog v-model="visible" class="videoRetakeDialog" title="Tạo lại đoạn video" width="min(960px, calc(100vw - 24px))" top="4vh" appendToBody destroyOnClose
     :closeOnClickModal="false" :closeOnPressEscape="!busy" :showClose="!busy">
     <div class="retakePanel">
-      <header class="sourceActions">
-        <strong v-if="source">{{ source.name || source.url.split('/').at(-1) }}</strong>
-        <slot v-if="!busy && !pending && !result" name="alternate" />
-        <el-button v-if="allowUpload" :disabled="busy || !!pending" @click="fileInput?.click()">{{ source ? 'Đổi video' : 'Tải video lên' }}</el-button>
-        <input ref="fileInput" type="file" accept="video/*" hidden @change="upload" />
-        <label v-if="jobs.length">Tác vụ trong dự án
+      <header class="retakeHeader">
+        <div class="sourceActions">
+          <strong v-if="sourceName" :title="sourceName">{{ sourceName }}</strong>
+          <slot v-if="!busy && !pending && !result" name="alternate" />
+          <el-button v-if="allowUpload" :disabled="busy || !!pending" @click="fileInput?.click()">{{ source ? 'Đổi video' : 'Tải video lên' }}</el-button>
+          <input ref="fileInput" type="file" accept="video/*" hidden @change="upload" />
+        </div>
+        <label v-if="jobs.length" class="projectJobs">Tác vụ trong dự án
           <select :disabled="busy" :value="pending?.id ?? ''" @change="selectJob(($event.target as HTMLSelectElement).value)">
             <option value="" :disabled="!!pending">Chọn tác vụ đang chờ hoặc bản ghép</option>
             <option v-for="job in jobs" :key="job.id" :value="job.id">{{ completedJobs.includes(job.id) ? 'Đã ghép' : 'Đang xử lý' }} · {{ job.source.name || job.source.url.split('/').at(-1) }} · {{ job.start.toFixed(2) }}–{{ job.end.toFixed(2) }} giây</option>
@@ -19,19 +21,26 @@
       <p v-if="stage || preview.preparing.value" role="status" class="retakeStatus">{{ stage || 'Đang chuẩn bị bản xem trước…' }}</p>
 
       <section v-if="result" class="retakeResult" aria-label="Bản ghép">
+        <p class="retakeStatus">Bản ghép hoàn chỉnh<span v-if="replacementDuration"> · Clip AI {{ replacementDuration.toFixed(2) }} giây, đã khớp vùng chọn {{ length.toFixed(2) }} giây</span></p>
         <video ref="mergedPlayer" :src="mediaUrls.result" controls playsinline />
+        <p v-if="published" class="retakeStatus" role="status">Đã thêm bản ghép vào Canvas.</p>
         <div class="retakeButtons">
           <el-button @click="previewJoin(start)">Xem điểm nối đầu</el-button>
           <el-button @click="previewJoin(end)">Xem điểm nối cuối</el-button>
           <a v-if="mediaUrls.result" :href="mediaUrls.result" download="videoDaGhep.mp4">Tải video hoàn chỉnh</a>
           <el-button v-if="canSave" type="primary" :loading="busy" @click="saveResult">{{ saveLabel }}</el-button>
+          <el-button v-if="canPublish && !published" :disabled="busy" @click="retryPublish">Thêm bản ghép vào Canvas</el-button>
+          <el-button v-if="published && context?.openRetakeCanvas" :disabled="busy" @click="openResultCanvas">Mở Canvas bản ghép</el-button>
           <el-button :disabled="busy" @click="newEdit">Chỉnh đoạn khác</el-button>
         </div>
       </section>
 
       <template v-else-if="source">
-        <video v-if="preview.src.value" ref="player" :src="preview.src.value" controls playsinline preload="metadata"
-          @loadedmetadata="readVideo" @timeupdate="stopAtBoundary" @seeking="syncPlayhead" @error="preview.handleError" />
+        <section v-if="preview.src.value" class="sourcePreview" aria-label="Video nguồn">
+          <p class="retakeStatus">Video nguồn<span v-if="duration"> · {{ duration.toFixed(2) }} giây</span></p>
+          <video ref="player" :src="preview.src.value" controls playsinline preload="metadata"
+            @loadedmetadata="readVideo" @timeupdate="stopAtBoundary" @seeking="syncPlayhead" @error="preview.handleError" />
+        </section>
         <section v-if="duration" class="timelineSection" aria-label="Chọn đoạn cần tạo lại">
           <div class="timeline">
             <videoFilmstrip :src="preview.src.value" :duration="duration" />
@@ -90,28 +99,48 @@
           </div>
           <p v-if="referenceInput === 'clip'" class="retakeStatus">Mô hình nhận đoạn video đã cắt. Hai ảnh chỉ dùng để xem trước.</p>
           <p v-if="referenceInput === 'firstImage'" class="retakeStatus">Mô hình nhận một ảnh tham chiếu. Khung hình cuối chỉ dùng để xem trước.</p>
-          <p v-if="plan" class="retakeStatus">{{ plan.duration ? `Mô hình tạo ${plan.duration} giây cho vùng chọn ${length.toFixed(2)} giây.` : 'Mô hình tự quyết định thời lượng clip.' }} Bản ghép giữ thời lượng video gốc.</p>
+          <p v-if="plan" class="retakeStatus">Thời lượng đoạn yêu cầu {{ length.toFixed(2) }} giây<span v-if="plan.duration && Math.abs(plan.duration - length) > 0.01"> · Mức thời lượng nhà cung cấp nhận {{ plan.duration }} giây</span></p>
+          <section class="retakeReferences" aria-label="Ảnh tham chiếu bổ sung">
+            <strong>Ảnh tham chiếu bổ sung</strong>
+            <div class="retakeButtons">
+              <el-button v-if="context?.pickAssets" :disabled="busy || referencesLoading" @click="pickReference(true)">Chọn từ kho</el-button>
+              <el-button :disabled="busy || referencesLoading" @click="referenceFileInput?.click()">Tải ảnh lên</el-button>
+              <el-button v-if="context?.getCanvasImages" :disabled="busy || referencesLoading" @click="loadCanvasImages">Chọn ảnh Canvas</el-button>
+              <input ref="referenceFileInput" type="file" accept="image/*" multiple hidden @change="uploadReferences" />
+            </div>
+            <label v-if="canvasImages.length" class="canvasImages">Ảnh từ Canvas
+              <el-select :modelValue="''" filterable :disabled="busy" placeholder="Chọn ảnh để đính kèm" @change="addCanvasReference">
+                <el-option v-for="image in canvasImages" :key="image.path" :label="image.label" :value="image.path" :disabled="extraReferences.some(item => item.path === image.path)" />
+              </el-select>
+            </label>
+            <ul v-if="extraReferences.length" class="referenceList">
+              <li v-for="image in extraReferences" :key="image.path">
+                <span :title="image.label">{{ image.label }}</span>
+                <el-button text size="small" :aria-label="`Bỏ ảnh ${image.label}`" :disabled="busy" @click="removeReference(image.path)">Bỏ</el-button>
+              </li>
+            </ul>
+            <p v-if="referenceLimitError" class="retakeError" role="alert">{{ referenceLimitError }}</p>
+          </section>
           <div class="retakePrompt"><span>Bạn muốn sửa gì trong cảnh này?</span>
-            <promptInput v-model="promptModel" v-model:text="prompt" :references="referenceMentions" :materials="[]" :disabled="busy"
-              ariaLabel="Bạn muốn sửa gì trong cảnh này?" placeholder="Mô tả phần cần sửa. Gõ @ để chèn đoạn gốc hoặc khung hình." />
+            <promptInput v-model="promptModel" v-model:text="prompt" :references="referenceMentions" :materials="[]" :selectAsset="context?.pickAssets ? selectPromptAsset : undefined" :disabled="busy"
+              ariaLabel="Bạn muốn sửa gì trong cảnh này?" placeholder="Mô tả phần cần sửa. Gõ @ để chèn tham chiếu." />
           </div>
           <el-checkbox v-model="keepAudio" :disabled="busy">Giữ âm thanh gốc</el-checkbox>
-          <el-checkbox v-if="needsTimingApproval" v-model="timingApproved" :disabled="busy">Đồng ý khớp thời lượng bằng cách đổi tốc độ đoạn mới</el-checkbox>
         </template>
-        <p v-else-if="replacement && replacementDuration" class="retakeStatus">AI trả về {{ replacementDuration.toFixed(2) }} giây cho vùng chọn {{ length.toFixed(2) }} giây. Xác nhận để đổi tốc độ và ghép lại.</p>
+        <p v-else-if="replacementDuration" class="retakeStatus">Clip AI {{ replacementDuration.toFixed(2) }} giây · Thời lượng ghép {{ length.toFixed(2) }} giây</p>
       </template>
     </div>
     <template #footer>
       <el-button v-if="busy" @click="stopWaiting">Dừng chờ</el-button>
-      <el-button v-else @click="visible = false">Đóng</el-button>
+      <el-button v-if="busy && pending" type="primary" @click="closeInBackground">Đóng và chạy ngầm</el-button>
+      <el-button v-else-if="!busy" @click="visible = false">Đóng</el-button>
       <template v-if="!result && !pending">
         <el-button :disabled="busy || !validRange || !!prepared" @click="preparePreview">Xem khung đầu/cuối</el-button>
-        <el-button type="primary" :disabled="busy || modelsLoading || !!modelsError || !validRange || !plan || !prompt.trim() || (needsTimingApproval && !timingApproved)" @click="submit">Tạo lại và ghép</el-button>
+        <el-button type="primary" :disabled="busy || referencesLoading || modelsLoading || !!modelsError || !validRange || !plan || !prompt.trim()" @click="submit">Tạo lại và ghép</el-button>
       </template>
       <template v-else-if="pending && !result && !busy">
         <el-button @click="newEdit">Chọn đoạn khác</el-button>
         <el-button v-if="receiptMissing" type="primary" @click="resume(true)">Gửi lại cùng mã</el-button>
-        <el-button v-else-if="replacement" type="primary" @click="resume(false, true)">Khớp thời lượng và ghép</el-button>
         <el-button v-else type="primary" @click="resume()">Kiểm tra và tiếp tục</el-button>
       </template>
     </template>
@@ -120,12 +149,14 @@
 
 <script setup lang="ts">
 import { computed, inject, onScopeDispose, ref, shallowRef, watch } from "vue";
-import { ElButton, ElCheckbox, ElDialog, ElOption, ElSelect } from "element-plus";
+import { ElButton, ElCheckbox, ElDialog, ElMessage, ElOption, ElSelect } from "element-plus";
 import { createBrowserFfmpeg } from "@toonflow/ffmpeg/browser";
 import { findNodeModel, getNodeModelIdentity, getNodeModelKey, useNodeAi, useNodeModelMemory, type NodeMediaModel, type NodeVideoResult } from "@toonflow/nodes-scaffold/nodeAi";
 import { uploadNodeFile, type WorkspaceFiles } from "@toonflow/nodes-scaffold/workspaceFiles";
 import { useMediaPreview } from "@toonflow/node-shared/mediaPreview";
 import { probeMedia } from "@toonflow/node-shared/mediaCommands";
+import { getMediaMimeType } from "@toonflow/node-shared/mediaTypes";
+import type { StudioContext, StudioReference } from "@toonflow/node-shared/studioContext";
 import modelForm from "@toonflow/node-shared/modelForm";
 import modelSelect from "@toonflow/node-shared/modelSelect";
 import promptInput from "@toonflow/node-shared/promptInput";
@@ -134,12 +165,12 @@ import type { ReferenceMention } from "@toonflow/node-shared/useNodeReferences";
 import { getModelFormValues } from "@toonflow/node-shared/useModelForm";
 import type { ConfirmMediaCost } from "@toonflow/node-shared/useNodeGeneration";
 import { extractVideoBoundaries, processVideo, spliceVideo } from "../videoProcessing";
-import { maximumRetakeLength, minimumRetakeLength, retakeDirectory, retakeFileError, retakeTimingNeedsConfirmation,
+import { maximumRetakeLength, minimumRetakeLength, retakeDirectory, retakeFileError, retakeOutputInstructions,
   videoRetakeModes, videoRetakePlan, videoRetakeReferenceOrder, videoRetakeReferences, type VideoRetakeInput, type VideoRetakeJob } from "../videoRetake";
 import videoFilmstrip from "./videoFilmstrip.vue";
 
 type Source = VideoRetakeJob["source"];
-type Context = { directory: string; files: WorkspaceFiles };
+type Context = Pick<StudioContext, "directory" | "files"> & Partial<Pick<StudioContext, "pickAssets" | "getCanvasImages" | "addRetakeToCanvas" | "openRetakeCanvas">> & { canvasId?: string };
 type Prepared = { directory: string; clip: string; first: string; last: string };
 type PromptModel = NonNullable<InstanceType<typeof promptInput>["$props"]["modelValue"]>;
 const props = defineProps<{ context?: Context; initialSource?: Source; preferredModel?: string; trigger?: boolean; allowUpload?: boolean; canSave?: boolean; saveLabel?: string; save?: (result: NodeVideoResult) => void | Promise<void> }>();
@@ -150,14 +181,19 @@ const confirmMediaCost = inject<ConfirmMediaCost | undefined>("confirmMediaCost"
 const visible = ref(false);
 const context = shallowRef<Context>();
 const source = shallowRef<Source>();
+const sourceName = computed(() => source.value?.name || source.value?.url.split(/[\\/]/).at(-1));
 const fileInput = ref<HTMLInputElement>();
+const referenceFileInput = ref<HTMLInputElement>();
+const extraReferences = shallowRef<StudioReference[]>([]);
+const canvasImages = shallowRef<StudioReference[]>([]);
+const referencesLoading = ref(false);
 const player = ref<HTMLVideoElement>();
 const mergedPlayer = ref<HTMLVideoElement>();
 const duration = ref(0);
 const start = ref(0);
 const end = ref(0);
 const playhead = ref(0);
-const aspect = ref(0);
+const sourceSize = shallowRef({ width: 0, height: 0 });
 const prompt = ref("");
 const promptModel = ref<PromptModel>([]);
 const keepAudio = ref(true);
@@ -178,7 +214,9 @@ const replacement = shallowRef<NodeVideoResult>();
 const replacementDuration = ref(0);
 const receiptMissing = ref(false);
 const result = shallowRef<NodeVideoResult>();
+const published = ref(false);
 const mediaUrls = ref<Record<string, string>>({});
+let backgrounded = false;
 let controller: AbortController | undefined;
 let stopAt: number | undefined;
 
@@ -189,22 +227,26 @@ const validRange = computed(() => duration.value > 0 && start.value >= 0 && end.
   && length.value >= minimumRetakeLength - 0.000001 && length.value <= maximumRetakeLength + 0.000001);
 const selectedModel = computed(() => findNodeModel(models.value, modelKey.value));
 const referenceModes = computed(() => selectedModel.value && videoRetakeModes(selectedModel.value));
+const compatibleModes = computed(() => selectedModel.value && videoRetakeModes(selectedModel.value, extraReferences.value.length));
 const availableInputs = computed(() => inputOrder.filter(input => referenceModes.value?.[input]));
+const referenceLimitError = computed(() => extraReferences.value.length && referenceInput.value && selectedModel.value && !compatibleModes.value?.[referenceInput.value]
+  ? "Chế độ này không nhận đủ ảnh bổ sung. Hãy chọn chế độ hoặc mô hình hỗ trợ nhiều ảnh, hoặc bớt ảnh tham chiếu." : "");
 const referenceMentions = computed<ReferenceMention[]>(() => {
   const input = referenceInput.value;
   const mode = input && referenceModes.value?.[input];
-  if (!input || !mode) return [];
-  return videoRetakeReferenceOrder(input, mode).map((reference, index) => {
+  const boundaries = (input && mode ? videoRetakeReferenceOrder(input, mode) : []).map((reference, index) => {
     const video = reference.type === "video";
     const first = reference.type === "firstFrame" || (reference.type === "image" && reference.index === 0);
     const id = video ? "clip" : first ? "first" : "last";
     const name = video ? "Đoạn video gốc" : first ? "Khung hình đầu" : "Khung hình cuối";
     return { id, name, value: `{{ref ${index + 1}}}`, dataType: video ? "VIDEO" : "IMAGE", avatar: video ? undefined : mediaUrls.value[id] };
   });
+  return [...boundaries, ...extraReferences.value.map((image, index) => ({
+    id: `extra:${image.path}`, name: image.label, value: `{{ref ${boundaries.length + index + 1}}}`, dataType: "IMAGE",
+  }))];
 });
-const plan = computed(() => selectedModel.value && validRange.value && referenceInput.value ? videoRetakePlan(selectedModel.value, length.value, aspect.value, referenceInput.value) : undefined);
-const needsTimingApproval = computed(() => !!plan.value?.duration && retakeTimingNeedsConfirmation(length.value, plan.value.duration));
-const timingApproved = ref(false);
+const plan = computed(() => selectedModel.value && validRange.value && referenceInput.value
+  ? videoRetakePlan(selectedModel.value, length.value, sourceSize.value.width / sourceSize.value.height, referenceInput.value, extraReferences.value.length) : undefined);
 const preview = useMediaPreview(() => mediaUrls.value.source, "video");
 
 watch(availableInputs, options => {
@@ -212,7 +254,6 @@ watch(availableInputs, options => {
 });
 watch(selectedModel, model => { providerOptions.value = model ? getModelFormValues(model, {}) : {}; });
 watch([start, end, source], () => { prepared.value = undefined; stopAt = undefined; });
-watch([start, end, modelKey, referenceInput], () => { timingApproved.value = false; });
 function bindMediaUrl(key: string, path: () => string | undefined, mime: () => string) {
   watch([visible, context, path, mime], async ([open, ctx, file, contentType], _, cleanup) => {
     mediaUrls.value[key] = "";
@@ -237,6 +278,7 @@ onScopeDispose(() => controller?.abort());
 
 function showError(cause: unknown) {
   error.value = cause instanceof Error ? cause.message : "Không hoàn thành được thao tác video.";
+  if (backgrounded && !visible.value) ElMessage.error(error.value);
 }
 async function run(label: string, action: (signal: AbortSignal) => Promise<void>) {
   if (busy.value) return;
@@ -252,9 +294,15 @@ function stopWaiting() {
   controller?.abort();
   if (pending.value) error.value = "Đã dừng chờ. Kiểm tra lại cùng mã tác vụ để tiếp tục.";
 }
+function closeInBackground() {
+  backgrounded = true;
+  visible.value = false;
+  ElMessage.info("Tác vụ vẫn chạy. Mở lại Tạo lại đoạn để xem tiến độ.");
+}
 function setSource(video?: Source) {
   source.value = video;
   duration.value = 0;
+  sourceSize.value = { width: 0, height: 0 };
   start.value = end.value = playhead.value = 0;
 }
 function newEdit() {
@@ -262,6 +310,7 @@ function newEdit() {
   prepared.value = undefined;
   receiptMissing.value = false;
   replacementDuration.value = 0;
+  published.value = false;
   error.value = "";
 }
 function supportsRetake(model: NodeMediaModel) { return Object.values(videoRetakeModes(model)).some(Boolean); }
@@ -281,12 +330,21 @@ async function loadModels(fresh = false, signal?: AbortSignal) {
   } finally { modelsLoading.value = false; }
 }
 async function open(ctx = props.context, video = props.initialSource) {
-  if (!ctx || visible.value || busy.value) return;
+  if (!ctx || visible.value) return;
+  if (backgrounded && context.value?.directory === ctx.directory && context.value.canvasId === ctx.canvasId) {
+    backgrounded = false;
+    visible.value = true;
+    return;
+  }
+  if (busy.value) return;
+  backgrounded = false;
   context.value = ctx;
   newEdit();
   setSource(video);
   prompt.value = "";
   promptModel.value = [];
+  extraReferences.value = [];
+  canvasImages.value = [];
   keepAudio.value = true;
   models.value = [];
   modelKey.value = "";
@@ -335,7 +393,7 @@ function readVideo() {
   const video = player.value;
   if (!video || !Number.isFinite(video.duration) || video.duration <= 0) return;
   duration.value = video.duration;
-  aspect.value = video.videoWidth / video.videoHeight;
+  sourceSize.value = { width: video.videoWidth, height: video.videoHeight };
   if (!pending.value) {
     if (!end.value || end.value > duration.value) {
       start.value = 0;
@@ -386,6 +444,63 @@ async function upload(event: Event) {
     setSource({ url, mimeType: file.type || "video/mp4", name: file.name });
   });
 }
+function addReferences(items: StudioReference[]) {
+  const images = items.filter(item => item.mimeType.startsWith("image/"));
+  extraReferences.value = [...new Map([...extraReferences.value, ...images].map(item => [item.path, item])).values()];
+  if (images.length !== items.length) showError(new Error("Chỉ nhận tệp ảnh làm tham chiếu bổ sung."));
+}
+function removeReference(path: string) {
+  extraReferences.value = extraReferences.value.filter(item => item.path !== path);
+}
+async function uploadReferences(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const files = [...input.files ?? []];
+  input.value = "";
+  const ctx = context.value;
+  if (!ctx || !files.length || referencesLoading.value) return;
+  referencesLoading.value = true;
+  try {
+    for (const file of files) {
+      const mimeType = getMediaMimeType(file);
+      if (!mimeType.startsWith("image/") || file.size > 100 * 1024 * 1024) throw new Error("Chọn tệp ảnh tối đa 100 MB.");
+      const path = await uploadNodeFile(ctx.files, "videoRetakeReferences", file);
+      if (visible.value && context.value === ctx) addReferences([{ path, mimeType, label: file.name }]);
+    }
+  } catch (cause) { showError(cause); }
+  finally { referencesLoading.value = false; }
+}
+async function pickReference(multiple: boolean) {
+  const ctx = context.value;
+  if (!ctx?.pickAssets || referencesLoading.value) return;
+  referencesLoading.value = true;
+  try {
+    const images = await ctx.pickAssets("image/*", multiple);
+    if (!visible.value || context.value !== ctx) return;
+    addReferences(images);
+    return images[0];
+  } catch (cause) { showError(cause); }
+  finally { referencesLoading.value = false; }
+}
+async function selectPromptAsset() {
+  const image = await pickReference(false);
+  return referenceMentions.value.find(item => item.id === `extra:${image?.path}`);
+}
+async function loadCanvasImages() {
+  const ctx = context.value;
+  if (!ctx?.getCanvasImages || referencesLoading.value) return;
+  referencesLoading.value = true;
+  try {
+    const images = await ctx.getCanvasImages();
+    if (!visible.value || context.value !== ctx) return;
+    canvasImages.value = images;
+    if (!images.length) ElMessage.info("Chưa có ảnh đầu ra trên Canvas của dự án.");
+  } catch (cause) { showError(cause); }
+  finally { referencesLoading.value = false; }
+}
+function addCanvasReference(path: string) {
+  const image = canvasImages.value.find(item => item.path === path);
+  if (image) addReferences([image]);
+}
 function paths(directory: string): Prepared {
   return { directory, clip: `${directory}/selection.mp4`, first: `${directory}/first.jpg`, last: `${directory}/last.jpg` };
 }
@@ -419,14 +534,25 @@ function pendingPath(id: string) { return `${retakeDirectory}/pending${id}.json`
 async function submit() {
   const ctx = context.value, model = selectedModel.value, video = source.value, output = plan.value;
   const input = referenceInput.value;
-  if (!ctx || !model || !video || !output || !input || modelsLoading.value || modelsError.value || !prompt.value.trim() || (needsTimingApproval.value && !timingApproved.value)) return;
+  if (!ctx || !model || !video || !output || !input || referencesLoading.value || modelsLoading.value || modelsError.value || !prompt.value.trim()) return;
   const selection = { start: start.value, end: end.value };
-  const instructions = getPromptText(promptModel.value, id => referenceMentions.value.find(item => item.id === id)?.value ?? "").trim();
+  let missingReference = false;
+  const instructions = getPromptText(promptModel.value, id => {
+    const marker = referenceMentions.value.find(item => item.id === id)?.value;
+    if (!marker) missingReference = true;
+    return marker ?? "";
+  }).trim();
   if (!instructions || instructions.length > 8000) { showError(new Error("Nhập yêu cầu sửa cảnh trong tối đa 8.000 ký tự.")); return; }
   const markers = new Set([...instructions.matchAll(promptReferencePattern)].map(([marker]) => marker));
   const mentions = referenceMentions.value.filter(item => markers.has(item.value));
-  if (mentions.length !== markers.size) { showError(new Error("Có tham chiếu không dùng được với cách gửi đã chọn. Hãy gõ @ để chọn lại.")); return; }
-  const generationPrompt = mentions.length ? `${instructions}\n\n${mentions.map(item => `${item.value} là ${item.name.toLocaleLowerCase("vi")}.`).join("\n")}` : instructions;
+  if (missingReference || mentions.length !== markers.size) { showError(new Error("Có tham chiếu không dùng được với cách gửi đã chọn. Hãy gõ @ để chọn lại.")); return; }
+  const extraImages = extraReferences.value.map(({ path, mimeType }) => ({ path, mimeType }));
+  const generationPrompt = [
+    instructions,
+    retakeOutputInstructions(length.value, sourceSize.value.width, sourceSize.value.height),
+    referenceMentions.value.filter(item => markers.has(item.value) || item.id.startsWith("extra:"))
+      .map(item => `${item.value}: ${item.name}`).join("\n"),
+  ].filter(Boolean).join("\n\n");
   const keepOriginalAudio = keepAudio.value;
   const other = getModelFormValues(model, providerOptions.value);
   player.value?.pause();
@@ -441,10 +567,10 @@ async function submit() {
     }
     signal.throwIfAborted();
     const request = { ...getNodeModelIdentity(model), directory: ctx.directory, outputDirectory: assets.directory,
-      prompt: generationPrompt, other, ...output, ...videoRetakeReferences(input, output.mode, clip, assets.first, assets.last),
+      prompt: generationPrompt, other, ...output, ...videoRetakeReferences(input, output.mode, clip, assets.first, assets.last, extraImages),
       ...(model.audio === "optional" && keepOriginalAudio ? { generateAudio: false } : {}),
     };
-    const job: VideoRetakeJob = { id, source: video, ...selection, keepOriginalAudio, request };
+    const job: VideoRetakeJob = { id, source: video, ...selection, keepOriginalAudio, request, canvasId: ctx.canvasId ?? null };
     if (confirmMediaCost) {
       stage.value = "Đang kiểm tra chi phí…";
       const confirmed = await confirmMediaCost({ providerId: model.providerId, providerLabel: model.providerLabel, mediaType: "video" },
@@ -455,23 +581,45 @@ async function submit() {
     await ctx.files.writeJson(pendingPath(id), job, true);
     jobs.value = [...jobs.value, job];
     pending.value = job;
-    await processJob(job, ctx, signal, true, false);
+    await processJob(job, ctx, signal, true);
   });
 }
-function resume(send = false, approveTiming = false) {
+function resume(send = false) {
   const job = pending.value, ctx = context.value;
   if (!job || !ctx) return;
-  return run("Đang kiểm tra tác vụ…", signal => processJob(job, ctx, signal, send, approveTiming));
+  return run("Đang kiểm tra tác vụ…", signal => processJob(job, ctx, signal, send));
 }
-async function processJob(job: VideoRetakeJob, ctx: Context, signal: AbortSignal, send: boolean, approveTiming: boolean) {
+function publishTargetMatches(ctx: Context, job: VideoRetakeJob) {
+  return job.canvasId === undefined || job.canvasId === (ctx.canvasId ?? null);
+}
+const canPublish = computed(() => !!context.value?.addRetakeToCanvas && !!pending.value && publishTargetMatches(context.value, pending.value));
+async function publishResult(ctx: Context, job: VideoRetakeJob, video: NodeVideoResult) {
+  if (!ctx.addRetakeToCanvas || !publishTargetMatches(ctx, job)) return;
+  await ctx.addRetakeToCanvas(video, job.id);
+  published.value = true;
+}
+function retryPublish() {
+  const ctx = context.value, job = pending.value, video = result.value;
+  if (ctx && job && video) return run("Đang thêm bản ghép vào Canvas…", () => publishResult(ctx, job, video));
+}
+function openResultCanvas() {
+  const job = pending.value;
+  if (job && context.value?.openRetakeCanvas) {
+    const openCanvas = context.value.openRetakeCanvas;
+    return run("Đang mở Canvas bản ghép…", () => openCanvas(job.id));
+  }
+}
+async function processJob(job: VideoRetakeJob, ctx: Context, signal: AbortSignal, send: boolean) {
   const folder = `${retakeDirectory}/${job.id}`;
   const completed = `${folder}/result.mp4`;
   const finish = async () => {
     signal.throwIfAborted();
-    result.value = { path: completed, mimeType: "video/mp4", mediaType: "video" };
+    const video = result.value = { path: completed, mimeType: "video/mp4", mediaType: "video" };
     if (!completedJobs.value.includes(job.id)) completedJobs.value.push(job.id);
     try { await ctx.files.rename(pendingPath(job.id), `${retakeDirectory}/done${job.id}.json`); }
     catch (cause) { if (!retakeFileError(cause, "ENOENT") && !retakeFileError(cause, "EEXIST")) throw cause; }
+    if (job.canvasId !== undefined) await publishResult(ctx, job, video);
+    if (backgrounded && !visible.value) ElMessage.success("Đã ghép xong video.");
   };
   if ((await ctx.files.list(folder)).entries.some(entry => entry.name === "result.mp4" && entry.type === "file")) {
     await finish();
@@ -507,10 +655,9 @@ async function processJob(job: VideoRetakeJob, ctx: Context, signal: AbortSignal
   const engine = await createBrowserFfmpeg(ctx.directory, signal);
   const media = await probeMedia(engine, replacement.value.path, signal);
   const video = media.streams.find(stream => stream.codec_type === "video" && !stream.disposition?.attached_pic);
-  const actual = Number(video?.duration ?? media.format.duration);
+  const actual = Number(video?.duration) || Number(media.format.duration);
   if (!video || !Number.isFinite(actual) || actual <= 0) throw new Error("Không đọc được thời lượng đoạn AI trả về.");
   replacementDuration.value = actual;
-  if (!approveTiming && retakeTimingNeedsConfirmation(job.request.duration ?? job.end - job.start, actual)) return;
   stage.value = "Đang ghép lại video hoàn chỉnh…";
   const temporary = `${folder}/merge${crypto.randomUUID()}.mp4`;
   try {
@@ -532,16 +679,19 @@ defineExpose({ open, close: () => { visible.value = false; }, visible });
 </script>
 
 <style scoped lang="scss">
-:global(.videoRetakeDialog.el-dialog) { display: flex; flex-direction: column; max-height: 92dvh; margin-bottom: 0; }
-:global(.videoRetakeDialog .el-dialog__body) { min-height: 0; overflow: auto; }
+:global(.videoRetakeDialog.el-dialog) { display: flex; flex-direction: column; max-height: 92dvh; margin-bottom: 0; --el-dialog-padding-primary: clamp(12px, 2vw, 20px); }
+:global(.videoRetakeDialog .el-dialog__body) { min-width: 0; min-height: 0; overflow-y: auto; }
 :global(.videoRetakeDialog .el-dialog__footer) { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 :global(.videoRetakeDialog .el-dialog__footer .el-button) { margin-left: 0; }
-.retakePanel { display: grid; gap: 14px; }
-.retakePanel > video { width: 100%; max-height: min(29dvh, 260px); background: #111318; border-radius: 10px; }
+.retakePanel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.sourcePreview, .retakeHeader { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.sourcePreview > video { width: 100%; max-height: min(29dvh, 260px); background: #111318; border-radius: 10px; }
 .retakeResult > video { width: 100%; max-height: 48dvh; background: #111318; border-radius: 10px; }
 .sourceActions, .rangeControls, .retakeButtons { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.sourceActions > strong { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.sourceActions select { max-width: 100%; }
+.sourceActions > strong { flex: 1 1 12rem; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.sourceActions > :deep(.el-button) { margin-left: 0; }
+.projectJobs { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 5px; }
+.projectJobs select { width: 100%; min-width: 0; text-overflow: ellipsis; font: inherit; }
 .timelineSection { display: grid; gap: 10px; }
 .timeline { height: 58px; position: relative; margin-inline: 8px; }
 .timelineOutside, .timelineSelection { position: absolute; inset-block: 0; pointer-events: none; }
@@ -552,17 +702,24 @@ defineExpose({ open, close: () => { visible.value = false; }, visible });
 .timeline input { position: absolute; inset: 0 -8px; width: calc(100% + 16px); margin: 0; pointer-events: none; appearance: none; background: transparent; }
 .timeline input::-webkit-slider-thumb { appearance: none; pointer-events: auto; width: 16px; height: 58px; border-radius: 5px; background: var(--el-color-primary); cursor: ew-resize; }
 .timeline input::-moz-range-thumb { pointer-events: auto; width: 16px; height: 58px; border: 0; border-radius: 5px; background: var(--el-color-primary); cursor: ew-resize; }
-.rangeControls input, .sourceActions select { padding: 5px 8px; border: 1px solid var(--el-border-color); color: var(--el-text-color-primary); background: var(--el-bg-color); border-radius: 6px; }
+.rangeControls input, .projectJobs select { padding: 5px 8px; border: 1px solid var(--el-border-color); color: var(--el-text-color-primary); background: var(--el-bg-color); border-radius: 6px; }
 .rangeControls input { width: 78px; margin-left: 5px; }
 .boundaryFrames, .generationFields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .boundaryFrames figure { display: grid; margin: 0; place-items: center; padding: 6px; background: var(--el-fill-color-light); border-radius: 8px; }
 .boundaryFrames img { max-width: 100%; max-height: 94px; object-fit: contain; }
-.generationFields label, .retakePrompt { display: grid; gap: 5px; min-width: 0; }
+.generationFields label, .retakePrompt, .canvasImages { display: grid; gap: 5px; min-width: 0; }
+.retakeReferences { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 10px; border: 1px solid var(--el-border-color-light); border-radius: 8px; }
+.referenceList { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.referenceList li { display: flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; padding-left: 8px; background: var(--el-fill-color-light); border-radius: 6px; }
+.referenceList span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .modelNote { color: var(--el-text-color-secondary); }
 .retakePrompt :deep(.promptInputWrap) { margin: 0; }
 .retakeStatus, .retakeError { margin: 0; }
 .retakeError { color: var(--el-color-danger); overflow-wrap: anywhere; }
 .retakeResult { display: grid; gap: 12px; }
 .retakeButtons :deep(.el-button), .rangeControls :deep(.el-button) { margin-left: 0; }
-@media (max-width: 600px) { .generationFields { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 600px) {
+  .generationFields { grid-template-columns: minmax(0, 1fr); }
+  .sourceActions > strong { flex-basis: 100%; }
+}
 </style>

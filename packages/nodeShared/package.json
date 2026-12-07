@@ -10,6 +10,7 @@
     "./stylePicker": "./src/components/stylePicker.vue",
     "./promptTransfer": "./src/promptTransfer.ts",
     "./studioContext": "./src/studioContext.ts",
+    "./retakeCanvas": "./src/retakeCanvas.ts",
     "./studioPanel": "./src/components/studioPanel.vue",
     "./studioPlugin": "./src/components/studioPlugin.vue",
     "./studioPreview": "./src/components/studioPreview.vue",
