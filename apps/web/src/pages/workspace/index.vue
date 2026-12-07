@@ -28,7 +28,7 @@
         :fileAction="performFileAction"
         :saveNode="saveDocumentNode" />
     </keep-alive>
-    <workspaceMenu class="workspaceMenu" @openSettings="settingsVisible = true" />
+    <workspaceMenu class="workspaceMenu" @openSettings="openSettingsPanel()" />
     <div class="workspaceTools">
       <el-segmented :modelValue="activePanel" class="panelSwitcher" :options="panelOptions" size="small" aria-label="切换面板" @change="switchPanel">
         <template #default="{ item }">
@@ -67,8 +67,8 @@
         </el-tooltip>
       </div>
     </div>
-    <floatingAgent v-model="agentVisible" :inert="workspaceStore.projectLoadingVisible" @resize="agentWidth = $event" />
-    <settings ref="settingsDialog" v-model="settingsVisible" />
+    <floatingAgent v-if="agentOpened" v-model="agentVisible" :inert="workspaceStore.projectLoadingVisible" @resize="agentWidth = $event" />
+    <settings v-if="settingsOpened" ref="settingsDialog" v-model="settingsVisible" />
     <modelInstallDialog ref="modelInstaller" />
   </main>
 </template>
@@ -80,7 +80,7 @@ import { onBeforeRouteLeave, useRoute } from "vue-router";
 import axios from "axios";
 import { IconVector, IconFileText } from "@tabler/icons-vue";
 import { ElMessage, ElMessageBox } from "element-plus";
-import settings from "@/components/settings/index.vue";
+import { settings, useSettingsDialog } from "@/components/settings/useSettingsDialog";
 import modelInstallDialog from "@/components/settings/panels/pluginMarket/modelInstallDialog.vue";
 import modelLoginGuide from "@/components/modelLoginGuide.vue";
 import { generalSettings, multiTenantEnabled, toonflowAccountToken } from "@/stores/settings";
@@ -93,9 +93,9 @@ import canvasPanel from "./panels/canvas/canvasHost.vue";
 import type { DocumentNodeOptions } from "./panels/canvas/canvasFiles";
 import workspaceMenu from "./components/workspaceMenu.vue";
 import canvasToolButtons, { type CanvasPointerTool } from "./components/canvasToolButtons.vue";
-import floatingAgent from "./components/floatingAgent.vue";
 
 const documentPanel = defineAsyncComponent(() => import("./panels/document/index.vue"));
+const floatingAgent = defineAsyncComponent(() => import("./components/floatingAgent.vue"));
 
 const activePanel = ref<"canvas" | "document">("canvas");
 const canvasLayout = computed(() => canvasLayouts[generalSettings.value.canvasLayoutMode]);
@@ -119,13 +119,14 @@ const panelOptions = [
   { label: "画布", value: "canvas", icon: IconVector },
   { label: "文档", value: "document", icon: IconFileText },
 ];
-const agentVisible = ref(true);
+const agentVisible = ref(window.innerWidth >= 920);
+const agentOpened = ref(agentVisible.value);
+watch(agentVisible, () => { agentOpened.value = true; }, { once: true });
 const agentWidth = ref(0);
-const settingsVisible = ref(false);
-const settingsDialog = ref<InstanceType<typeof settings>>();
+const { settingsVisible, settingsOpened, settingsDialog, openSettingsPanel } = useSettingsDialog();
 const modelInstaller = ref<InstanceType<typeof modelInstallDialog>>();
 const workspaceDialogOpen = computed(() => settingsVisible.value || !!modelInstaller.value?.visible);
-provide("openSettingsPanel", (id: string) => settingsDialog.value?.openPanel(id));
+provide("openSettingsPanel", openSettingsPanel);
 provide("openModelInstaller", (id: string) => modelInstaller.value?.open(id));
 provide("modelLoginGuide", computed(() => !multiTenantEnabled.value && !toonflowAccountToken.value ? modelLoginGuide : undefined));
 const canvasPanelRef = ref<InstanceType<typeof canvasPanel>>();

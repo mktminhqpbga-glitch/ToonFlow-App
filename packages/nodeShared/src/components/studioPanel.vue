@@ -161,6 +161,7 @@ const writerModel = ref<AnyTagProps[][]>([]);
 const models = shallowRef<NodeMediaModel[]>([]);
 const textModels = ref<NodeAiModel[]>([]);
 const jobs = ref<Job[]>([]);
+const jobsById = computed(() => new Map(jobs.value.map(job => [job.id, job])));
 const incomingPrompt = ref<PromptTransfer>();
 const selected = computed(() => findNodeModel(models.value, draft.model));
 const selectedTextModel = computed(() => findNodeModel(textModels.value, draft.textModel));
@@ -183,7 +184,7 @@ const shown = ref(20);
 const historyFilter = ref("all");
 const filteredJobs = computed(() => [...jobs.value].reverse().filter(job => historyFilter.value === "all" || job.state === historyFilter.value));
 const visibleJobs = computed(() => filteredJobs.value.slice(0, shown.value));
-const selectedJob = computed(() => jobs.value.find(job => job.id === draft.selectedJobId) ?? jobs.value.at(-1));
+const selectedJob = computed(() => jobsById.value.get(draft.selectedJobId) ?? jobs.value.at(-1));
 const resultIndex = ref(0);
 const currentResult = computed(() => selectedJob.value?.results[resultIndex.value] ?? selectedJob.value?.results[0]);
 const runningCount = computed(() => jobs.value.filter(job => job.state === "running").length);
@@ -498,7 +499,7 @@ function processQueue(): Promise<void> {
         const statuses = await props.context.action(`${props.kind}Studio`, "mediaQueueStatus", { ids: pending.slice(offset, offset + 100).map(job => job.id) }) as QueueStatus[];
         if (disposed) return;
         for (const status of statuses) {
-          const job = jobs.value.find(job => job.id === status.taskId);
+          const job = jobsById.value.get(status.taskId);
           if (!job) continue;
           const state: Job["state"] = status.state === "queued" ? "pending" : stateLabels[status.state as Job["state"]] ? status.state as Job["state"] : "interrupted";
           if (job.state !== state) { job.state = state; if (["succeeded", "failed", "cancelled"].includes(state)) job.finishedAt = Date.now(); changed = true; }

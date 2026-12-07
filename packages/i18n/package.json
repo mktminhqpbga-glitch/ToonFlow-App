@@ -6,6 +6,8 @@
   "exports": {
     "./formRules": "./src/formRules.ts",
     ".": "./src/index.ts",
+    "./catalogs": "./src/catalogs.ts",
+    "./webCatalogs": "./src/webCatalogs.ts",
     "./vue": "./src/vue.ts",
     "./vite": "./src/vite.ts",
     "./transform": "./src/transform.ts",

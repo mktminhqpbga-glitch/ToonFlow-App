@@ -33,6 +33,7 @@ export default defineConfig(({ command }) => ({
   resolve: {
     alias: [
       { find: "@", replacement: fileURLToPath(new URL("./src", import.meta.url)) },
+      { find: /^@toonflow\/i18n\/catalogs$/, replacement: fileURLToPath(import.meta.resolve("@toonflow/i18n/webCatalogs")) },
       { find: /^shiki$/, replacement: fileURLToPath(new URL("./src/lib/shiki.ts", import.meta.url)) },
     ],
   },

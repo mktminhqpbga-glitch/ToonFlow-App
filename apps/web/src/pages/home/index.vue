@@ -35,7 +35,7 @@
         </button>
       </nav>
       <div class="sidebarFooter">
-        <homeAccount :collapsed="sidebarCollapsed" @openSettings="settingsVisible = true" @openAccount="settingsDialog?.openPanel('account')" @openUpdate="settingsDialog?.openPanel('about')" @openDeviceLink="mobileConnectVisible = true" />
+        <homeAccount :collapsed="sidebarCollapsed" @openSettings="openSettingsPanel()" @openAccount="openSettingsPanel('account')" @openUpdate="openSettingsPanel('about')" @openDeviceLink="mobileConnectVisible = true" />
       </div>
     </aside>
     <el-scrollbar v-show="activeSection !== 'assets'" ref="pageScroll" class="pageScroll" @scroll="backgroundScrollTop = $event.scrollTop">
@@ -54,9 +54,9 @@
       </div>
     </el-scrollbar>
     <!-- 素材库自带内部滚动，需要确定高度，所以与滚动区占同一格，而不放进滚动区。 -->
-    <assetsPage v-if="currentUser?.role !== 'user'" v-show="activeSection === 'assets'" :active="activeSection === 'assets'" />
-    <settings ref="settingsDialog" v-model="settingsVisible" />
-    <mobileConnect v-if="!publicWeb" v-model="mobileConnectVisible" />
+    <assetsPage v-if="assetsOpened && currentUser?.role !== 'user'" v-show="activeSection === 'assets'" :active="activeSection === 'assets'" />
+    <settings v-if="settingsOpened" ref="settingsDialog" v-model="settingsVisible" />
+    <mobileConnect v-if="mobileConnectOpened && !publicWeb" v-model="mobileConnectVisible" />
     <workspacePicker ref="relocationPicker" hideTrigger />
   </div>
 </template>
@@ -74,7 +74,7 @@ import { currentUser, publicWeb } from "@/stores/multiTenant";
 import useWorkspaceFiles from "@/lib/workspaceFiles";
 import http from "@/lib/http";
 import { waitForControlValue } from "@/lib/mcpControl";
-import settings from "@/components/settings/index.vue";
+import { settings, useSettingsDialog } from "@/components/settings/useSettingsDialog";
 import bg from "./bg.vue";
 import workspacePicker from "./workspacePicker.vue";
 import homeAccount from "./homeAccount.vue";
@@ -83,17 +83,20 @@ import pluginPage from "./pluginPage.vue";
 import { IconPuzzle } from "@tabler/icons-vue";
 import projectsPage from "./pages/projects/index.vue";
 import explorePage from "./pages/explore/index.vue";
-import assetsPage from "./pages/assets/index.vue";
 import trumanMapPage from "./pages/trumanMap/index.vue";
 
-const settingsVisible = ref(false);
-const settingsDialog = ref<InstanceType<typeof settings>>();
-provide("openSettingsPanel", (id: string) => settingsDialog.value?.openPanel(id));
+const { settingsVisible, settingsOpened, settingsDialog, openSettingsPanel } = useSettingsDialog();
+provide("openSettingsPanel", openSettingsPanel);
 const mobileConnectVisible = ref(false);
+const mobileConnectOpened = ref(false);
+watch(mobileConnectVisible, () => { mobileConnectOpened.value = true; }, { once: true });
 const sidebarCollapsed = ref(false);
 const pageScroll = ref<ScrollbarInstance>();
 const backgroundScrollTop = ref(0);
 const activeSection = ref("home");
+const assetsPage = defineAsyncComponent(() => import("./pages/assets/index.vue"));
+const assetsOpened = ref(false);
+watch(activeSection, section => { if (section === "assets") assetsOpened.value = true; });
 const pluginPages = ref<{ name: string; displayName: string }[]>([]);
 const pluginPagesLoaded = ref(false);
 async function refreshPluginPages() {

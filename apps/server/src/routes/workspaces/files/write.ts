@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { readFile } from "@toonflow/file";
+import { isUtf8 } from "node:buffer";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import u from "@/utils";
@@ -27,8 +28,11 @@ export default router.put("/", validateFields({ directory: z.string().min(1).max
         throw Object.assign(new Error("文件已被其他编辑器修改，当前修改已保留，请重新载入磁盘版本或另存副本"), { status: 409, code: "ESTALE" });
       }
     }
+    if (req.query.encoding && !isUtf8(bytes)) {
+      throw Object.assign(new Error("文本内容无效"), { status: 400 });
+    }
     if (req.query.encoding && req.query.encoding !== "utf-8") {
-      const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+      const text = new TextDecoder().decode(bytes);
       if (req.query.encoding === "utf-8-bom") bytes = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(text)]);
       else {
         const encoded = Buffer.from(text, "utf16le");

@@ -83,6 +83,7 @@ const messages = new Map([
   ['Skill id 必填', 'Hãy nhập mã cho hướng dẫn.'],
   ['Skill id 每段只能包含小写字母、数字和连字符', 'Mã hướng dẫn chỉ dùng chữ thường, chữ số và dấu gạch ngang.'],
   ['drama_id 必填', 'Hãy chọn một dự án phim.'],
+  ['DRAMA_NOT_FOUND', 'Không tìm thấy dự án phim.'],
   ['episode_id 必填', 'Hãy chọn một tập phim.'],
   ['resolution 只支持 480p / 720p / 1080p', 'Chọn độ phân giải 480p, 720p hoặc 1080p.'],
   ['seen 必须是字符串数组', 'Không lưu được trạng thái hướng dẫn sử dụng.'],
