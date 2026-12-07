@@ -12,25 +12,24 @@
     @pointerleave="hovered = false"
     @fullscreen="player?.enterFullscreen()">
     <template #topActions>
-      <el-button :icon="IconMusic" text :disabled="!outputFile || uploading || exporting || actions?.processing" @click.stop="actions?.open('extractAudio')">提取声音</el-button>
-      <el-button :icon="IconLayersSubtract" text :disabled="!outputFile || uploading || exporting || actions?.processing" @click.stop="actions?.open('separate')">分离音视频</el-button>
-      <el-button :icon="IconScissors" text :disabled="!outputFile || uploading || exporting || actions?.processing" @click.stop="actions?.open('trim')">截取片段</el-button>
-      <el-button :icon="IconMovie" text :disabled="!outputFile || uploading || exporting || actions?.processing || actions?.creatingAnalysis" @click.stop="actions?.createRetake()">Tạo lại đoạn video</el-button>
-      <el-button :icon="IconMovie" text :loading="actions?.creatingAnalysis" :disabled="!outputFile || uploading || exporting || actions?.processing || actions?.creatingAnalysis" @click.stop="actions?.createFrameAnalysis()">逐帧拉片</el-button>
-      <el-button :icon="IconVideo" text :disabled="!outputFile || uploading || exporting || actions?.processing || actions?.creatingAnalysis" @click.stop="actions?.createCameraAnalysis()">镜头角度分析</el-button>
+      <el-button :icon="IconMusic" text :disabled="!outputFile || uploading || exporting || actions?.processing" @click.stop="actions?.open('extractAudio')" aria-label="提取声音">提取声音</el-button>
+      <el-button :icon="IconLayersSubtract" text :disabled="!outputFile || uploading || exporting || actions?.processing" @click.stop="actions?.open('separate')" aria-label="分离音视频">分离音视频</el-button>
+      <el-button :icon="IconScissors" text :disabled="!outputFile || uploading || exporting || actions?.processing" @click.stop="actions?.open('trim')" aria-label="截取片段">截取片段</el-button>
+      <el-button :icon="IconVideoPlus" text :disabled="!outputFile || uploading || exporting || actions?.processing || actions?.creatingAnalysis" @click.stop="actions?.createRetake()" aria-label="Tạo lại đoạn video">Tạo lại đoạn video</el-button>
+      <el-button :icon="IconMovie" text :loading="actions?.creatingAnalysis" :disabled="!outputFile || uploading || exporting || actions?.processing || actions?.creatingAnalysis" @click.stop="actions?.createFrameAnalysis()" aria-label="逐帧拉片">逐帧拉片</el-button>
+      <el-button :icon="IconVideo" text :disabled="!outputFile || uploading || exporting || actions?.processing || actions?.creatingAnalysis" @click.stop="actions?.createCameraAnalysis()" aria-label="镜头角度分析">镜头角度分析</el-button>
       <el-button
         :icon="IconTransfer"
         :loading="uploading"
         :disabled="actions?.processing || exporting"
         text
-        title="替换视频"
         aria-label="替换视频"
         @click.stop="toolMenu?.replaceSource('替换视频')">替换视频</el-button>
-      <mediaToolMenu ref="toolMenu" :tools="actions?.tools ?? []" :source="outputFile" sourceKind="video" :importSource="setVideoFile" :disabled="uploading || exporting || actions?.processing || actions?.creatingAnalysis || player?.capturing" @select="actions?.openTool($event)" />
+      <mediaToolMenu iconOnly ref="toolMenu" :tools="actions?.tools ?? []" :source="outputFile" sourceKind="video" :importSource="setVideoFile" :disabled="uploading || exporting || actions?.processing || actions?.creatingAnalysis || player?.capturing" @select="actions?.openTool($event)" />
     </template>
     <template #topRightActions>
       <el-dropdown trigger="click" placement="bottom-end" :disabled="actions?.processing || !player?.ready || player?.capturing || uploading || exporting" @command="player?.captureFrame($event)">
-        <el-button :icon="IconPhotoScan" :loading="player?.capturing" :disabled="actions?.processing || !player?.ready || player?.capturing || uploading || exporting" text title="截取视频帧" aria-label="截取视频帧" />
+        <el-button :icon="IconPhotoScan" :loading="player?.capturing" :disabled="actions?.processing || !player?.ready || player?.capturing || uploading || exporting" text aria-label="截取视频帧" />
         <template #dropdown>
           <el-dropdown-menu>
             <el-dropdown-item command="current" :icon="IconPhotoScan">截取当前帧</el-dropdown-item>
@@ -81,7 +80,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from "vue";
 import mediaNodePreview from "@toonflow/node-shared/mediaNodePreview";
-import { IconVideo, IconUpload, IconFolder, IconTransfer, IconMusic, IconLayersSubtract, IconScissors, IconMovie, IconPhotoScan, IconPlayerSkipBack, IconPlayerSkipForward } from "@tabler/icons-vue";
+import { IconVideo, IconUpload, IconFolder, IconTransfer, IconMusic, IconLayersSubtract, IconScissors, IconMovie, IconVideoPlus, IconPhotoScan, IconPlayerSkipBack, IconPlayerSkipForward } from "@tabler/icons-vue";
 import { ElButton, ElMessage, ElProgress, ElDropdown, ElDropdownMenu, ElDropdownItem } from "element-plus";
 import { nodeSkeleton, nodeTools, useNode, z, type NodeHandle } from "@toonflow/nodes-scaffold/runtime";
 import videoPlayer from "./components/videoPlayer.vue";

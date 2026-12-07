@@ -30,6 +30,7 @@
     <div
       v-if="interactive && (documentTarget || (topVisible && slotsVisible))"
       class="floatingSlot topSlot nodrag nopan nowheel"
+      :class="{ compactToolbar: compactTop }"
       :style="{ width: typeof topWidth === 'number' ? `${topWidth}px` : topWidth }"
       @pointerdown.stop
       @mousedown.stop
@@ -37,7 +38,7 @@
       @keydown.stop
       @contextmenu.stop>
       <slot name="top">
-        <el-card class="mediaToolbar" :class="{ compactToolbar: compactTop }" shadow="never" :bodyStyle="{ padding: '6px' }">
+        <el-card class="mediaToolbar" shadow="never" :bodyStyle="{ padding: '6px' }">
           <el-button
             :icon="IconFolderPlus"
             :disabled="!assetOutputs.length || !saveNodeToAssets"
@@ -257,7 +258,8 @@ const props = withDefaults(
     previewReady: true,
     readOnly: false,
     fullscreenVisible: true,
-    topWidth: "20vw",
+    topWidth: "max-content",
+    compactTop: true,
     bottomWidth: "20vw",
   }
 );
@@ -815,52 +817,57 @@ watch(
       top: calc(100% + 12px);
     }
 
-    .mediaToolbar {
-      &:deep(.el-button) {
-        width: auto;
-        min-width: 32px;
-        height: 32px;
-        margin: 0;
-        padding: 0 8px;
-        text-decoration: none;
+    &:deep(.mediaToolbar .el-button) {
+      width: auto;
+      min-width: 32px;
+      height: 32px;
+      margin: 0;
+      padding: 0 8px;
+      text-decoration: none;
+    }
+
+    &.compactToolbar {
+      max-width: calc(100vw - 24px);
+      &:deep(.mediaToolbar) { overflow: visible; }
+      &:deep(.mediaToolbar > .el-card__body), &:deep(.paintToolbar) {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 2px;
       }
-      &.compactToolbar {
-        overflow: visible;
-        :deep(.el-card__body) { display: flex; align-items: center; gap: 2px; }
-        :deep(.el-button) {
-          position: relative;
-          width: 34px;
-          min-width: 34px;
-          padding: 0;
-          > span { display: none; }
-          .el-icon { margin: 0; font-size: 16px; }
-          &[aria-label]::after {
-            content: attr(aria-label);
-            position: absolute;
-            top: calc(100% + 10px);
-            left: 50%;
-            z-index: 10;
-            width: max-content;
-            max-width: 240px;
-            padding: 7px 10px;
-            border: 1px solid var(--el-border-color-light);
-            border-radius: 6px;
-            background: var(--el-bg-color-overlay);
-            color: var(--el-text-color-primary);
-            box-shadow: var(--el-box-shadow-light);
-            font-size: 12px;
-            font-weight: 400;
-            line-height: 1.5;
-            white-space: normal;
-            text-align: center;
-            pointer-events: none;
-            opacity: 0;
-            visibility: hidden;
-            transform: translateX(-50%);
-          }
-          &:hover::after, &:focus-visible::after { opacity: 1; visibility: visible; }
-          &[aria-expanded="true"]::after { opacity: 0; visibility: hidden; }
+      &:deep(.mediaToolbar .el-divider--vertical) { margin-inline: 3px; }
+      &:deep(:is(.mediaToolbar, .paintToolbar) .el-button[aria-label]:has(> .el-icon)) {
+        position: relative;
+        width: 34px;
+        min-width: 34px;
+        height: 32px;
+        padding: 0;
+        > span { display: none; }
+        .el-icon { margin: 0; font-size: 16px; }
+        &::after {
+          content: attr(aria-label);
+          position: absolute;
+          top: calc(100% + 8px);
+          left: 50%;
+          z-index: 10;
+          width: max-content;
+          max-width: 240px;
+          padding: 7px 10px;
+          border: 1px solid var(--el-border-color-light);
+          border-radius: 6px;
+          background: var(--el-bg-color-overlay);
+          color: var(--el-text-color-primary);
+          box-shadow: var(--el-box-shadow-light);
+          font-size: 12px;
+          font-weight: 400;
+          line-height: 1.5;
+          white-space: normal;
+          text-align: center;
+          pointer-events: none;
+          visibility: hidden;
+          transform: translateX(-50%);
         }
+        &:is(:hover, :focus-visible):not([aria-expanded="true"])::after { visibility: visible; }
       }
     }
   }
