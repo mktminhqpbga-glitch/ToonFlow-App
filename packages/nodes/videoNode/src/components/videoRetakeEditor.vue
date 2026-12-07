@@ -1,7 +1,7 @@
 <template>
   <el-button v-if="trigger" @click="open()">{{ busy && pending ? 'Xem tác vụ tạo lại đoạn' : 'Tạo lại đoạn' }}</el-button>
-  <el-dialog v-model="visible" class="videoRetakeDialog" title="Tạo lại đoạn video" width="min(960px, calc(100vw - 24px))" top="4vh" appendToBody destroyOnClose
-    :closeOnClickModal="false" :closeOnPressEscape="!busy" :showClose="!busy">
+  <el-dialog v-model="visible" class="videoRetakeDialog" title="Tạo lại đoạn video" width="min(1120px, calc(100vw - 24px))" top="4vh" appendToBody destroyOnClose
+    :closeOnClickModal="false" :closeOnPressEscape="!busy && !zoomVisible" :showClose="!busy">
     <div class="retakePanel">
       <header class="retakeHeader">
         <div class="sourceActions">
@@ -35,77 +35,21 @@
         </div>
       </section>
 
-      <template v-else-if="source">
-        <section v-if="preview.src.value" class="sourcePreview" aria-label="Video nguồn">
-          <p class="retakeStatus">Video nguồn<span v-if="duration"> · {{ duration.toFixed(2) }} giây</span></p>
-          <video ref="player" :src="preview.src.value" controls playsinline preload="metadata"
-            @loadedmetadata="readVideo" @timeupdate="stopAtBoundary" @seeking="syncPlayhead" @error="preview.handleError" />
-        </section>
-        <section v-if="duration" class="timelineSection" aria-label="Chọn đoạn cần tạo lại">
-          <div class="timeline">
-            <videoFilmstrip :src="preview.src.value" :duration="duration" />
-            <div class="timelineOutside" :style="{ width: start / duration * 100 + '%' }" />
-            <div class="timelineOutside after" :style="{ width: (1 - end / duration) * 100 + '%' }" />
-            <div class="timelineSelection" :style="{ left: start / duration * 100 + '%', right: (1 - end / duration) * 100 + '%' }" />
-            <div class="playhead" :style="{ left: playhead / duration * 100 + '%' }" />
-            <input type="range" min="0" :max="duration" step="0.01" :value="start" aria-label="Mốc đầu"
-              :disabled="busy || !!pending" @input="updateBoundary('start', $event)" />
-            <input type="range" min="0" :max="duration" step="0.01" :value="end" aria-label="Mốc cuối"
-              :disabled="busy || !!pending" @input="updateBoundary('end', $event)" />
+      <div v-else-if="source" class="retakeLayout" :class="{ retakeWaiting: !!pending }">
+        <section v-if="!pending" class="retakeCard retakeComposer" aria-label="Prompt và tham chiếu">
+          <div class="retakePrompt"><strong>Bạn muốn sửa gì trong cảnh này?</strong>
+            <promptInput v-model="promptModel" v-model:text="prompt" :references="referenceMentions" :materials="[]" :selectAsset="context?.pickAssets ? selectPromptAsset : undefined" :disabled="busy"
+              ariaLabel="Bạn muốn sửa gì trong cảnh này?" placeholder="Mô tả phần cần sửa. Gõ @ để chèn tham chiếu." />
           </div>
-          <div class="rangeControls">
-            <label>Bắt đầu (giây)<input type="number" min="0" :max="duration" step="0.01" :value="start.toFixed(2)"
-              :disabled="busy || !!pending" @change="updateBoundary('start', $event)" /></label>
-            <label>Kết thúc (giây)<input type="number" min="0" :max="duration" step="0.01" :value="end.toFixed(2)"
-              :disabled="busy || !!pending" @change="updateBoundary('end', $event)" /></label>
-            <span>{{ length.toFixed(2) }} giây được chọn</span>
-            <el-button :disabled="!validRange || busy" @click="playRange">Xem đoạn chọn</el-button>
-          </div>
-        </section>
-
-        <section v-if="prepared" class="boundaryFrames" aria-label="Ảnh đầu và ảnh cuối">
-          <figure><img v-if="mediaUrls.first" :src="mediaUrls.first" alt="Khung hình đầu của đoạn đã cắt" /><figcaption><a v-if="mediaUrls.first" :href="mediaUrls.first" download="khungDau.jpg">Tải khung đầu</a></figcaption></figure>
-          <figure><img v-if="mediaUrls.last" :src="mediaUrls.last" alt="Khung hình cuối của đoạn đã cắt" /><figcaption><a v-if="mediaUrls.last" :href="mediaUrls.last" download="khungCuoi.jpg">Tải khung cuối</a></figcaption></figure>
-          <a v-if="mediaUrls.clip" :href="mediaUrls.clip" download="doanGoc.mp4">Tải đoạn gốc đã cắt</a>
-        </section>
-
-        <template v-if="!pending">
-          <section class="generationFields">
-            <label>Mô hình
-              <modelSelect v-model="modelKey" :empty="!models.length" :loading="modelsLoading" filterable :disabled="busy"
-                placeholder="Chọn mô hình video của ToonFlow" @change="rememberModel">
-                <el-option v-for="model in models" :key="getNodeModelKey(model)" :label="`${model.label} · ${model.providerLabel}`" :value="getNodeModelKey(model)">
-                  <span>{{ model.label }} · {{ model.providerLabel }}</span>
-                  <small v-if="!supportsRetake(model)" class="modelNote"> · Chưa hỗ trợ tham chiếu</small>
-                </el-option>
-              </modelSelect>
-            </label>
-            <label>Cách gửi tham chiếu
-              <el-select v-model="referenceInput" :disabled="busy || !availableInputs.length" placeholder="Theo khả năng mô hình">
-                <el-option v-for="input in availableInputs" :key="input" :label="inputLabels[input]" :value="input" />
-              </el-select>
-            </label>
-          </section>
-          <details v-if="selectedModel?.rules?.length">
-            <summary>Tùy chọn nhà cung cấp</summary>
-            <modelForm v-model="providerOptions" :rules="selectedModel.rules" :disabled="busy" />
-          </details>
-          <p v-if="modelsError" class="retakeStatus" role="alert">{{ modelsError }}</p>
-          <p v-else-if="!modelsLoading && !models.length" class="retakeStatus">Chưa có mô hình video trong cài đặt ToonFlow.</p>
-          <p v-else-if="selectedModel && !availableInputs.length" class="retakeStatus">Mô hình này chưa khai báo cách nhận ảnh hoặc video tham chiếu. Hãy chọn mô hình khác để tạo lại đoạn.</p>
-          <div v-if="modelsError || !selectedModel || !availableInputs.length" class="retakeButtons">
-            <el-button v-if="openModelSettings" size="small" :disabled="busy" @click="openModelSettings('mediaModel')">Cài đặt AI ảnh và video</el-button>
-            <el-button size="small" :loading="modelsLoading" :disabled="busy" @click="loadModels(true)">Tải lại mô hình</el-button>
-          </div>
-          <p v-if="referenceInput === 'clip'" class="retakeStatus">Mô hình nhận đoạn video đã cắt. Hai ảnh chỉ dùng để xem trước.</p>
-          <p v-if="referenceInput === 'firstImage'" class="retakeStatus">Mô hình nhận một ảnh tham chiếu. Khung hình cuối chỉ dùng để xem trước.</p>
-          <p v-if="plan" class="retakeStatus">Thời lượng đoạn yêu cầu {{ length.toFixed(2) }} giây<span v-if="plan.duration && Math.abs(plan.duration - length) > 0.01"> · Mức thời lượng nhà cung cấp nhận {{ plan.duration }} giây</span></p>
           <section class="retakeReferences" aria-label="Ảnh tham chiếu bổ sung">
-            <strong>Ảnh tham chiếu bổ sung</strong>
+            <div class="retakeSectionHeading">
+              <strong>Ảnh tham chiếu</strong>
+              <span v-if="extraReferences.length" class="retakeMeta">{{ extraReferences.length }} ảnh</span>
+            </div>
             <div class="retakeButtons">
-              <el-button v-if="context?.pickAssets" :disabled="busy || referencesLoading" @click="pickReference(true)">Chọn từ kho</el-button>
-              <el-button :disabled="busy || referencesLoading" @click="referenceFileInput?.click()">Tải ảnh lên</el-button>
-              <el-button v-if="context?.getCanvasImages" :disabled="busy || referencesLoading" @click="loadCanvasImages">Chọn ảnh Canvas</el-button>
+              <el-button v-if="context?.pickAssets" :icon="IconFolder" size="small" :disabled="busy || referencesLoading" @click="pickReference(true)">Chọn từ kho</el-button>
+              <el-button :icon="IconUpload" size="small" :disabled="busy || referencesLoading" @click="referenceFileInput?.click()">Tải ảnh lên</el-button>
+              <el-button v-if="context?.getCanvasImages" :icon="IconPhoto" size="small" :disabled="busy || referencesLoading" @click="loadCanvasImages">Chọn ảnh Canvas</el-button>
               <input ref="referenceFileInput" type="file" accept="image/*" multiple hidden @change="uploadReferences" />
             </div>
             <label v-if="canvasImages.length" class="canvasImages">Ảnh từ Canvas
@@ -114,28 +58,110 @@
               </el-select>
             </label>
             <ul v-if="extraReferences.length" class="referenceList">
-              <li v-for="image in extraReferences" :key="image.path">
-                <span :title="image.label">{{ image.label }}</span>
-                <el-button text size="small" :aria-label="`Bỏ ảnh ${image.label}`" :disabled="busy" @click="removeReference(image.path)">Bỏ</el-button>
+              <li v-for="(image, index) in extraReferences" :key="image.path">
+                <button type="button" class="referencePreview" :title="image.label" :aria-label="`Xem ảnh ${image.label}`"
+                  :disabled="!referenceUrls.get(image.path)" @click="inspectedReference = image.path">
+                  <img v-if="referenceUrls.get(image.path)" :src="referenceUrls.get(image.path)" alt="" />
+                  <component v-else :is="IconPhoto" :size="24" aria-hidden="true" />
+                </button>
+                <span :title="image.label">Ảnh {{ index + 1 }}</span>
+                <el-button class="removeReference" circle size="small" :icon="IconX" :aria-label="`Bỏ ảnh ${image.label}`"
+                  :disabled="busy" @click="removeReference(image.path)" />
               </li>
             </ul>
             <p v-if="referenceLimitError" class="retakeError" role="alert">{{ referenceLimitError }}</p>
           </section>
-          <div class="retakePrompt"><span>Bạn muốn sửa gì trong cảnh này?</span>
-            <promptInput v-model="promptModel" v-model:text="prompt" :references="referenceMentions" :materials="[]" :selectAsset="context?.pickAssets ? selectPromptAsset : undefined" :disabled="busy"
-              ariaLabel="Bạn muốn sửa gì trong cảnh này?" placeholder="Mô tả phần cần sửa. Gõ @ để chèn tham chiếu." />
-          </div>
-          <el-checkbox v-model="keepAudio" :disabled="busy">Giữ âm thanh gốc</el-checkbox>
-        </template>
-        <p v-else-if="replacementDuration" class="retakeStatus">Clip AI {{ replacementDuration.toFixed(2) }} giây · Thời lượng ghép {{ length.toFixed(2) }} giây</p>
-      </template>
+        </section>
+        <div class="retakeTools">
+          <section class="retakeCard retakeMedia" aria-label="Xem và cắt video">
+            <section v-if="preview.src.value" class="sourcePreview" aria-label="Video nguồn">
+              <header class="retakeSectionHeading">
+                <div><strong>Video nguồn</strong><span v-if="duration" class="retakeMeta">{{ duration.toFixed(2) }} giây</span></div>
+                <el-button size="small" :icon="IconMaximize" @click="zoomVisible = true">Phóng to</el-button>
+              </header>
+              <div v-if="zoomVisible" class="zoomPlaceholder">Đang xem video phóng to</div>
+              <teleport :to="zoomTarget ?? 'body'" :disabled="!zoomVisible || !zoomTarget">
+                <video ref="player" class="sourceVideo" :src="preview.src.value" controls playsinline preload="metadata"
+                  @loadedmetadata="readVideo" @timeupdate="stopAtBoundary" @seeking="syncPlayhead" @error="preview.handleError" />
+              </teleport>
+            </section>
+            <section v-if="duration" class="timelineSection" aria-label="Chọn đoạn cần tạo lại">
+              <div class="timeline">
+                <videoFilmstrip :src="preview.src.value" :duration="duration" />
+                <div class="timelineOutside" :style="{ width: start / duration * 100 + '%' }" />
+                <div class="timelineOutside after" :style="{ width: (1 - end / duration) * 100 + '%' }" />
+                <div class="timelineSelection" :style="{ left: start / duration * 100 + '%', right: (1 - end / duration) * 100 + '%' }" />
+                <div class="playhead" :style="{ left: playhead / duration * 100 + '%' }" />
+                <input type="range" min="0" :max="duration" step="0.01" :value="start" aria-label="Mốc đầu"
+                  :disabled="busy || !!pending" @input="updateBoundary('start', $event)" />
+                <input type="range" min="0" :max="duration" step="0.01" :value="end" aria-label="Mốc cuối"
+                  :disabled="busy || !!pending" @input="updateBoundary('end', $event)" />
+              </div>
+              <div class="rangeControls">
+                <label>Bắt đầu (giây)<input type="number" min="0" :max="duration" step="0.01" :value="start.toFixed(2)"
+                  :disabled="busy || !!pending" @change="updateBoundary('start', $event)" /></label>
+                <label>Kết thúc (giây)<input type="number" min="0" :max="duration" step="0.01" :value="end.toFixed(2)"
+                  :disabled="busy || !!pending" @change="updateBoundary('end', $event)" /></label>
+              </div>
+              <div class="retakeSectionHeading">
+                <span class="retakeMeta">{{ length.toFixed(2) }} giây được chọn</span>
+                <div class="retakeButtons">
+                  <el-button size="small" :icon="IconPlayerPlay" :disabled="!validRange || busy" @click="playRange">Xem đoạn chọn</el-button>
+                  <el-button v-if="!pending && !prepared" size="small" :disabled="busy || !validRange" @click="preparePreview">Xem khung đầu/cuối</el-button>
+                </div>
+              </div>
+            </section>
+
+            <section v-if="prepared" class="boundaryFrames" aria-label="Ảnh đầu và ảnh cuối">
+              <figure><img v-if="mediaUrls.first" :src="mediaUrls.first" alt="Khung hình đầu của đoạn đã cắt" /><figcaption><a v-if="mediaUrls.first" :href="mediaUrls.first" download="khungDau.jpg">Tải khung đầu</a></figcaption></figure>
+              <figure><img v-if="mediaUrls.last" :src="mediaUrls.last" alt="Khung hình cuối của đoạn đã cắt" /><figcaption><a v-if="mediaUrls.last" :href="mediaUrls.last" download="khungCuoi.jpg">Tải khung cuối</a></figcaption></figure>
+              <a v-if="mediaUrls.clip" :href="mediaUrls.clip" download="doanGoc.mp4">Tải đoạn gốc đã cắt</a>
+            </section>
+
+            <p v-if="pending && replacementDuration" class="retakeMeta">Clip AI {{ replacementDuration.toFixed(2) }} giây · Thời lượng ghép {{ length.toFixed(2) }} giây</p>
+          </section>
+          <section v-if="!pending" class="retakeCard retakeGeneration" aria-label="Thiết lập tạo lại đoạn">
+            <strong>Thiết lập AI</strong>
+            <section class="generationFields">
+              <label>Mô hình
+                <modelSelect v-model="modelKey" :empty="!models.length" :loading="modelsLoading" filterable :disabled="busy"
+                  placeholder="Chọn mô hình video của ToonFlow" @change="rememberModel">
+                  <el-option v-for="model in models" :key="getNodeModelKey(model)" :label="`${model.label} · ${model.providerLabel}`" :value="getNodeModelKey(model)">
+                    <span>{{ model.label }} · {{ model.providerLabel }}</span>
+                    <small v-if="!supportsRetake(model)" class="modelNote"> · Chưa hỗ trợ tham chiếu</small>
+                  </el-option>
+                </modelSelect>
+              </label>
+              <label>Cách gửi tham chiếu
+                <el-select v-model="referenceInput" :disabled="busy || !availableInputs.length" placeholder="Theo khả năng mô hình">
+                  <el-option v-for="input in availableInputs" :key="input" :label="inputLabels[input]" :value="input" />
+                </el-select>
+              </label>
+            </section>
+            <details v-if="selectedModel?.rules?.length">
+              <summary>Tùy chọn nhà cung cấp</summary>
+              <modelForm v-model="providerOptions" :rules="selectedModel.rules" :disabled="busy" />
+            </details>
+            <p v-if="modelsError" class="retakeStatus" role="alert">{{ modelsError }}</p>
+            <p v-else-if="!modelsLoading && !models.length" class="retakeStatus">Chưa có mô hình video trong cài đặt ToonFlow.</p>
+            <p v-else-if="selectedModel && !availableInputs.length" class="retakeStatus">Mô hình này chưa khai báo cách nhận ảnh hoặc video tham chiếu. Hãy chọn mô hình khác để tạo lại đoạn.</p>
+            <div v-if="modelsError || !selectedModel || !availableInputs.length" class="retakeButtons">
+              <el-button v-if="openModelSettings" size="small" :disabled="busy" @click="openModelSettings('mediaModel')">Cài đặt AI ảnh và video</el-button>
+              <el-button size="small" :loading="modelsLoading" :disabled="busy" @click="loadModels(true)">Tải lại mô hình</el-button>
+            </div>
+            <p v-if="referenceInput === 'clip'" class="retakeStatus">Mô hình nhận đoạn video đã cắt. Hai ảnh chỉ dùng để xem trước.</p>
+            <p v-if="referenceInput === 'firstImage'" class="retakeStatus">Mô hình nhận một ảnh tham chiếu. Khung hình cuối chỉ dùng để xem trước.</p>
+            <p v-if="plan" class="retakeMeta">Đoạn yêu cầu {{ length.toFixed(2) }} giây<span v-if="plan.duration && Math.abs(plan.duration - length) > 0.01"> · Mô hình nhận {{ plan.duration }} giây</span></p>
+            <el-checkbox v-model="keepAudio" :disabled="busy">Giữ âm thanh gốc</el-checkbox>
+          </section>
+        </div>
+      </div>
     </div>
     <template #footer>
       <el-button v-if="busy" @click="stopWaiting">Dừng chờ</el-button>
       <el-button v-if="busy && pending" type="primary" @click="closeInBackground">Đóng và chạy ngầm</el-button>
       <el-button v-else-if="!busy" @click="visible = false">Đóng</el-button>
       <template v-if="!result && !pending">
-        <el-button :disabled="busy || !validRange || !!prepared" @click="preparePreview">Xem khung đầu/cuối</el-button>
         <el-button type="primary" :disabled="busy || referencesLoading || modelsLoading || !!modelsError || !validRange || !plan || !prompt.trim()" @click="submit">Tạo lại và ghép</el-button>
       </template>
       <template v-else-if="pending && !result && !busy">
@@ -145,11 +171,17 @@
       </template>
     </template>
   </el-dialog>
+  <el-dialog v-if="visible" v-model="zoomVisible" class="retakeZoomDialog" title="Xem video nguồn" width="min(920px, calc(100vw - 24px))" alignCenter appendToBody>
+    <div ref="zoomTarget" class="zoomTarget" />
+  </el-dialog>
+  <el-image-viewer v-if="visible && inspectedReference && referenceUrls.get(inspectedReference)"
+    :urlList="[referenceUrls.get(inspectedReference)!]" teleported @close="inspectedReference = undefined" />
 </template>
 
 <script setup lang="ts">
-import { computed, inject, onScopeDispose, ref, shallowRef, watch } from "vue";
-import { ElButton, ElCheckbox, ElDialog, ElMessage, ElOption, ElSelect } from "element-plus";
+import { computed, inject, onScopeDispose, ref, shallowReactive, shallowRef, watch } from "vue";
+import { ElButton, ElCheckbox, ElDialog, ElImageViewer, ElMessage, ElOption, ElSelect } from "element-plus";
+import { IconFolder, IconMaximize, IconPhoto, IconPlayerPlay, IconUpload, IconX } from "@tabler/icons-vue";
 import { createBrowserFfmpeg } from "@toonflow/ffmpeg/browser";
 import { findNodeModel, getNodeModelIdentity, getNodeModelKey, useNodeAi, useNodeModelMemory, type NodeMediaModel, type NodeVideoResult } from "@toonflow/nodes-scaffold/nodeAi";
 import { uploadNodeFile, type WorkspaceFiles } from "@toonflow/nodes-scaffold/workspaceFiles";
@@ -185,9 +217,13 @@ const sourceName = computed(() => source.value?.name || source.value?.url.split(
 const fileInput = ref<HTMLInputElement>();
 const referenceFileInput = ref<HTMLInputElement>();
 const extraReferences = shallowRef<StudioReference[]>([]);
+const referenceUrls = shallowReactive(new Map<string, string>());
+const inspectedReference = ref<string>();
 const canvasImages = shallowRef<StudioReference[]>([]);
 const referencesLoading = ref(false);
 const player = ref<HTMLVideoElement>();
+const zoomVisible = ref(false);
+const zoomTarget = ref<HTMLElement>();
 const mergedPlayer = ref<HTMLVideoElement>();
 const duration = ref(0);
 const start = ref(0);
@@ -243,6 +279,7 @@ const referenceMentions = computed<ReferenceMention[]>(() => {
   });
   return [...boundaries, ...extraReferences.value.map((image, index) => ({
     id: `extra:${image.path}`, name: image.label, value: `{{ref ${boundaries.length + index + 1}}}`, dataType: "IMAGE",
+    label: `Ảnh ${index + 1}`, avatar: referenceUrls.get(image.path),
   }))];
 });
 const plan = computed(() => selectedModel.value && validRange.value && referenceInput.value
@@ -254,6 +291,42 @@ watch(availableInputs, options => {
 });
 watch(selectedModel, model => { providerOptions.value = model ? getModelFormValues(model, {}) : {}; });
 watch([start, end, source], () => { prepared.value = undefined; stopAt = undefined; });
+watch(visible, open => {
+  if (open) return;
+  zoomVisible.value = false;
+  inspectedReference.value = undefined;
+});
+const referencePreviews = new Map<string, () => void>();
+watch([visible, context, extraReferences], ([open, ctx, images], [, previousContext]) => {
+  const displayed = open && ctx ? images : [];
+  const paths = new Set(displayed.map(image => image.path));
+  for (const [path, dispose] of referencePreviews) {
+    if (ctx === previousContext && paths.has(path)) continue;
+    dispose();
+    referencePreviews.delete(path);
+    referenceUrls.delete(path);
+  }
+  if (!ctx) return;
+  for (const { path, mimeType } of displayed) {
+    if (referencePreviews.has(path)) continue;
+    const handle = ctx.files.acquireUrl?.(path, mimeType);
+    let active = true;
+    let objectUrl = "";
+    referencePreviews.set(path, () => {
+      active = false;
+      handle?.release();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    });
+    const url = handle?.url ?? ctx.files.read(path).then(bytes => {
+      if (!active) return "";
+      return objectUrl = URL.createObjectURL(new Blob([bytes], { type: mimeType }));
+    });
+    void url.then(value => { if (active) referenceUrls.set(path, value); }).catch(() => {
+      // ACT: ảnh xem trước lỗi không làm mất tham chiếu đã đính kèm.
+    });
+  }
+});
+onScopeDispose(() => { for (const dispose of referencePreviews.values()) dispose(); });
 function bindMediaUrl(key: string, path: () => string | undefined, mime: () => string) {
   watch([visible, context, path, mime], async ([open, ctx, file, contentType], _, cleanup) => {
     mediaUrls.value[key] = "";
@@ -684,8 +757,21 @@ defineExpose({ open, close: () => { visible.value = false; }, visible });
 :global(.videoRetakeDialog .el-dialog__footer) { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 :global(.videoRetakeDialog .el-dialog__footer .el-button) { margin-left: 0; }
 .retakePanel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
-.sourcePreview, .retakeHeader { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
-.sourcePreview > video { width: 100%; max-height: min(29dvh, 260px); background: #111318; border-radius: 10px; }
+.retakeHeader { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding-bottom: 12px; border-bottom: 1px solid var(--el-border-color-lighter); }
+.retakeHeader:has(.projectJobs) { grid-template-columns: minmax(0, 1fr) minmax(230px, 37%); align-items: end; }
+.retakeLayout { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 16px; }
+.retakeWaiting { grid-template-columns: minmax(0, 540px); justify-content: center; }
+.retakeTools { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-content: start; }
+.retakeCard { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 10px; padding: 12px; border: 1px solid var(--el-border-color-light); border-radius: 10px; }
+.retakeComposer { display: flex; flex-direction: column; gap: 16px; padding: 16px; }
+.retakeSectionHeading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 10px; }
+.retakeSectionHeading > div { display: flex; align-items: center; gap: 7px; }
+.retakeMeta { margin: 0; color: var(--el-text-color-secondary); font-size: 12px; }
+.sourcePreview { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.sourceVideo, .zoomPlaceholder { display: block; width: 100%; height: clamp(134px, 20dvh, 174px); border-radius: 8px; object-fit: contain; background: #111318; }
+.zoomPlaceholder { display: grid; place-items: center; padding: 12px; color: #e1e4ec; }
+.zoomTarget > .sourceVideo { height: min(70dvh, 620px); }
+.retakeGeneration details > summary { cursor: pointer; }
 .retakeResult > video { width: 100%; max-height: 48dvh; background: #111318; border-radius: 10px; }
 .sourceActions, .rangeControls, .retakeButtons { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .sourceActions > strong { flex: 1 1 12rem; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -693,33 +779,49 @@ defineExpose({ open, close: () => { visible.value = false; }, visible });
 .projectJobs { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 5px; }
 .projectJobs select { width: 100%; min-width: 0; text-overflow: ellipsis; font: inherit; }
 .timelineSection { display: grid; gap: 10px; }
-.timeline { height: 58px; position: relative; margin-inline: 8px; }
+.timeline { height: 46px; position: relative; margin-inline: 8px; }
 .timelineOutside, .timelineSelection { position: absolute; inset-block: 0; pointer-events: none; }
 .timelineOutside { left: 0; background: #131722aa; }
 .timelineOutside.after { left: auto; right: 0; }
 .timelineSelection { border-block: 2px solid var(--el-color-primary); background: #3490ff24; }
 .playhead { position: absolute; inset-block: 0; border-left: 2px solid white; pointer-events: none; }
 .timeline input { position: absolute; inset: 0 -8px; width: calc(100% + 16px); margin: 0; pointer-events: none; appearance: none; background: transparent; }
-.timeline input::-webkit-slider-thumb { appearance: none; pointer-events: auto; width: 16px; height: 58px; border-radius: 5px; background: var(--el-color-primary); cursor: ew-resize; }
-.timeline input::-moz-range-thumb { pointer-events: auto; width: 16px; height: 58px; border: 0; border-radius: 5px; background: var(--el-color-primary); cursor: ew-resize; }
+.timeline input::-webkit-slider-thumb { appearance: none; pointer-events: auto; width: 16px; height: 46px; border-radius: 5px; background: var(--el-color-primary); cursor: ew-resize; }
+.timeline input::-moz-range-thumb { pointer-events: auto; width: 16px; height: 46px; border: 0; border-radius: 5px; background: var(--el-color-primary); cursor: ew-resize; }
 .rangeControls input, .projectJobs select { padding: 5px 8px; border: 1px solid var(--el-border-color); color: var(--el-text-color-primary); background: var(--el-bg-color); border-radius: 6px; }
-.rangeControls input { width: 78px; margin-left: 5px; }
-.boundaryFrames, .generationFields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.rangeControls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.rangeControls label { display: flex; align-items: center; justify-content: space-between; gap: 5px; font-size: 12px; }
+.rangeControls input { width: min(78px, 45%); min-width: 55px; font: inherit; }
+.boundaryFrames { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.generationFields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .boundaryFrames figure { display: grid; margin: 0; place-items: center; padding: 6px; background: var(--el-fill-color-light); border-radius: 8px; }
 .boundaryFrames img { max-width: 100%; max-height: 94px; object-fit: contain; }
 .generationFields label, .retakePrompt, .canvasImages { display: grid; gap: 5px; min-width: 0; }
-.retakeReferences { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 10px; border: 1px solid var(--el-border-color-light); border-radius: 8px; }
-.referenceList { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
-.referenceList li { display: flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; padding-left: 8px; background: var(--el-fill-color-light); border-radius: 6px; }
-.referenceList span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.retakeReferences { display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px; padding-top: 12px; border-top: 1px solid var(--el-border-color-lighter); }
+.referenceList { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.referenceList li { position: relative; display: grid; gap: 4px; width: 75px; min-width: 0; }
+.referenceList li > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--el-text-color-secondary); font-size: 12px; }
+.referencePreview { display: grid; place-items: center; width: 100%; aspect-ratio: 1; padding: 0; border: 1px solid var(--el-border-color-lighter); border-radius: 7px; overflow: hidden; background: var(--el-fill-color-light); color: var(--el-text-color-secondary); cursor: zoom-in; }
+.referencePreview:disabled { cursor: default; }
+.referencePreview img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.removeReference { position: absolute; top: 3px; right: 3px; margin: 0; box-shadow: var(--el-box-shadow-light); }
 .modelNote { color: var(--el-text-color-secondary); }
-.retakePrompt :deep(.promptInputWrap) { margin: 0; }
+.retakePrompt { flex: 1; grid-template-rows: auto minmax(170px, 1fr); gap: 8px; }
+.retakePrompt :deep(.promptInputWrap) { display: grid; margin: 0; min-width: 0; }
+.retakePrompt :deep(.promptInput) { min-width: 0; padding: 9px; border: 1px solid var(--el-border-color-light); border-radius: 8px; }
+.retakePrompt :deep(.promptInput:focus-within) { border-color: var(--el-color-primary); }
+.retakePrompt :deep(.chat-rich-text) { min-height: 100% !important; }
+.retakePrompt :deep(.chat-placeholder-wrap) { box-sizing: border-box; padding: 9px; }
 .retakeStatus, .retakeError { margin: 0; }
 .retakeError { color: var(--el-color-danger); overflow-wrap: anywhere; }
 .retakeResult { display: grid; gap: 12px; }
 .retakeButtons :deep(.el-button), .rangeControls :deep(.el-button) { margin-left: 0; }
-@media (max-width: 600px) {
-  .generationFields { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 760px) {
+  .retakeLayout, .retakeHeader:has(.projectJobs) { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 455px) {
+  .rangeControls label { display: grid; }
+  .rangeControls input { width: 100%; min-width: 0; }
   .sourceActions > strong { flex-basis: 100%; }
 }
 </style>
