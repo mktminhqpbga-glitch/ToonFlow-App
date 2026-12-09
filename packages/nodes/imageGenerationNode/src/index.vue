@@ -96,7 +96,7 @@
             :disabled="generating || deleting || !selectedModel" />
           <el-button v-if="editor?.mode === 'inpaint'" class="confirmButton" type="primary" :icon="IconCheck" :loading="editor.busy" :disabled="deleting || uploading || !generationPrompt" @click="confirmInpaint().catch(error => showNodeError(error, '重绘节点创建失败'))">确认</el-button>
           <div v-else class="generationActions">
-            <mediaPrice v-if="priceInput" :quote="mediaQuote" />
+            <mediaPrice v-if="priceInput" :quote="mediaQuote" compact />
             <el-button
               class="sendButton"
               :icon="running ? IconPlayerStop : IconArrowUp"
@@ -174,7 +174,7 @@ data.value.inpaintPrompt ??= "";
 data.value.inpaintPromptModel ??= [];
 data.value.model ??= "";
 data.value.size ??= "";
-data.value.ratio ??= "16:9";
+data.value.ratio ??= "";
 data.value.other ??= {};
 const { refList, referenceMentions, materialMentions, selectMaterialReference, selectAssetReference, attachCharacterReference, pickCharacterReference, setReferencePreview, removeReference } = useNodeReferences();
 const models = shallowRef<NodeMediaModel[]>([]);
@@ -205,7 +205,7 @@ let generation: Promise<void> | undefined;
 let modelsRequest: Promise<void> | undefined;
 const selectedModel = useNodeModelSelection(models, computed({ get: () => data.value.model, set: value => { data.value.model = value; } }));
 const modelMemory = useNodeModelMemory("image");
-const { sizeOptions, ratioOptions } = useImageModelForm(data, selectedModel);
+const { sizeOptions, ratioOptions, selectedSize } = useImageModelForm(data, selectedModel, false);
 const modelGroups = computed(() => groupNodeModels(models.value));
 const generationPrompt = computed(() =>
   [
@@ -223,8 +223,8 @@ const generationInput = computed<Omit<NodeImageRequest, "directory"> | undefined
   const input = {
     ...getNodeModelIdentity(choice),
     prompt: generationPrompt.value,
-    size: data.value.size,
-    ratio: data.value.ratio,
+    size: selectedSize.value || undefined,
+    ratio: data.value.ratio || undefined,
     other: Object.keys(data.value.other).length ? { ...data.value.other } : undefined,
     outputDirectory: `assets/${id}`,
     images: references.flatMap(item => item.dataType === "IMAGE" && item.value ? [{ path: item.value.url, mimeType: item.value.mimeType }] : []),
@@ -458,7 +458,7 @@ function getConfig() {
     config: {
       providerId: selectedModel.value?.providerId ?? "",
       modelId: selectedModel.value?.modelId ?? "",
-      size: data.value.size,
+      size: selectedSize.value,
       ratio: data.value.ratio,
       other: { ...data.value.other },
     },
@@ -468,7 +468,7 @@ function getConfig() {
 
 nodeTools.register({
   name: "getConfig",
-  description: "读取此图片生成节点的当前模型、分辨率、比例、自定义配置 other 及可选图片模型能力，models 中的 rules 声明自定义字段，不含密钥；未声明分辨率或比例时分别使用 2K、16:9",
+  description: "读取此图片生成节点的当前模型、分辨率、比例、自定义配置 other 及可选图片模型能力，models 中的 rules 声明自定义字段，不含密钥；分辨率或比例为空时由模型决定",
   parameters: z.strictObject({}),
   async execute(_args, { signal }) {
     signal?.throwIfAborted();
@@ -582,11 +582,12 @@ nodeTools.register({
     display: flex;
     align-items: center;
     justify-content: flex-start;
-    gap: 12px;
+    gap: 8px;
 
     .modelSelect {
-      width: 280px;
-      min-width: 0;
+      flex: 1 1 100px;
+      max-width: 280px;
+      min-width: 64px;
 
       &:deep(.el-select__wrapper) {
         gap: 6px;
@@ -601,6 +602,7 @@ nodeTools.register({
     .generationActions {
       display: flex;
       align-items: center;
+      flex-shrink: 0;
       gap: 8px;
       margin-left: auto;
 

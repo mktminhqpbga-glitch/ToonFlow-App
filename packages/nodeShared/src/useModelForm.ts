@@ -1,7 +1,7 @@
 import { computed, watch, type Ref } from "vue";
 import formCreate, { type Rule } from "@form-create/element-ui";
 import { findNodeModel, type NodeMediaModel } from "@toonflow/nodes-scaffold/runtime";
-import { imageRatioOptions, imageSizeOptions } from "@toonflow/providers";
+import { imageRatioOptions, imageSizeMatchesRatio, imageSizeOptions } from "@toonflow/providers";
 
 export function useModelForm(data: Ref<{ model: string; other: Record<string, unknown> }>, model: Ref<NodeMediaModel | undefined>, preserve: string[] = []) {
   let previousModel = data.value.model;
@@ -29,17 +29,18 @@ export function getModelFormValues(model: NodeMediaModel, values: Record<string,
   return Object.fromEntries([...fields].map(([field, value]) => [field, Object.hasOwn(nextValues, field) ? nextValues[field] : value]));
 }
 
-export function useImageModelForm(data: Ref<{ model: string; other: Record<string, unknown>; size: string; ratio: string }>, model: Ref<NodeMediaModel | undefined>) {
+export function useImageModelForm(data: Ref<{ model: string; other: Record<string, unknown>; size: string; ratio: string }>, model: Ref<NodeMediaModel | undefined>, useDefaults = true) {
   useModelForm(data, model, ["quality"]);
   const sizeOptions = computed(() => imageSizeOptions(model.value, data.value.size));
   const ratioOptions = computed(() => imageRatioOptions(model.value, data.value.ratio));
-  watch(model, choice => {
+  const selectedSize = computed(() => imageSizeMatchesRatio(data.value.size, data.value.ratio) ? data.value.size : "");
+  if (useDefaults) watch(model, choice => {
     if (!choice) return;
     // Giữ lựa chọn đã lưu; giá trị chưa được mô hình khai báo sẽ gửi qua prompt.
     if (!data.value.size) data.value.size = choice.imageSizes?.[0] || "2K";
     if (!data.value.ratio) data.value.ratio = choice.imageRatios?.[0] || "16:9";
   }, { flush: "sync" });
-  return { sizeOptions, ratioOptions };
+  return { sizeOptions, ratioOptions, selectedSize };
 }
 
 function collectFields(rules: unknown, fields: Map<string, unknown>) {

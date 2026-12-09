@@ -2,6 +2,25 @@ type ImageCapabilities = { imageRatios?: readonly string[]; imageSizes?: readonl
 const ratios = ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "21:9"];
 const sizes = ["1K", "2K", "4K"];
 export const imageQualityChoices = [{ value: "low", label: "Thấp" }, { value: "medium", label: "Trung bình" }, { value: "high", label: "Cao" }];
+
+export function imageSizeRatio(size?: string) {
+  const dimensions = size?.trim().match(/^([1-9]\d{0,7})\s*[x×]\s*([1-9]\d{0,7})$/i);
+  if (!dimensions) return;
+  const width = Number(dimensions[1]);
+  const height = Number(dimensions[2]);
+  let divisor = width;
+  let remainder = height;
+  while (remainder) [divisor, remainder] = [remainder, divisor % remainder];
+  return `${width / divisor}:${height / divisor}`;
+}
+
+export function imageSizeMatchesRatio(size?: string, ratio?: string) {
+  const fixedRatio = imageSizeRatio(size);
+  if (!fixedRatio || !ratio) return true;
+  const [width, height] = fixedRatio.split(":").map(Number);
+  const [ratioWidth, ratioHeight] = ratio.split(":").map(Number);
+  return width! * ratioHeight! === height! * ratioWidth!;
+}
 export function imageSettingRule(model: ImageCapabilities | undefined, field: string): Record<string, unknown> | undefined {
   function find(rules: readonly unknown[] | undefined): Record<string, unknown> | undefined {
     for (const item of rules ?? []) {
@@ -32,10 +51,13 @@ export function imagePromptSettings(model: ImageCapabilities | undefined, reques
 /** Resolve once before submission; never retry a provider request to change transport. */
 export function resolveImageSettings<T extends { prompt: string; ratio?: string; size?: string; other?: Record<string, unknown> }>(model: ImageCapabilities | undefined, request: T) {
   if (typeof request.other?.quality === "string" && (request.other.quality.length > 64 || /[\u0000-\u001f\u007f]/.test(request.other.quality))) throw new Error("Giá trị chất lượng ảnh không hợp lệ; tối đa 64 ký tự trên một dòng.");
-  const fallback = imagePromptSettings(model, request);
   const other = { ...request.other };
+  const size = imageSizeMatchesRatio(request.size, request.ratio) ? request.size : undefined;
+  if (!size && typeof other.size === "string" && !imageSizeMatchesRatio(other.size, request.ratio)) delete other.size;
+  const fallback = imagePromptSettings(model, { ...request, size });
   for (const { field } of fallback) delete other[field];
-  for (const field of ["ratio", "size"] as const) if (request[field] && imageSettingRule(model, field) && imageSettingViaApi(model, field, request[field])) other[field] = request[field];
+  if (request.ratio && imageSettingRule(model, "ratio") && imageSettingViaApi(model, "ratio", request.ratio)) other.ratio = request.ratio;
+  if (size && imageSettingRule(model, "size") && imageSettingViaApi(model, "size", size)) other.size = size;
   const labels = { ratio: "Tỷ lệ khung hình", size: "Độ phân giải mong muốn", quality: "Chất lượng hình ảnh" };
   const instructions = fallback.map(({ field, value }) => `${labels[field]}: ${value}${field === "quality" ? ` (${imageQualityChoices.find(item => item.value === value)?.label || value})` : ""}.`);
   const prompt = instructions.length ? `${request.prompt}\n\nTHÔNG SỐ ĐẦU RA NGƯỜI DÙNG ĐÃ CHỌN\n${instructions.join("\n")}\nÁp dụng các yêu cầu này cho ảnh mới; không đổi sang thông số mặc định hoặc thông số của ảnh tham chiếu.` : request.prompt;
@@ -43,7 +65,7 @@ export function resolveImageSettings<T extends { prompt: string; ratio?: string;
   return { ...request,
     prompt,
     ratio: fallback.some(item => item.field === "ratio") ? undefined : request.ratio,
-    size: fallback.some(item => item.field === "size") ? undefined : request.size,
+    size: fallback.some(item => item.field === "size") ? undefined : size,
     quality: typeof other.quality === "string" && imageSettingViaApi(model, "quality", other.quality) ? other.quality : undefined,
     other,
   };

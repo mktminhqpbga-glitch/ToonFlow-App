@@ -9,7 +9,7 @@
       </el-option-group>
     </modelSelect>
     <el-popover trigger="click" placement="top" :width="360" :disabled="busy || !selectedModel" :showArrow="false">
-      <template #reference><el-button class="sizeButton" text :disabled="busy || !selectedModel" :aria-label="`${label}输出设置`">{{ settings.ratio || '比例' }} · {{ settings.size || '分辨率' }}</el-button></template>
+      <template #reference><el-button class="sizeButton" text :disabled="busy || !selectedModel" :aria-label="`${label}输出设置`">{{ settings.ratio || '比例' }} · {{ selectedSize || '分辨率' }}</el-button></template>
       <div class="variationSettings nodrag nopan nowheel" @pointerdown.stop @mousedown.stop @wheel.stop @keydown.stop>
         <imageOutputOptions v-model:size="settings.size" v-model:ratio="settings.ratio" v-model:other="settings.other" :model="selectedModel" :sizes="sizeOptions" :ratios="ratioOptions" :disabled="busy" @update:ratio="ratioFromSource = false" />
       </div>
@@ -53,7 +53,7 @@ const modelsLoading = ref(false);
 const busy = computed(() => props.disabled || generating.value);
 const modelGroups = computed(() => groupNodeModels(models.value));
 const selectedModel = useNodeModelSelection(models, computed({ get: () => props.settings.model, set: value => { props.settings.model = value; } }));
-const { sizeOptions, ratioOptions } = useImageModelForm(computed(() => props.settings), selectedModel);
+const { sizeOptions, ratioOptions, selectedSize } = useImageModelForm(computed(() => props.settings), selectedModel);
 let generationController: AbortController | undefined;
 let disposed = false;
 let inheritModelConfig = true;
