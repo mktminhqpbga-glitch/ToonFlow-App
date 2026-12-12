@@ -34,7 +34,7 @@
             <el-button size="small" type="primary" :icon="IconUpload" :loading="installing" aria-label="安装本地插件" @click="pluginFileInput?.click()">
               安装插件
             </el-button>
-            <input ref="pluginFileInput" type="file" :accept="agentMarketEnabled ? '.ext.js,.umd.js,.tool.js,.agent.zip,.zip,.md,.tar,.tar.gz,.tgz' : '.ext.js,.umd.js,.tool.js,.zip,.md,.tar,.tar.gz,.tgz'" hidden @change="installFile" />
+            <input ref="pluginFileInput" type="file" accept=".js,.zip,.md,.tar,.gz,.tgz" hidden @change="installFile" />
             <template v-if="agentMarketEnabled && selectedType === 'agent'">
               <el-button size="small" :icon="IconLink" :disabled="loading || !canManageAgents" @click="agentConnectVisible = true">连接远程 Agent</el-button>
               <el-button size="small" :icon="IconSettings" :disabled="loading || !canManageAgents" @click="a2aSettingsVisible = true">A2A 服务</el-button>
