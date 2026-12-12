@@ -1,11 +1,11 @@
 <template>
   <div class="promptInputWrap nodrag nopan nowheel">
-    <el-button v-if="expandable" class="expandButton" :icon="IconMaximize" text circle title="Mở rộng trình chỉnh sửa prompt" aria-label="Mở rộng trình chỉnh sửa prompt" @mousedown.prevent @click.stop="expanded = true" />
+    <el-button v-if="expandable" class="expandButton" :icon="IconMaximize" :disabled="disabled" text circle title="展开编辑提示词" aria-label="展开编辑提示词" @mousedown.prevent @click.stop="expanded = true" />
     <teleport :to="expandedTarget || 'body'" :disabled="!expanded || !expandedTarget">
       <div ref="senderElement" class="promptInput nodrag nopan nowheel" :class="{ expandedInput: expanded }" @keydown.capture="handleMentionKey" @click.capture="previewReference" />
     </teleport>
   </div>
-  <el-dialog v-if="expandable" v-model="expanded" class="promptEditorDialog" title="Prompt tạo nội dung" width="80%" alignCenter appendToBody :closeOnClickModal="false" @opened="sender?.focus('mark')" @close="expanded = false" @closed="sender?.focus('mark')">
+  <el-dialog v-if="expandable" v-model="expanded" class="promptEditorDialog" title="生成提示词" width="80%" alignCenter appendToBody :closeOnClickModal="false" @opened="sender?.focus('mark')" @close="expanded = false" @closed="sender?.focus('mark')">
     <div ref="expandedTarget" class="promptExpandedTarget nodrag nopan nowheel" @pointerdown.stop @mousedown.stop @dblclick.stop />
   </el-dialog>
   <el-image-viewer v-if="previewUrl" :urlList="[previewUrl]" teleported @close="previewReferenceId = undefined" />
@@ -15,6 +15,7 @@
       ref="mentionMenu"
       :references="references"
       :materials="materials ?? []"
+      :showCharacters="!!attachCharacter"
       :query="mentionQuery"
       :anchor="mentionAnchor"
       :zIndex="mentionZIndex"
@@ -22,6 +23,7 @@
       :hasAssetLibrary="!!selectAsset"
       @select="id => chooseReference(() => references.find(item => item.id === id))"
       @selectMaterial="id => chooseReference(() => selectMaterial?.(id))"
+      @selectCharacter="image => chooseReference(() => attachCharacter?.(image))"
       @selectAsset="chooseReference(() => selectAsset?.())"
       @close="dismissMentionMenu" />
   </teleport>
@@ -34,7 +36,9 @@ import { IconMaximize } from "@tabler/icons-vue";
 import xSender, { type AnyTagProps, type MentionItem } from "x-sender";
 import "x-sender/lib/XSender.css";
 import type { MaterialMention, ReferenceMention } from "../useNodeReferences";
-import { getPromptText } from "../promptText";
+import { useCharacterLibrary } from "../characterReferences";
+import type { StudioReference } from "../studioContext";
+import { getPromptText, promptReferencePattern } from "../promptText";
 import promptReferenceMenu from "./promptReferenceMenu.vue";
 
 type Reference = ReferenceMention;
@@ -42,12 +46,18 @@ const props = defineProps<{
   references: Reference[];
   materials?: MaterialMention[];
   selectMaterial?: (id: string) => Promise<Reference | undefined>;
+  attachCharacter?: (image: StudioReference) => Promise<Reference | undefined>;
   selectAsset?: () => Promise<Reference | undefined>;
   expandable?: boolean;
   placeholder?: string;
+  ariaLabel?: string;
+  disabled?: boolean;
 }>();
+const characterLibrary = useCharacterLibrary();
+const emit = defineEmits<{ referenceInserted: [] }>();
 const model = defineModel<AnyTagProps[][]>({ required: true });
 const text = defineModel<string>("text", { default: "" });
+const customMentionMenu = computed(() => props.materials !== undefined || !!props.selectAsset || !!props.attachCharacter);
 const senderElement = ref<HTMLElement>();
 const expanded = ref(false);
 const expandedTarget = ref<HTMLElement>();
@@ -81,7 +91,7 @@ async function dismissMentionMenu() {
 
 function updateMentionMenu() {
   const instance = sender;
-  if (!instance || props.materials === undefined || selectingReference.value || instance.chatEditor.isComposition) return;
+  if (!instance || !customMentionMenu.value || props.disabled || selectingReference.value || instance.chatEditor.isComposition) return;
   if (document.activeElement && mentionMenu.value?.contains(document.activeElement)) return;
   const selection = instance.getSelection();
   const editor = instance.chatElement.richText;
@@ -90,7 +100,12 @@ function updateMentionMenu() {
   if (cursor.instance?.type !== "Write") return closeMentionMenu();
   const before = cursor.instance.text.slice(0, cursor.offset);
   const start = before.lastIndexOf("@");
-  if (start < 0 || /\s/.test(before.slice(start + 1))) return closeMentionMenu();
+  if (start < 0) return closeMentionMenu();
+  const query = before.slice(start + 1);
+  if (/\s/.test(query) && (!props.attachCharacter || !query.trim() ||
+    !characterLibrary?.records.value.some(record => record.name.toLocaleLowerCase().startsWith(query.toLocaleLowerCase())))) {
+    return closeMentionMenu();
+  }
   const gridIndex = instance.chatEditor.NODES.indexOf(cursor.instance.context);
   const childIndex = cursor.instance.context.children.indexOf(cursor.instance);
   if (gridIndex < 0 || childIndex < 0) return closeMentionMenu();
@@ -98,7 +113,7 @@ function updateMentionMenu() {
   const range = selection.getRangeAt(0);
   const rect = range.getClientRects()[0] ?? editor.getBoundingClientRect();
   mentionAnchor.value = { left: rect.left, top: rect.top, bottom: rect.bottom };
-  mentionQuery.value = before.slice(start + 1);
+  mentionQuery.value = query;
   mentionTarget.value = expanded.value && expandedTarget.value ? expandedTarget.value : editor.closest<HTMLElement>(".el-dialog") ?? document.body;
   if (!mentionVisible.value) mentionZIndex.value = nextZIndex();
   mentionVisible.value = true;
@@ -107,7 +122,7 @@ function updateMentionMenu() {
 async function chooseReference(select: () => Reference | undefined | Promise<Reference | undefined>) {
   const instance = sender;
   const cursor = mentionCursor;
-  if (!instance || !cursor || selectingReference.value) return;
+  if (!instance || !cursor || props.disabled || selectingReference.value) return;
   selectingReference.value = true;
   closeMentionMenu();
   try {
@@ -115,7 +130,7 @@ async function chooseReference(select: () => Reference | undefined | Promise<Ref
     await nextTick();
     await instance.nextTick();
     if (resetTask) await resetTask;
-    if (sender !== instance) return;
+    if (sender !== instance || props.disabled) return;
     const current = instance.chatEditor.NODES[cursor.gridIndex]?.children[cursor.childIndex];
     if (current?.type !== "Write" || current.text !== cursor.text) return;
     current.focus(cursor.offset);
@@ -123,9 +138,11 @@ async function chooseReference(select: () => Reference | undefined | Promise<Ref
     const resolved = props.references.find(item => item.id === reference.id);
     if (!resolved) return;
     await instance.backspace(cursor.start - cursor.offset);
-    if (sender === instance) await instance.setHtml(referenceHtml(resolved));
+    if (sender !== instance) return;
+    await instance.setHtml(referenceHtml(resolved));
+    if (sender === instance) { syncModel(); emit("referenceInserted"); }
   } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : "Không thể tham chiếu tài nguyên");
+    ElMessage.error(error instanceof Error ? error.message : "引用素材失败");
   } finally {
     selectingReference.value = false;
   }
@@ -163,7 +180,7 @@ function normalizeModel(value: AnyTagProps[][]): AnyTagProps[][] {
   if (!value.length) return [[{ type: "Write", text: "" }]];
   return value.map(line => {
     const tags = line.flatMap((tag): AnyTagProps[] => {
-      if (tag.type === "Write") return tag.text.split(/(\{\{ref \d+\}\})/g).map(text => {
+      if (tag.type === "Write") return tag.text.split(promptReferencePattern).map(text => {
         const reference = props.references.find(item => item.value === text);
         return reference
           ? { type: "Custom", html: `<span style="display: inline-block;">${referenceHtml(reference)}</span>` }
@@ -202,7 +219,7 @@ function releaseNodeFocus(instance: xSender) {
 }
 
 function syncModel(value = sender?.getModel() ?? model.value) {
-  // 输入法组字时只同步Văn bản，等 compositionend 后再替换参考标签，保留正在编辑的 DOM。
+  // 输入法组字时只同步文本，等 compositionend 后再替换参考标签，保留正在编辑的 DOM。
   const next = sender?.chatEditor.isComposition ? value : normalizeModel(value);
   if (sender && JSON.stringify(sender.getModel()) !== JSON.stringify(next)) {
     const instance = sender;
@@ -273,8 +290,8 @@ watch(() => props.references, async (options) => {
   const instance = sender;
   if (!instance) return;
   instance.bus.emit(xSender.EventSet.EVENT_COMMON_DIALOG_CLOSE);
-  if (props.materials === undefined) instance.updateConfig({ mentionConfig: { dialogTitle: "Chọn ảnh/tài liệu tham chiếu", callEvery: false, options } });
-  // 等库将本帧的输入 DOM 写回模型后再更新参考，避免用旧Văn bản重建输入框。
+  if (!customMentionMenu.value) instance.updateConfig({ mentionConfig: { dialogTitle: "选择参考", callEvery: false, options } });
+  // 等库将本帧的输入 DOM 写回模型后再更新参考，避免用旧文本重建输入框。
   await instance.nextTick();
   if (sender === instance) syncModel();
 }, { deep: true });
@@ -288,11 +305,11 @@ watch(senderElement, (element, _previous, onCleanup) => {
   const initialModel: AnyTagProps[][] = model.value.length ? model.value : text.value.split("\n").map(text => [{ type: "Write", text }]);
   const instance = new xSender(element, {
     autoFocus: false,
-    placeholder: props.placeholder ?? "Mô tả phong cách muốn tạo; nhập @ để chọn tham chiếu",
+    placeholder: props.placeholder ?? "描述一下生成风格提示词，输入 @ 引用参考",
     chatStyle: { minHeight: "70px", maxHeight: "180px", fontSize: "14px", lineHeight: "1.6" },
     getPopupContainer: () => popup,
-    // ACT: XSender 1.4.6 不支持分组候选渲染，扩展Tham chiếu菜单由 Vue 管理，标签仍走编辑器公开 API。
-    ...(props.materials === undefined ? { mentionConfig: { dialogTitle: "Chọn ảnh/tài liệu tham chiếu", callEvery: false, options: props.references } } : {}),
+    // ACT: XSender 1.4.6 不支持分组候选渲染，扩展引用菜单由 Vue 管理，标签仍走编辑器公开 API。
+    ...(!customMentionMenu.value ? { mentionConfig: { dialogTitle: "选择参考", callEvery: false, options: props.references } } : {}),
     keyboardSendFun: () => false,
     keyboardWrapFun: event => event.key === "Enter" && !event.isComposing,
   });
@@ -335,18 +352,26 @@ watch(senderElement, (element, _previous, onCleanup) => {
   };
   const insertNodes = chatEditor.insertNodes.bind(chatEditor);
   chatEditor.insertNodes = async nodes => {
-    // 选区粘贴会先异步删除，再插入；Đóng输入框后不再创建并聚焦新节点。
+    // 选区粘贴会先异步删除，再插入；关闭输入框后不再创建并聚焦新节点。
     if (sender === instance && editor.isConnected) await insertNodes(nodes);
   };
   editor.setAttribute("role", "textbox");
-  editor.setAttribute("aria-label", "Prompt tạo nội dung");
+  editor.setAttribute("aria-label", props.ariaLabel || "生成提示词");
   editor.setAttribute("aria-multiline", "true");
+  const stopDisabledWatch = watch(() => props.disabled, disabled => {
+    editor.contentEditable = disabled ? "false" : "true";
+    editor.setAttribute("aria-disabled", String(!!disabled));
+    if (disabled) {
+      closeMentionMenu();
+      instance.bus.emit(xSender.EventSet.EVENT_COMMON_DIALOG_CLOSE);
+    }
+  }, { immediate: true });
   instance.bus.on("textPrompt", xSender.EventSet.EVENT_COMMON_CHANGE, () => {
     syncModel();
     updateMentionMenu();
   });
   syncModel(initialModel);
-  // ACT: XSender 1.4.6 默认复制标签名称；复用库截取的选区模型，仅覆盖纯Văn bản，保留富Văn bản粘贴。
+  // ACT: XSender 1.4.6 默认复制标签名称；复用库截取的选区模型，仅覆盖纯文本，保留富文本粘贴。
   const copyText = (event: ClipboardEvent) => {
     const copied = event.clipboardData?.getData("application/chat-nodes");
     if (copied) event.clipboardData?.setData("text/plain", getPromptText(JSON.parse(copied)));
@@ -378,6 +403,7 @@ watch(senderElement, (element, _previous, onCleanup) => {
   document.addEventListener("pointerdown", closeOutside, true);
   onCleanup(() => {
     stopExpandedWatch();
+    stopDisabledWatch();
     updateModel(instance.getModel());
     releaseNodeFocus(instance);
     sender = undefined;
@@ -391,7 +417,7 @@ watch(senderElement, (element, _previous, onCleanup) => {
     // ACT: 1.4.6 的 destroy 会删除排队回调仍需用到的字段；先走公开清理事件，库修复后可直接 destroy。
     instance.bus.offKeyEvent("textPrompt");
     instance.bus.emit(xSender.EventSet.EVENT_COMMON_DIALOG_CLOSE);
-    if (props.materials === undefined) instance.updateConfig({ mentionConfig: { dialogTitle: "Chọn ảnh/tài liệu tham chiếu", callEvery: false, options: [] } });
+    if (!customMentionMenu.value) instance.updateConfig({ mentionConfig: { dialogTitle: "选择参考", callEvery: false, options: [] } });
     instance.bus.emit(xSender.EventSet.EVENT_COMMON_DESTROY);
     popup.remove();
   });
@@ -499,6 +525,16 @@ function handleMentionKey(event: KeyboardEvent) {
   &.expandedInput {
     height: 100%;
     margin: 0;
+  }
+
+  // 最小高度加在滚动容器上，让编辑区撑满它，点击文字以外的空白也能聚焦。
+  &:deep(.chat-rich-text) {
+    display: flex;
+    flex-direction: column;
+  }
+
+  &:deep(.chat-rich-text > [contenteditable]) {
+    flex: 1 0 auto;
   }
 
   &:deep(.imageReference) {

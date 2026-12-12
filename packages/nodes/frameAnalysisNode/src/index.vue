@@ -1,6 +1,7 @@
 <template>
   <nodeSkeleton
     v-bind="nodeProps"
+    :titleDetail="metadata.width && metadata.height ? `${metadata.width}x${metadata.height}` : ''"
     v-model:bottomVisible="node.selected"
     :topVisible="node.selected"
     topWidth="max-content"
@@ -8,80 +9,87 @@
     :style="{ width: `${nodeWidth}px` }">
     <template #top>
       <el-card class="mediaToolbar" shadow="never" :bodyStyle="{ padding: '6px', display: 'flex', alignItems: 'center' }">
-        <el-button :icon="IconTransfer" text :disabled="busy || connected" @click="fileInput?.click()" title="Thay video" aria-label="Thay video" />
-        <el-button :icon="IconMaximize" text :disabled="!player?.ready" @click="player?.enterFullscreen()" title="Toàn màn hình" aria-label="Toàn màn hình" />
-        <el-button :icon="IconFileText" text :disabled="!lastResultMatches" @click="openReport" title="Xem kết quả" aria-label="Xem kết quả" />
+        <el-button :icon="IconTransfer" text aria-label="替换视频" :disabled="busy || connected" @click="fileInput?.click()">替换视频</el-button>
+        <el-button :icon="IconMaximize" text aria-label="全屏" :disabled="!player?.ready" @click="player?.enterFullscreen()">全屏</el-button>
+        <el-button :icon="IconFileText" text aria-label="查看结果" :disabled="!lastResultMatches" @click="openReport">查看结果</el-button>
       </el-card>
     </template>
     <div class="analysisContent">
       <div class="videoArea nodrag nopan nowheel" @pointerdown.stop @dblclick.stop>
-        <videoPlayer v-if="previewUrl" ref="player" :src="previewUrl" label="Video phân tích" @loadedmetadata="readMetadata" />
+        <videoPlayer v-if="previewUrl" ref="player" :src="previewUrl" label="视频" @loadedmetadata="readMetadata" />
         <el-button v-else class="uploadButton" text :loading="uploading" :disabled="busy || connected" @click="fileInput?.click()">
           <icon-upload :size="40" stroke="1.5" aria-hidden="true" />
-          <span>{{ connected ? 'Đang chờ video từ node trước' : 'Chọn video' }}</span>
+          <span>{{ connected ? '等待上游视频' : '选择视频' }}</span>
         </el-button>
-        <input ref="fileInput" class="fileInput" type="file" accept="video/*,.mkv,.mov,.avi,.m4v,.ts" aria-label="Chọn video" :disabled="busy || connected" @change="uploadVideo" />
+        <input ref="fileInput" class="fileInput" type="file" accept="video/*,.mkv,.mov,.avi,.m4v,.ts" aria-label="选择视频" :disabled="busy || connected" @change="uploadVideo" />
       </div>
+      <el-button v-if="!previewUrl && !connected && files.pickAsset" class="assetButton nodrag nopan" :icon="IconFolder" text :disabled="busy" @dblclick.stop @click="selectAsset">从素材库选择</el-button>
       <div v-if="metadata.width" class="sourceInfo">
         <span>{{ formatDuration(metadata.duration) }}</span>
-        <span>{{ metadata.width }} × {{ metadata.height }}</span>
       </div>
-      <p v-if="previewFailed" class="statusText">Không xem trước được định dạng này, vẫn có thể thử xử lý cục bộ</p>
+      <p v-if="previewFailed" class="statusText">当前格式无法预览，仍可尝试本地处理</p>
       <div v-if="processing" class="progressArea" role="status" aria-live="polite">
         <el-progress :percentage="progress" :strokeWidth="4" :showText="false" />
-        <p class="statusText">{{ cancelling ? 'Đang hủy…' : progressLabel }} · {{ progress }}%</p>
+        <p class="statusText">{{ cancelling ? '正在取消…' : progressLabel }} · {{ progress }}%</p>
       </div>
       <div v-else-if="lastResultMatches" class="resultSummary">
-        <span>{{ lastResult!.scenes.length }} cảnh quay<span v-if="lastResult!.audio"> · Âm thanh gốc</span></span>
+        <span>{{ lastResult!.scenes.length }} 个镜头<span v-if="lastResult!.audio"> · 原音轨</span></span>
       </div>
       <p v-if="errorMessage" class="errorMessage nodrag nopan nowheel" role="alert">{{ errorMessage }}</p>
-      <p v-else-if="lastResultMatches && lastResult?.ai?.overviewError" class="warningMessage">Đã lưu phân tích từng cảnh, chưa tổng hợp toàn bộ video: {{ lastResult.ai.overviewError }}</p>
+      <p v-else-if="lastResultMatches && lastResult?.ai?.overviewError" class="warningMessage">镜头分析已保存，全片总结失败：{{ lastResult.ai.overviewError }}</p>
       <p v-else-if="lastResultMatches && lastResult?.warning" class="warningMessage">{{ lastResult.warning }}</p>
     </div>
     <template #bottom>
       <el-card class="promptCard nodrag nopan nowheel" shadow="never" :bodyStyle="{ padding: '14px 16px 12px' }" @pointerdown.stop @dblclick.stop>
         <div class="promptHeader">
           <div class="dimensionOptions">
-            <el-checkbox v-model="settings.frames" :disabled="busy" title="Trích một khung hình chính từ mỗi cảnh"><icon-photo :size="15" />Khung hình</el-checkbox>
-            <el-checkbox v-model="settings.clips" :disabled="busy" title="Cắt video theo ranh giới các cảnh"><icon-movie :size="15" />Đoạn video</el-checkbox>
-            <el-checkbox v-model="settings.audio" :disabled="busy" title="Giữ toàn bộ âm thanh gốc, gồm giọng nói, âm nhạc và âm thanh môi trường"><icon-wave-sine :size="15" />Âm thanh gốc</el-checkbox>
+            <el-checkbox v-model="settings.frames" :disabled="busy" title="每个镜头提取一张关键帧"><icon-photo :size="15" />关键帧</el-checkbox>
+            <el-checkbox v-model="settings.clips" :disabled="busy" title="按镜头边界切割视频片段"><icon-movie :size="15" />视频片段</el-checkbox>
+            <el-checkbox v-model="settings.audio" :disabled="busy" title="保留完整原声，包含人声、音乐和环境声"><icon-wave-sine :size="15" />原音轨</el-checkbox>
           </div>
           <el-popover placement="top-end" :width="300" trigger="click">
-            <template #reference><el-button :icon="IconAdjustmentsHorizontal" text size="small">Cài đặt phát hiện</el-button></template>
+            <template #reference><el-button :icon="IconAdjustmentsHorizontal" text size="small">检测设置</el-button></template>
             <div class="settingsFields nodrag nopan nowheel" @pointerdown.stop @dblclick.stop>
-              <label class="settingRow"><span>Thuật toán phát hiện</span><el-select v-model="settings.method" :disabled="busy" aria-label="Thuật toán phát hiện"><el-option value="adaptive" label="Thay đổi thích ứng" /><el-option value="content" label="Ngưỡng thay đổi cố định" /></el-select></label>
-              <label class="settingRow"><span>Ngưỡng cắt cảnh</span><el-input-number v-model="settings.threshold" :min="0.1" :max="255" :step="settings.method === 'adaptive' ? 0.1 : 1" controlsPosition="right" :disabled="busy" aria-label="Ngưỡng cắt cảnh" /></label>
-              <label class="settingRow"><span>Cảnh ngắn nhất (giây)</span><el-input-number v-model="settings.minSceneSeconds" :min="0" :max="60" :step="0.1" controlsPosition="right" :disabled="busy" aria-label="Thời lượng cảnh ngắn nhất" /></label>
-              <p class="settingHint">Ngưỡng càng thấp, phát hiện càng nhạy. Trích khung hình chính hoặc xuất đoạn video theo từng cảnh.</p>
+              <label class="settingRow"><span>识别方式</span><el-select v-model="settings.method" :disabled="busy" aria-label="识别方式"><el-option value="adaptive" label="自动调整" /><el-option value="content" label="固定数值" /></el-select></label>
+              <label class="settingRow"><span>画面变化幅度</span><el-input-number v-model="settings.threshold" :min="0.1" :max="255" :step="settings.method === 'adaptive' ? 0.1 : 1" controlsPosition="right" :disabled="busy" aria-label="画面变化幅度" /></label>
+              <label class="settingRow"><span>最短镜头（秒）</span><el-input-number v-model="settings.minSceneSeconds" :min="0" :max="60" :step="0.1" controlsPosition="right" :disabled="busy" aria-label="最短镜头秒数" /></label>
+              <p class="settingHint">数值越小，越容易识别出镜头切换。</p>
             </div>
           </el-popover>
         </div>
         <template v-if="settings.aiEnabled">
-          <promptInput v-model="focusModel" v-model:text="settings.focus" :references="[]" placeholder="Nhập trọng tâm phân tích, ví dụ: Cách các cảnh kể chuyện, sự thay đổi nhịp độ…" />
-          <div class="promptHint"><span>Quan sát từng cảnh rồi tổng hợp câu chuyện, nhịp độ và cách dựng · Mô hình cần hỗ trợ hiểu hình ảnh</span><span :class="{ overLimit: settings.focus.length > 2000 }">{{ settings.focus.length }}/2000</span></div>
+          <fieldset v-if="settings.cameraPreset" class="cameraPresets">
+            <legend>镜头角度预设</legend>
+            <div class="cameraPresetOptions">
+              <el-button v-for="(preset, presetId) in cameraAnglePresets" :key="presetId" size="small"
+                :type="settings.cameraPreset === presetId ? 'primary' : 'default'" :aria-pressed="settings.cameraPreset === presetId"
+                :disabled="busy" @click="settings.cameraPreset = presetId">{{ translate(preset.label) }}</el-button>
+            </div>
+            <p>{{ translate(cameraAnglePresets[settings.cameraPreset].description) }}</p>
+          </fieldset>
+          <promptInput v-model="focusModel" v-model:text="settings.focus" :references="[]" placeholder="填写分析重点，例如：镜头如何推动叙事、节奏如何变化…" />
+          <div class="promptHint"><span>逐镜头观察，再归纳叙事、节奏与剪辑 · 模型需支持图片理解</span><span :class="{ overLimit: settings.focus.length > 2000 }">{{ settings.focus.length }}/2000</span></div>
         </template>
-        <p v-else class="localHint">Phát hiện cảnh, trích khung hình và âm thanh gốc trên máy. Kết quả được thêm trực tiếp lên Canvas.</p>
+        <p v-else class="localHint">勾选想提取的素材，分析完成后会放到画布上。</p>
         <div class="promptFooter">
-          <chromeModelSelect v-if="settings.aiEnabled"
-            :modelValue="settings.aiModel"
-            :chromeTabId="settings.chromeTabId"
-            :models="models"
-            outputKind="text"
-            :loading="modelsLoading"
-            :disabled="busy"
-            placeholder="Chọn mô hình"
-            ariaLabel="Mô hình AI phân tích video"
-            noDataText="Hãy thêm mô hình trong Cài đặt"
-            @update:modelValue="settings.aiModel = $event; settings.chromeTabId = undefined"
-            @update:chromeTabId="settings.chromeTabId = $event"
-            @open="loadModels()" />
-          <span v-else class="localLabel"><icon-scissors :size="17" />Phân tích cục bộ</span>
+          <modelSelect v-if="settings.aiEnabled" :modelValue="selectedModel ? settings.aiModel : ''" :empty="!models.length" class="modelSelect" :loading="modelsLoading" :disabled="busy" filterable placeholder="选择语言模型" aria-label="选择语言模型" noDataText="请先在设置中添加模型" placement="top-start" @update:modelValue="settings.aiModel = $event" @visibleChange="(visible: boolean) => visible && loadModels()">
+            <template v-if="!selectedModel" #prefix><icon-sparkles :size="17" /></template>
+            <template #label="{ label }"><modelLabel :label="label" :providerId="selectedModel?.providerId" :modelId="selectedModel?.modelId" /></template>
+            <el-option-group v-for="provider in modelGroups" :key="provider.id" :label="provider.label">
+              <el-option v-for="item in provider.models" :key="item.modelId" :value="getNodeModelKey(item)" :label="item.label">
+                <modelLabel :label="item.label" :providerId="item.providerId" :modelId="item.modelId" />
+              </el-option>
+            </el-option-group>
+          </modelSelect>
+          <span v-else class="localLabel"><icon-scissors :size="17" />本地分析</span>
           <div class="promptActions">
-            <el-switch v-model="settings.aiEnabled" :disabled="busy" activeText="AI hỗ trợ" aria-label="AI hỗ trợ phân tích video" />
-            <el-button v-if="processing" :icon="IconPlayerStop" :disabled="cancelling" @click="cancel">{{ cancelling ? 'Đang hủy' : 'Hủy' }}</el-button>
+            <el-switch v-model="settings.aiEnabled" :disabled="busy" activeText="AI 辅助" aria-label="AI 辅助" />
+            <el-button v-if="processing" :icon="IconPlayerStop" :disabled="cancelling" @click="cancel">{{ cancelling ? '正在取消' : '取消' }}</el-button>
             <template v-else>
-              <el-button v-if="settings.aiEnabled && lastResultMatches" :icon="IconSparkles" text :disabled="busy || !selectedModel || settings.focus.length > 2000" @click="runAi">{{ retryOverview ? 'Thử tổng hợp lại' : lastResult?.ai ? 'Phân tích lại' : 'Phân tích bổ sung' }}</el-button>
-              <el-button class="sendButton" :icon="IconArrowUp" :disabled="busy || !source || !hasDimensions || (settings.aiEnabled && (!selectedModel || settings.focus.length > 2000))" @click="run">{{ lastResultMatches ? 'Phân tích lại video' : 'Bắt đầu phân tích' }}</el-button>
+              <el-button v-if="settings.aiEnabled && !settings.cameraPreset && lastResultMatches" :icon="IconSparkles" text :disabled="busy || !selectedModel || settings.focus.length > 2000" @click="runAi">{{ retryOverview ? '重试总结' : 'AI 分析' }}</el-button>
+              <el-button class="sendButton" :icon="IconArrowUp" :disabled="busy || !source || !hasDimensions || (settings.aiEnabled && (!selectedModel || settings.focus.length > 2000))" @click="startAnalysis">
+                {{ settings.aiEnabled && settings.cameraPreset ? (retryOverview ? '重试总结' : '描述视频镜头') : (lastResultMatches ? '重新分析' : '开始分析') }}
+              </el-button>
             </template>
           </div>
         </div>
@@ -89,34 +97,34 @@
       </el-card>
     </template>
   </nodeSkeleton>
-  <analysisReport v-if="lastResultMatches && lastResult && source" :key="lastResult.manifest" v-model="reportVisible"
-    v-model:script="sceneScript" :result="lastResult" :source="source.url" />
+  <analysisReport v-if="lastResultMatches && lastResult" v-model="reportVisible" :result="lastResult" />
 </template>
 
 <script setup lang="ts">
 import { computed, inject, nextTick, onScopeDispose, reactive, ref, shallowRef, watch } from "vue";
-import { IconMovie, IconPhoto, IconUpload, IconWaveSine, IconScissors, IconAdjustmentsHorizontal, IconSparkles, IconTransfer, IconMaximize, IconFileText, IconArrowUp, IconPlayerStop } from "@tabler/icons-vue";
-import { ElMessage, ElSelect, ElOption, ElButton, ElCard, ElCheckbox, ElPopover, ElInputNumber, ElSwitch, ElProgress } from "element-plus";
+import { translate } from "@toonflow/i18n/vue";
+import { IconMovie, IconPhoto, IconUpload, IconFolder, IconWaveSine, IconScissors, IconAdjustmentsHorizontal, IconSparkles, IconTransfer, IconMaximize, IconFileText, IconArrowUp, IconPlayerStop } from "@tabler/icons-vue";
+import { ElMessage, ElSelect, ElOption, ElOptionGroup, ElButton, ElCard, ElCheckbox, ElPopover, ElInputNumber, ElSwitch, ElProgress } from "element-plus";
 import {
-  findNodeModel, getNodeModelKey, getTargetValues, isNodeOutput, nodeSkeleton, useNode, useNodeInputs, useNodeModelSelection, uploadNodeFile,
+  findNodeModel, getNodeModelKey, isNodeOutput, nodeSkeleton, useNode, useNodeInputs, useNodeModelSelection, uploadNodeFile,
   type NodeHandle, type NodeMediaValue, type WorkspaceFiles, type NodeAiModel, type BrowserFfmpegFactory,
 } from "@toonflow/nodes-scaffold/runtime";
 import { analyzeVideo, type AnalysisResult } from "./videoAnalysis";
 import { useResultNodes } from "./resultNodes";
 import { analyzeSceneDescriptions } from "./aiAnalysis";
+import { cameraAnglePresets, isCameraAnglePreset, type CameraAnglePreset } from "./cameraAnglePresets";
 import analysisReport from "./analysisReport.vue";
-import type { SceneScriptState } from "./sceneScriptState";
 import videoPlayer from "@toonflow/node-video/videoPlayer";
 import promptInput from "@toonflow/node-shared/promptInput";
 import { groupNodeModels } from "@toonflow/node-shared/groupNodeModels";
-import { chromeServiceId, requireChromeTab } from "@toonflow/node-shared/chromeTabs";
-import chromeModelSelect from "@toonflow/node-shared/chromeModelSelect";
+import modelLabel from "@toonflow/node-shared/modelLabel";
+import modelSelect from "@toonflow/node-shared/modelSelect";
 
 defineOptions({
   inheritAttrs: false,
   icon: IconMovie,
   handles: [
-    { id: "in", type: "target", dataType: "VIDEO", label: "Tư liệu video" },
+    { id: "in", type: "target", dataType: "VIDEO", label: "视频素材" },
   ] satisfies NodeHandle[],
 });
 
@@ -129,16 +137,13 @@ type AnalysisSettings = {
   audio: boolean;
   aiEnabled: boolean;
   aiModel: string;
-  chromeTabId?: number;
   focus: string;
+  cameraPreset?: CameraAnglePreset;
 };
 type PromptModel = NonNullable<InstanceType<typeof promptInput>["$props"]["modelValue"]>;
-type AnalysisState = AnalysisSettings & { source?: NodeMediaValue; lastResult?: AnalysisResult; resultSource?: string; sceneScript?: SceneScriptState };
+type AnalysisState = AnalysisSettings & { source?: NodeMediaValue; lastResult?: AnalysisResult; resultSource?: string };
 
-const { id, node, nodeProps, outputs, ai, nodeEvent, files, ffmpeg: loadFfmpeg, updateNodeInternals } = useNode({ label: "Phân tích khung hình", onModelsChanged: () => void loadModels() });
-// ACT: 拉片结果由独立素材节点承载，本节点仅保留视频输入；迁移旧版遗留输出。
-outputs.value = {};
-node.data.outputs = outputs.value;
+const { id, node, nodeProps, ai, nodeEvent, files, ffmpeg: loadFfmpeg, updateNodeInternals } = useNode({ label: "逐帧拉片", onModelsChanged: () => void loadModels() });
 const nodeData = node.data as typeof node.data & { frameAnalysis?: AnalysisState };
 const saved = nodeData.frameAnalysis;
 const settings = reactive<AnalysisSettings>({
@@ -150,14 +155,13 @@ const settings = reactive<AnalysisSettings>({
   audio: typeof saved?.audio === "boolean" ? saved.audio : true,
   aiEnabled: typeof saved?.aiEnabled === "boolean" ? saved.aiEnabled : false,
   aiModel: typeof saved?.aiModel === "string" ? saved.aiModel : "",
-  chromeTabId: Number.isSafeInteger(saved?.chromeTabId) ? saved?.chromeTabId : undefined,
   focus: typeof saved?.focus === "string" ? saved.focus : "",
+  cameraPreset: isCameraAnglePreset(saved?.cameraPreset) ? saved.cameraPreset : undefined,
 });
 const focusModel = ref<PromptModel>([[{ type: "Write", text: settings.focus }]]);
 const uploadedSource = shallowRef<NodeMediaValue | undefined>(isNodeOutput({ dataType: "VIDEO", value: saved?.source }) ? saved?.source : undefined);
 const lastResult = shallowRef<AnalysisResult | undefined>(saved?.lastResult && Array.isArray(saved.lastResult.scenes) ? saved.lastResult : undefined);
 const resultSource = ref(typeof saved?.resultSource === "string" ? saved.resultSource : "");
-const sceneScript = shallowRef(saved?.sceneScript);
 const inputs = useNodeInputs();
 const incoming = computed(() => inputs.getTargetValues(id, "in"));
 const connected = computed(() => incoming.value.length > 0);
@@ -177,11 +181,11 @@ const cancelling = ref(false);
 const progress = ref(0);
 const progressLabel = ref("");
 const errorMessage = ref("");
-const previewUrl = files.useFileUrl(source, error => { previewFailed.value = true; errorMessage.value = readError(error, "Lỗi đọc video"); });
+const previewUrl = files.useFileUrl(source, error => { previewFailed.value = true; errorMessage.value = readError(error, "视频读取失败"); });
 const busy = computed(() => processing.value || uploading.value || !!player.value?.capturing);
 const hasDimensions = computed(() => settings.frames || settings.clips || settings.audio);
 const lastResultMatches = computed(() => !!lastResult.value && resultSource.value === source.value?.url);
-const nodeWidth = computed(() => metadata.width && metadata.height ? Math.max(180, 240 * metadata.width / metadata.height) + 18 : 240);
+const nodeWidth = computed(() => metadata.width && metadata.height ? 240 * metadata.width / metadata.height + 18 : 240);
 const reportVisible = ref(false);
 const models = ref<NodeAiModel[]>([]);
 const modelsLoading = ref(false);
@@ -190,9 +194,9 @@ const selectedModel = useNodeModelSelection(models, computed({ get: () => settin
 const modelGroups = computed(() => groupNodeModels(models.value));
 const retryOverview = computed(() => !!lastResult.value?.ai?.overviewError
   && !!selectedModel.value && !!findNodeModel([selectedModel.value], lastResult.value.ai)
-  && (lastResult.value.ai.focus ?? "") === settings.focus.trim());
+  && lastResult.value.ai.focus === settings.focus.trim()
+  && lastResult.value.ai.cameraPreset === settings.cameraPreset);
 const resultNodes = useResultNodes();
-resultNodes.removeOutputEdges();
 const getCanvas = inject<(() => { id: string } | undefined) | undefined>("canvas", undefined);
 const getDirectory = inject<(() => string) | undefined>("workspaceDirectory", undefined);
 const batchHistory = inject<(action: () => Promise<void>) => Promise<void>>("batchCanvasHistory", action => action());
@@ -202,10 +206,9 @@ let uploadJob: Promise<void> | undefined;
 let disposed = false;
 
 function persist() {
-  nodeData.frameAnalysis = { ...settings, source: uploadedSource.value, lastResult: lastResult.value, resultSource: resultSource.value,
-    sceneScript: sceneScript.value?.manifest === lastResult.value?.manifest ? sceneScript.value : undefined };
+  nodeData.frameAnalysis = { ...settings, source: uploadedSource.value, lastResult: lastResult.value, resultSource: resultSource.value };
 }
-watch([settings, uploadedSource, lastResult, resultSource, sceneScript], persist, { deep: true, flush: "sync", immediate: true });
+watch([settings, uploadedSource, lastResult, resultSource], persist, { deep: true, flush: "sync", immediate: true });
 watch(() => settings.method, method => { settings.threshold = method === "adaptive" ? 3 : 27; });
 watch(() => settings.aiEnabled, enabled => {
   if (!enabled) return;
@@ -223,19 +226,15 @@ watch([() => source.value?.url, () => getCanvas?.()?.id, readDirectory], () => {
 }, { flush: "sync" });
 onScopeDispose(() => { disposed = true; cancel(); preview?.pause(); });
 
-nodeEvent.on("canConnect", (connection, context) => {
-  const edges = context.edges.filter(edge => edge.source !== connection.source || edge.sourceHandle !== connection.sourceHandle
-    || edge.target !== connection.target || edge.targetHandle !== connection.targetHandle);
-  return getTargetValues(id, "in", context.nodes, [...edges, connection]).length <= 1;
-});
+nodeEvent.on("canConnect", (connection, context) => inputs.getConnectionValues("in", connection, context).length <= 1);
 nodeEvent.on("save", reason => {
-  if (reason === "reload" && busy.value) throw new Error("Đang phân tích video, hãy hoàn tất hoặc hủy trước khi làm mới node");
-  if (uploading.value) throw new Error("Đang tải video lên, hãy đổi Canvas hoặc xóa node sau");
-  if (player.value?.capturing) throw new Error("Đang lưu ảnh chụp, hãy đổi Canvas hoặc xóa node sau");
+  if (reason === "reload" && busy.value) throw new Error("正在分析镜头，请等待完成或取消后再刷新节点");
+  if (uploading.value) throw new Error("视频上传中，请稍后切换画布或删除节点");
+  if (player.value?.capturing) throw new Error("截图保存中，请稍后切换画布或删除节点");
 });
 // ACT: 结果文件由多个生成节点及撤销历史引用，删除本节点仅停止任务，保留已提交素材。
 nodeEvent.on("delete", cancelAndWait);
-nodeEvent.on("copy", () => ({ frameAnalysis: nodeData.frameAnalysis }));
+nodeEvent.on("copy", () => ({ frameAnalysis: { ...settings, source: uploadedSource.value, lastResult: lastResult.value, resultSource: resultSource.value } }));
 
 function readDirectory() {
   try { return getDirectory?.(); } catch { return undefined; }
@@ -258,7 +257,7 @@ async function loadModels() {
       if (!settings.aiModel && first) settings.aiModel = getNodeModelKey(first);
     }
   } catch (error) {
-    if (!disposed) modelError.value = readError(error, "Lỗi tải danh sách mô hình");
+    if (!disposed) modelError.value = readError(error, "模型列表加载失败");
   } finally {
     modelsLoading.value = false;
   }
@@ -286,9 +285,18 @@ function uploadVideo(event: Event) {
   const input = event.target as HTMLInputElement;
   const file = input.files?.[0];
   input.value = "";
-  if (!file || busy.value || connected.value) return;
-  if (!file.size) return void ElMessage.error("Tệp video không được rỗng");
-  if (!file.type.startsWith("video/") && !/\.(mp4|m4v|mov|mkv|webm|avi|ts)$/i.test(file.name)) return void ElMessage.error("Hãy chọn tệp video");
+  if (file) startImport(file);
+}
+
+async function selectAsset() {
+  const file = await files.pickAsset?.("video");
+  if (file) startImport(file);
+}
+
+function startImport(file: File) {
+  if (busy.value || connected.value) return;
+  if (!file.size) return void ElMessage.error("视频文件不能为空");
+  if (!file.type.startsWith("video/") && !/\.(mp4|m4v|mov|mkv|webm|avi|ts)$/i.test(file.name)) return void ElMessage.error("请选择视频文件");
   uploadJob = importVideo(file);
 }
 
@@ -309,10 +317,10 @@ async function importVideo(file: File) {
     uploadedSource.value = { url: path, mimeType: file.type || types[extension ?? ""] || "video/mp4" };
     committed = true;
   } catch (error) {
-    if (!disposed) errorMessage.value = readError(error, "Nhập video thất bại");
+    if (!disposed) errorMessage.value = readError(error, "视频导入失败");
   } finally {
     if (!committed && workspace && path) {
-      try { await workspace.remove(path); } catch (error) { ElMessage.error(readError(error, "Không xóa được tệp nhập video chưa hoàn tất")); }
+      try { await workspace.remove(path); } catch (error) { ElMessage.error(readError(error, "未完成的视频导入清理失败")); }
     }
     uploading.value = false;
     uploadJob = undefined;
@@ -337,17 +345,21 @@ function run() {
 }
 
 function runAi() {
-  if (busy.value || disposed || !source.value || !lastResultMatches.value || !selectedModel.value) return;
+  if (busy.value || disposed || !source.value || !lastResultMatches.value || !selectedModel.value || settings.focus.trim().length > 2000) return;
   job = processAi();
 }
 
-async function enhanceResult(result: AnalysisResult, workspace: WorkspaceFiles, ffmpeg: BrowserFfmpegFactory, signal: AbortSignal, model: NodeAiModel, focus: string, chromeTabId?: number) {
-  await requireChromeTab(model, chromeTabId, "text");
+function startAnalysis() {
+  if (settings.cameraPreset && settings.aiEnabled && lastResultMatches.value
+    && lastResult.value?.scenes.every(scene => scene.sampleTimes?.length)) runAi();
+  else run();
+}
+
+async function enhanceResult(result: AnalysisResult, workspace: WorkspaceFiles, ffmpeg: BrowserFfmpegFactory, signal: AbortSignal, model: NodeAiModel, focus: string, cameraPreset?: CameraAnglePreset) {
   const { directory: workspaceDirectory } = await workspace.list();
   signal.throwIfAborted();
   const annotated = await analyzeSceneDescriptions({
-    ai: chromeServiceId(model) ? { ...ai, generate: (input: Parameters<typeof ai.generate>[0]) => ai.generate({ ...input, chromeTabId }) } : ai,
-    model, ffmpeg, workspace, workspaceDirectory, source: source.value!.url, result, focus, signal,
+    ai, model, ffmpeg, workspace, workspaceDirectory, source: source.value!.url, result, focus, cameraPreset, signal,
     onProgress: (value, label) => {
       if (signal.aborted) return;
       progress.value = Math.max(0, Math.min(99, Math.round(value)));
@@ -372,23 +384,23 @@ async function enhanceResult(result: AnalysisResult, workspace: WorkspaceFiles, 
 async function processAi() {
   const result = lastResult.value!;
   const model = selectedModel.value!;
-  const focus = settings.focus;
-  const chromeTabId = settings.chromeTabId;
+  const { focus, cameraPreset } = settings;
   const current = controller = new AbortController();
   processing.value = true;
   cancelling.value = false;
   progress.value = 0;
-  progressLabel.value = "Chuẩn bị phân tích với AI";
+  progressLabel.value = "准备 AI 辅助分析";
   errorMessage.value = "";
   try {
     const workspace = files.getWorkspaceFiles();
     const ffmpeg = await loadFfmpeg(current.signal);
-    await enhanceResult(result, workspace, ffmpeg, current.signal, model, focus, chromeTabId);
+    await enhanceResult(result, workspace, ffmpeg, current.signal, model, focus, cameraPreset);
+    if (cameraPreset) openReport();
     progress.value = 100;
-    if (lastResult.value?.ai?.overviewError) ElMessage.warning("Đã lưu phân tích từng cảnh, chưa tổng hợp toàn bộ video; có thể thử lại");
-    else ElMessage.success("Đã tạo báo cáo phân tích video bằng AI");
+    if (lastResult.value?.ai?.overviewError) ElMessage.warning("镜头分析已保存，可重试全片总结");
+    else ElMessage.success("AI 分析报告已生成");
   } catch (error) {
-    if (!current.signal.aborted) errorMessage.value = `Đã giữ lại kết quả cục bộ; ${readError(error, "Phân tích AI thất bại")}`;
+    if (!current.signal.aborted) errorMessage.value = `本地结果已保留；${readError(error, "AI 分析失败")}`;
   } finally {
     processing.value = false;
     cancelling.value = false;
@@ -403,23 +415,23 @@ async function processVideo() {
   const options = { ...settings };
   const model = selectedModel.value;
   if (options.aiEnabled && (!model || (!options.frames && !options.clips))) {
-    errorMessage.value = !model ? "Hãy chọn mô hình hỗ trợ hiểu hình ảnh" : "Để phân tích bằng AI, cần bật khung hình hoặc đoạn video";
+    errorMessage.value = !model ? "请选择支持图片理解的模型" : "使用 AI 分析时，请勾选关键帧或视频片段";
     return;
   }
   if (options.aiEnabled && options.focus.trim().length > 2000) {
-    errorMessage.value = "Trọng tâm phân tích tối đa 2.000 ký tự";
+    errorMessage.value = "分析重点最多填写 2000 字";
     return;
   }
   if (!Number.isFinite(options.threshold) || options.threshold <= 0 || options.threshold > 255
     || !Number.isFinite(options.minSceneSeconds) || options.minSceneSeconds < 0 || options.minSceneSeconds > 60) {
-    errorMessage.value = "Hãy nhập ngưỡng cắt cảnh và thời lượng cảnh ngắn nhất hợp lệ";
+    errorMessage.value = "请填写有效的画面变化幅度和最短镜头时长";
     return;
   }
   const current = controller = new AbortController();
   processing.value = true;
   cancelling.value = false;
   progress.value = 0;
-  progressLabel.value = "Chuẩn bị phân tích cục bộ";
+  progressLabel.value = "准备本地分析";
   errorMessage.value = "";
   preview?.pause();
   const directory = `assets/${id}/analysis${crypto.randomUUID().replaceAll("-", "")}`;
@@ -470,20 +482,21 @@ async function processVideo() {
     metadata.height = result.height;
     if (options.aiEnabled && model) {
       progress.value = 0;
-      progressLabel.value = "Đã lưu các cảnh được phát hiện, bắt đầu phân tích bằng AI";
-      await enhanceResult(result, workspace, ffmpeg, current.signal, model, options.focus, options.chromeTabId);
+      progressLabel.value = "本地分镜已保存，开始 AI 分析";
+      await enhanceResult(result, workspace, ffmpeg, current.signal, model, options.focus, options.cameraPreset);
+      if (options.cameraPreset) openReport();
     }
     progress.value = 100;
-    if (lastResult.value?.ai?.overviewError) ElMessage.warning("Đã phân tích cục bộ và từng cảnh, nhưng chưa tổng hợp toàn bộ video");
-    else ElMessage.success(`Đã phân tích video, phát hiện ${result.scenes.length} cảnh quay`);
+    if (lastResult.value?.ai?.overviewError) ElMessage.warning("镜头分析已保存，可重试全片总结");
+    else ElMessage.success(`分析完成，已识别 ${result.scenes.length} 个镜头`);
   } catch (error) {
-    if (!current.signal.aborted) errorMessage.value = `${committed ? "Đã giữ lại kết quả cục bộ; " : ""}${readError(error, "Phân tích khung hình thất bại")}`;
+    if (!current.signal.aborted) errorMessage.value = `${committed ? "本地结果已保留；" : ""}${readError(error, "") || "分析镜头失败"}`;
   } finally {
     if (!committed && workspace && directoryCreated) {
       try { await workspace.remove(directory, true); }
       catch (error) {
         if ((error as { response?: { data?: { data?: { code?: string } } } })?.response?.data?.data?.code !== "ENOENT") {
-          const cleanupError = readError(error, "Không xóa được tệp tạm");
+          const cleanupError = readError(error, "临时文件清理失败");
           errorMessage.value = `${errorMessage.value ? `${errorMessage.value}；` : ""}${cleanupError}`;
         }
       }
@@ -528,6 +541,7 @@ async function processVideo() {
     }
     .fileInput { display: none; }
   }
+  .assetButton { width: 100%; margin: 4px 0 0; }
   .sourceInfo, .resultSummary { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--el-text-color-secondary); font-size: 11px; }
   .sourceInfo { padding: 8px 2px 2px; }
   .resultSummary { flex-wrap: wrap; padding: 4px 0 0; }
@@ -545,6 +559,21 @@ async function processVideo() {
     }
   }
   .promptHint { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--el-text-color-placeholder); font-size: 11px; line-height: 1.6; margin: 6px 0 10px; }
+  .cameraPresets {
+    min-width: 0;
+    margin: 8px 0 12px;
+    padding: 8px 10px;
+    border: 1px solid var(--el-border-color-light);
+    border-radius: var(--el-border-radius-base);
+    legend { color: var(--el-text-color-primary); font-size: 12px; font-weight: 600; }
+    .cameraPresetOptions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      .el-button { margin: 0; }
+    }
+    p { margin: 8px 0 0; color: var(--el-text-color-secondary); font-size: 12px; line-height: 1.5; }
+  }
   .overLimit { color: var(--el-color-danger); }
   .localHint { margin: 12px 0 18px; color: var(--el-text-color-secondary); font-size: 12px; }
   .promptFooter {

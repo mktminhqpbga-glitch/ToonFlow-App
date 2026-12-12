@@ -2,20 +2,20 @@
   <div class="messageInput" :class="{ draggingAttachments, voiceActive }" @dragenter.capture="dragEnterAttachments" @dragover.capture="dragOverAttachments" @dragleave.capture="dragLeaveAttachments" @drop.capture="dropAttachments">
     <div v-if="draggingAttachments" class="attachmentDropHint" role="status">
       <icon-paperclip :size="20" aria-hidden="true" />
-      <span>Thả để thêm tệp đính kèm</span>
-      <small>Ảnh, video, tài liệu hoặc tệp mã nguồn</small>
+      <span>松开添加附件</span>
+      <small>图片、视频、文档或代码文件</small>
     </div>
-    <div v-if="editingId" class="editingBanner"><span>Chỉnh sửa tin nhắn</span><el-button text size="small" :disabled="running || submitting || voiceActive" @click="cancelEdit">Hủy</el-button></div>
+    <div v-if="editingId" class="editingBanner"><span>编辑消息</span><el-button text size="small" :disabled="running || submitting || voiceActive" @click="cancelEdit">取消</el-button></div>
     <div
       class="senderResizeHandle"
       role="separator"
       aria-orientation="horizontal"
-      aria-label="Điều chỉnh chiều cao ô nhập"
+      aria-label="调整输入框高度"
       aria-valuemin="44"
       :aria-valuemax="senderMaxHeight"
       :aria-valuenow="senderHeight"
       tabindex="0"
-      title="Kéo để điều chỉnh chiều cao ô nhập"
+      title="拖动调整输入框高度"
       @focus="senderHeight = sender?.chatElement.rollBox.clientHeight ?? 44"
       @pointerdown="startSenderResize"
       @pointermove="moveSenderResize"
@@ -26,11 +26,11 @@
       @keydown.down.prevent="setSenderHeight((sender?.chatElement.rollBox.clientHeight ?? 44) - 16)" />
     <attachmentList v-if="draftAttachments.length" class="draftAttachments" :attachments="draftAttachments" :directory="directory" removable restorable :disabled="locked" @remove="draftAttachments.splice($event, 1)" @restore="restoreTextAttachment" />
     <div class="senderInput" @pointerdown.capture="armVoiceInput" @contextmenu="voiceActive && $event.preventDefault()" @dragstart="voiceActive && $event.preventDefault()">
-      <div ref="senderElement" class="senderEditor" @keydown.capture="handleSenderKeydown"></div>
+      <div ref="senderElement" class="senderEditor" @input="updateCommandQuery" @compositionend="updateCommandQuery" @keydown.capture="handleSenderKeydown"></div>
       <div v-if="voiceActive" class="voiceOverlay" role="status" aria-live="polite">
         <div class="voiceFeedback">
           <span class="voiceWave" aria-hidden="true"><span v-for="(level, index) in voiceBars" :key="index" :style="{ height: `${3 + level * 21}px` }" /></span>
-          <span>{{ voiceState === 'starting' ? 'Đang khởi động nhận dạng giọng nói…' : voiceState === 'listening' ? 'Bắt đầu nói, thả để kết thúc' : 'Đang nhận dạng…' }}</span>
+          <span>{{ voiceState === 'starting' ? '正在启动语音识别…' : voiceState === 'listening' ? '开始说话，松开结束' : '正在识别…' }}</span>
         </div>
         <div v-if="voiceText" class="voiceTranscript">{{ voiceText }}</div>
       </div>
@@ -39,14 +39,15 @@
     <mentionContent ref="draftMentionPreview" :mentions="draftMentions" :directory="directory" removable @remove="removeDraftMention" />
     <div class="senderActions">
       <modelPopover v-model="selectedModel" v-model:reasoningEffort="reasoningEffort" :active="active" :disabled="disabled || running || submitting || voiceActive" />
+      <el-button v-if="commandsEnabled && planActive" class="planButton" text size="small" :disabled="locked || !!editingId" aria-label="退出计划模式" title="退出计划模式（/plan off）" @click="emit('exitPlan')">计划<icon-x :size="12" aria-hidden="true" /></el-button>
       <input ref="attachmentInput" type="file" :accept="attachmentAccept" multiple hidden :disabled="locked || running" @change="selectAttachments" />
-      <el-button text circle :disabled="locked || running" aria-label="Thêm tệp đính kèm" :title="running ? 'Trong lúc tạo, chỉ hỗ trợ gửi văn bản' : 'Thêm tệp đính kèm'" @click="attachmentInput?.click()"><icon-paperclip :size="16" /></el-button>
+      <el-button text circle :disabled="locked || running" aria-label="添加附件" :title="running ? '生成期间仅支持发送文字' : '添加附件'" @click="attachmentInput?.click()"><icon-paperclip :size="16" /></el-button>
       <mentionMenu ref="mentionMenuRef" :directory="directory" :active="active" :disabled="locked || running || !directory" :query="mentionQuery" :editor="senderElement" :currentCanvasId="createCanvasContext?.()?.id" @open="captureMentionPosition" @select="insertMentions" @dismiss="mentionQuery = undefined" />
-      <skillMenu ref="skillMenuRef" :directory="directory" :active="active" :disabled="locked || running || !directory" :query="skillQuery" :editor="senderElement" @select="selectSkill" @dismiss="skillQuery = undefined" />
+      <skillMenu ref="skillMenuRef" :directory="directory" :active="active" :disabled="locked || !directory || (running && (!commandsEnabled || !!editingId || multiTenantEnabled))" :commandsEnabled="commandsEnabled && !editingId" :running="running" :query="skillQuery" :editor="senderElement" @select="insertCommand" @dismiss="skillQuery = undefined" />
       <el-button class="voiceButton" :class="{ voiceActive }" text circle :disabled="!voiceSupported || (!voiceActive && locked)" :aria-label="voiceButtonLabel" :aria-pressed="voiceActive" :title="voiceButtonLabel" @click="voiceActive ? cancelVoiceInput() : startVoiceInput()"><icon-microphone :size="18" /></el-button>
       <contextUsagePopover v-model:visible="contextMenuVisible" :usage="contextUsage" :stats="stats" :contextWindow="contextWindow" :disabled="voiceActive" />
-      <el-button v-if="running" class="stopButton" text circle :disabled="stopping" aria-label="Dừng tạo" title="Dừng tạo" @click="emit('stop')"><icon-player-stop-filled :size="14" /></el-button>
-      <el-button class="sendButton" type="primary" circle :disabled="locked || (running && !!editingId)" :aria-label="sendLabel" :title="sendTitle" @click="submitDraft()"><icon-arrow-up :size="16" /></el-button>
+      <el-button v-if="running" class="stopButton" text circle :disabled="stopping" aria-label="停止生成" title="停止生成" @click="emit('stop')"><icon-player-stop-filled :size="14" /></el-button>
+      <el-button class="sendButton" type="primary" circle :disabled="locked || pendingPastes > 0 || (running && !!editingId)" :aria-label="sendLabel" :title="sendTitle" @click="submitDraft()"><icon-arrow-up :size="16" /></el-button>
     </div>
   </div>
 </template>
@@ -54,13 +55,16 @@
 <script setup lang="ts">
 import { locale, t, translate } from "@toonflow/i18n/vue";
 import { computed, inject, ref, shallowRef, watch } from "vue";
-import { IconArrowUp, IconMicrophone, IconPaperclip, IconPhoto, IconPlayerStopFilled } from "@tabler/icons-vue";
+import { IconArrowUp, IconMicrophone, IconPaperclip, IconPhoto, IconPlayerStopFilled, IconX } from "@tabler/icons-vue";
 import { ElMessage } from "element-plus";
 import { getReadableFileMimeType, readableFileAccept } from "@toonflow/server/documentFormats";
+import { getMediaMimeType } from "@toonflow/node-shared/mediaTypes";
 import type { AgentContext, AgentMention, AgentStats } from "@toonflow/server/agent/types";
 import type { CanvasContext } from "@toonflow/tool-canvas/runtime";
 import modelPopover from "@/components/modelPopover.vue";
+import { getClipboardFiles } from "@/lib/clipboard";
 import skillMenu from "../skillMenu.vue";
+import { multiTenantEnabled } from "@/stores/settings";
 import mentionMenu from "../mentionMenu.vue";
 import mentionContent from "../mentionContent.vue";
 import mentionThumbnail from "../mentionThumbnail.vue";
@@ -73,8 +77,8 @@ import useVoiceInput from "./useVoiceInput";
 import xSender, { type AnyTagProps } from "x-sender";
 import "x-sender/lib/XSender.css";
 
-const props = defineProps<{ active: boolean; disabled: boolean; busy: boolean; remoteRunning: boolean; stopping: boolean; submitting: boolean; deletingId?: string; directory?: string; contextUsage?: AgentContext; stats?: AgentStats; contextWindow: number }>();
-const emit = defineEmits<{ submit: [mode?: "steer" | "followUp"]; stop: [] }>();
+const props = withDefaults(defineProps<{ active: boolean; disabled: boolean; busy: boolean; remoteRunning: boolean; stopping: boolean; submitting: boolean; deletingId?: string; directory?: string; contextUsage?: AgentContext; stats?: AgentStats; contextWindow: number; planActive?: boolean; commandsEnabled?: boolean }>(), { commandsEnabled: true });
+const emit = defineEmits<{ submit: [mode?: "steer" | "followUp"]; stop: []; exitPlan: []; compact: [tokenToClear?: string]; automations: [timer: boolean, tokenToClear?: string, prompt?: string] }>();
 const selectedModel = defineModel<string>("selectedModel", { required: true });
 const reasoningEffort = defineModel<string>("reasoningEffort", { required: true });
 const editingId = defineModel<string>("editingId");
@@ -82,6 +86,7 @@ const recording = defineModel<boolean>("voiceActive", { default: false });
 const restoringAttachment = defineModel<boolean>("restoringAttachment", { default: false });
 const createCanvasContext = inject<(() => CanvasContext | undefined) | undefined>("canvas", undefined);
 const draftAttachments = ref<AgentAttachment[]>([]);
+const pendingPastes = ref(0);
 const attachmentInput = ref<HTMLInputElement>();
 const draggingAttachments = ref(false);
 let attachmentDragDepth = 0;
@@ -94,6 +99,8 @@ let sender: xSender | undefined;
 const senderElement = ref<HTMLElement>();
 const skillMenuRef = ref<InstanceType<typeof skillMenu>>();
 const skillQuery = ref<string>();
+const commandPrefix = /^[^\S\r\n]*[/／、]([^\s/／、]*)$/u;
+let lastCommandQuery: string | undefined;
 const mentionMenuRef = ref<InstanceType<typeof mentionMenu>>();
 const mentionQuery = ref<string>();
 let mentionPosition: { node: ReturnType<xSender["getCurrentNode"]>; remove: number } | undefined;
@@ -104,9 +111,13 @@ let senderResize: { pointerId: number; y: number; height: number } | undefined;
 const contextMenuVisible = ref(false);
 const running = computed(() => props.busy || props.remoteRunning);
 const locked = computed(() => props.disabled || props.submitting || props.stopping || props.deletingId !== undefined || restoringAttachment.value || voiceActive.value);
-const sendLabel = computed(() => running.value ? "Gửi vào hàng đợi" : editingId.value ? "Gửi lại tin nhắn" : "Gửi tin nhắn");
-const sendTitle = computed(() => running.value ? "Xếp hàng gửi sau khi lượt hiện tại hoàn tất (Enter); Ctrl/Cmd + Enter để bổ sung hướng dẫn cho tác vụ hiện tại" : `${sendLabel.value} (Enter)`);
-const placeholder = computed(() => running.value ? translate("输入文字，Enter 排队，Ctrl/Cmd + Enter 引导…") : voiceSupported ? translate("输入消息，长按语音输入，@ 提及节点输出或全局素材…") : translate("输入消息，@ 提及节点输出或全局素材…"));
+const sendLabel = computed(() => running.value ? "排队发送" : editingId.value ? "重发消息" : "发送消息");
+const sendTitle = computed(() => running.value ? "排队发送，本轮完成后处理（Enter）；Ctrl/Cmd + Enter 引导当前任务" : `${sendLabel.value}（Enter）`);
+const placeholder = computed(() => {
+  if (running.value) return translate("输入文字，Enter 排队，Ctrl/Cmd + Enter 引导…");
+  if (props.commandsEnabled && props.planActive) return translate("描述任务以生成计划…");
+  return voiceSupported ? translate("输入消息，长按语音输入，@ 提及节点输出或全局素材…") : translate("输入消息，@ 提及节点输出或全局素材…");
+});
 const { voiceSupported, voiceState, voiceText, voiceActive, voiceButtonLabel, voiceLevel, armVoiceInput, startVoiceInput, clearVoicePress, cancelVoiceInput } = useVoiceInput({
   getSender: () => sender,
   active: () => props.active,
@@ -146,9 +157,16 @@ watch(running, value => {
 });
 
 function submitDraft(mode: "steer" | "followUp" = "followUp") {
-  if (locked.value || !props.active || (running.value && editingId.value)) return;
+  if (locked.value || pendingPastes.value || !props.active || (running.value && editingId.value)) return;
+  const draft = getDraftContent();
+  const automation = props.commandsEnabled && !editingId.value && draft.trim().match(/^\/(automations|timer)(?:\s+([\s\S]+))?$/);
+  if (automation) {
+    if (multiTenantEnabled.value) return ElMessage.warning("多租户模式下暂不支持后台自动化任务");
+    if (sender?.getTagData().mention.length) return ElMessage.warning("此命令仅支持文字");
+    return emit("automations", automation[1] === "timer", draft, automation[2]);
+  }
   if (running.value && (draftAttachments.value.length || sender?.getTagData().mention.length)) {
-    ElMessage.warning("Trong lúc tạo, chỉ hỗ trợ gửi văn bản; hãy xóa tệp đính kèm và lượt nhắc đến; bản nháp hiện tại vẫn được giữ");
+    ElMessage.warning("生成期间仅支持发送文字，请先移除附件和提及；当前草稿已保留");
     return;
   }
   if (running.value) emit("submit", mode);
@@ -157,10 +175,24 @@ function submitDraft(mode: "steer" | "followUp" = "followUp") {
 
 function getDraftContent() {
   // XSender 的文本模型延后一帧更新；发送时读取 DOM，避免漏掉刚输入的字符。
-  return sender?.getModel().map((line, lineIndex) => line.map((tag, tagIndex) => {
-    if (tag.type === "Mention") return `{{mention:${tag.id}}}`;
-    return sender?.chatEditor.NODES[lineIndex]?.children[tagIndex]?.$el.textContent ?? "";
-  }).join("")).join("\n").replace(/[\ufeff\u200b]/g, "") ?? "";
+  const editor = sender?.chatElement.richText;
+  if (!sender || !editor) return "";
+  const lines = sender.chatEditor.NODES;
+  const plainLine = lines.length <= 1 && editor.childElementCount <= 1 && !lines[0]?.children.some(tag => tag.type !== "Write");
+  const draft = plainLine
+    ? editor.textContent ?? ""
+    : lines.map(line => line.children.map(tag => tag.type === "Mention" ? `{{mention:${tag.id}}}` : tag.$el.textContent ?? "").join("")).join("\n");
+  // 中文输入法可将斜杠提交为全角斜杠或顿号。仅在识别到命令名时转换，保留普通消息中的标点。
+  return draft.replace(/[\ufeff\u200b]/g, "").replace(/^([^\S\r\n]*)[／、](?=(?:plan|goal|compact|automations|timer)(?:\s|$)|skill:)/u, "$1/");
+}
+
+function updateCommandQuery(event?: Event) {
+  if (!sender || sender.chatEditor.isComposition) return;
+  const query = sender.chatElement.richText.childElementCount <= 1 ? commandPrefix.exec(getDraftContent())?.[1] : undefined;
+  // 粘贴与撤销走 XSender 的 change，键入走原生 input；延后的同一变更不能重新打开已关闭的菜单。
+  if (!event && query === lastCommandQuery) return;
+  lastCommandQuery = query;
+  skillQuery.value = query;
 }
 
 function captureMentionPosition() {
@@ -187,7 +219,10 @@ function handleSenderKeydown(event: KeyboardEvent) {
     return;
   }
   if (mentionMenuRef.value?.handleKeydown(event)) return;
-  skillMenuRef.value?.handleKeydown(event);
+  // XSender 的 change 晚于 DOM 一帧；用户已输入完整命令或参数时，应直接按草稿发送。
+  const draftText = event.key === "Enter" && skillQuery.value !== undefined ? getDraftContent() : undefined;
+  if (draftText !== undefined && commandPrefix.exec(draftText)?.[1] !== skillQuery.value) skillQuery.value = undefined;
+  else skillMenuRef.value?.handleKeydown(event);
   if (event.defaultPrevented) return;
   if (running.value && event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey) {
     event.preventDefault();
@@ -200,7 +235,7 @@ async function insertMentions(mentions: AgentMention[]) {
   const instance = sender;
   if (!instance || locked.value || running.value || !props.active) return;
   const currentIds = new Set(instance.getTagData().mention.map(item => item.id));
-  if (currentIds.size + mentions.length > 20) return ElMessage.warning("Mỗi tin nhắn được tham chiếu tối đa 20 đầu ra hoặc tài nguyên");
+  if (currentIds.size + mentions.length > 20) return ElMessage.warning("每条消息最多提及 20 个输出或素材");
   insertingMentions = true;
   try {
     if (mentionPosition?.node.instance.$el.isConnected) mentionPosition.node.instance.focus(mentionPosition.node.offset);
@@ -212,7 +247,7 @@ async function insertMentions(mentions: AgentMention[]) {
       await instance.setMention({ id: mention.id, name: mentionName(mention) });
     }
   } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : "Thêm tham chiếu thất bại");
+    ElMessage.error(error instanceof Error ? error.message : "添加提及失败");
   } finally {
     mentionQuery.value = undefined;
     mentionPosition = undefined;
@@ -224,25 +259,36 @@ async function removeDraftMention(id: string) {
   if (!locked.value) await sender?.removeMention([id]);
 }
 
-async function selectSkill(name: string) {
+async function insertCommand(token: string) {
   const instance = sender;
-  if (!instance || locked.value || running.value) return;
+  if (!instance || locked.value || !props.active) return;
+  if (running.value && token !== "/automations" && token !== "/timer") return;
+  if (token === "/compact" || token === "/automations" || token === "/timer") {
+    const draft = getDraftContent();
+    const isCommand = draft.trim() === token || (skillQuery.value !== undefined && commandPrefix.exec(draft)?.[1] === skillQuery.value);
+    if (token === "/compact") emit("compact", isCommand ? draft : undefined);
+    else emit("automations", token === "/timer", isCommand ? draft : undefined);
+    return;
+  }
   const model = instance.getModel();
   const first = model[0]?.[0];
-  if (first?.type === "Write") first.text = `/skill:${name} ${first.text.replace(skillQuery.value !== undefined ? /^\/\S*/ : /^\s*\/skill:\S+(?:\s+|$)/, "")}`;
+  const prefix = skillQuery.value !== undefined ? /^[^\S\r\n]*[/／、]\S*/u : /^\s*[/／、](?:skill:\S+|plan|goal|compact|automations|timer)(?:\s+|$)/u;
+  if (first?.type === "Write") first.text = `${token} ${first.text.replace(prefix, "")}`;
   if (!model.length) model.push([]);
-  if (first?.type !== "Write") model[0]!.unshift({ type: "Write", text: `/skill:${name} ` });
+  if (first?.type !== "Write") model[0]!.unshift({ type: "Write", text: `${token} ` });
   skillQuery.value = undefined;
   mentionMenuRef.value?.closeMenu();
   await instance.reset({ clearHistory: false, chatNode: model });
-  if (sender === instance) instance.focus("last");
+  if (sender !== instance || !props.active) return;
+  instance.focus("last");
+  if (token === "/plan" && !editingId.value && !draftAttachments.value.length && getDraftContent().trim() === token) submitDraft();
 }
 
 async function fillPrompt(prompt: string, attachments?: AgentAttachment[]) {
   const instance = sender;
   if (!instance || locked.value) return false;
   if (running.value && attachments?.length) {
-    ElMessage.warning("Trong lúc tạo, chỉ hỗ trợ gửi văn bản, bản nháp hiện tại vẫn được giữ");
+    ElMessage.warning("生成期间仅支持发送文字，当前草稿已保留");
     return false;
   }
   draftMentions.value = [];
@@ -331,29 +377,30 @@ async function restoreTextAttachment(index: number) {
     await instance.setText(`${instance.isEmpty(false) ? "" : "\n"}${text}`);
     if (sender === instance) draftAttachments.value = draftAttachments.value.filter(item => item !== attachment);
   } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : "Khôi phục tệp văn bản đính kèm thất bại, vui lòng thử lại");
+    ElMessage.error(error instanceof Error ? error.message : "还原文本附件失败，请重试");
   } finally {
     restoringAttachment.value = false;
   }
 }
 
-function pasteAttachments(event: ClipboardEvent) {
-  const files = Array.from(event.clipboardData?.files ?? []);
-  if (!files.length && !running.value) {
-    try {
-      const file = createPastedTextFile(event.clipboardData?.getData("text/plain") ?? "");
-      if (file) files.push(file);
-    } catch (error) {
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      ElMessage.warning(error instanceof Error ? error.message : "Không thể đính kèm tệp văn bản");
-      return;
-    }
+async function pasteAttachments(event: ClipboardEvent) {
+  const instance = sender;
+  const attachments = draftAttachments.value;
+  pendingPastes.value++;
+  try {
+    const pending = getClipboardFiles(event, running.value ? undefined : createPastedTextFile);
+    if (!pending) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    const files = await pending;
+    if (files.length && sender === instance && draftAttachments.value === attachments) addAttachments(files);
+  } catch (error) {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (sender === instance && props.active) ElMessage.warning(error instanceof Error ? error.message : "添加附件失败，请重试");
+  } finally {
+    pendingPastes.value--;
   }
-  if (!files.length) return;
-  event.preventDefault();
-  event.stopImmediatePropagation();
-  addAttachments(files);
 }
 
 function selectAttachments(event: Event) {
@@ -399,24 +446,24 @@ function dropAttachments(event: DragEvent) {
 
 function addAttachments(files: File[]) {
   if (locked.value) return;
-  if (running.value) return ElMessage.warning("Trong lúc tạo, chỉ hỗ trợ gửi văn bản, hãy thêm tệp đính kèm sau khi lượt hiện tại hoàn tất");
+  if (running.value) return ElMessage.warning("生成期间仅支持发送文字，请在本轮完成后添加附件");
   for (const file of files) {
     const readableMimeType = getReadableFileMimeType(file.name, file.type);
-    const mimeType = readableMimeType ?? file.type.split(";")[0]!.trim().toLowerCase();
+    const mimeType = readableMimeType ?? getMediaMimeType(file);
     if (!readableMimeType && !/^(image|video)\//.test(mimeType)) {
-      ElMessage.warning("Chỉ hỗ trợ ảnh, video và các định dạng văn bản hoặc tài liệu tương thích");
+      ElMessage.warning("只支持图片、视频和受支持的文本或文档文件");
       continue;
     }
     if (!file.size || file.size > 100 * 1024 * 1024) {
-      ElMessage.warning("Tệp đính kèm không được rỗng hoặc vượt quá 100 MB");
+      ElMessage.warning("附件不能为空且不能超过 100 MB");
       continue;
     }
     if (mimeType === "text/plain" && file.size > 400000) {
-      ElMessage.warning("Tệp văn bản không được vượt quá 400 KB (400000 byte). Hãy giảm dung lượng rồi thử lại.");
+      ElMessage.warning("文本附件不能超过 400 KB（400000 字节），请缩减内容后重试。");
       continue;
     }
     if (draftAttachments.value.length >= 20) {
-      ElMessage.warning("Mỗi tin nhắn chỉ được đính kèm tối đa 20 tệp");
+      ElMessage.warning("每条消息最多添加 20 个附件");
       break;
     }
     draftAttachments.value.push({ name: file.name, path: "", mimeType, file });
@@ -436,7 +483,7 @@ watch(senderElement, (element, _previous, onCleanup) => {
   if (!props.active || locked.value) instance.disable();
   instance.bus.on("agentConversation", xSender.EventSet.EVENT_COMMON_SEND, () => submitDraft());
   instance.bus.on("agentConversation", xSender.EventSet.EVENT_COMMON_CHANGE, () => {
-    skillQuery.value = /^\/([^\s/]*)$/.exec(instance.getText())?.[1];
+    updateCommandQuery();
     const targets: typeof draftMentionTargets.value = [];
     for (const line of instance.chatEditor.NODES) for (const tag of line.children) {
       if (tag.type !== "Mention") continue;
@@ -517,7 +564,13 @@ async function clearDraft() {
   await sender?.reset();
 }
 
-defineExpose({ getDraft, clearDraft, fillPrompt, fillQueuedMessage, editMessage, cancelEdit, restoreEditingDraft });
+async function clearCommandText(tokenToClear?: string) {
+  if (tokenToClear && sender && !sender.getTagData().mention.length && getDraftContent() === tokenToClear) {
+    await sender.reset({ clearHistory: false });
+  }
+}
+
+defineExpose({ getDraft, clearDraft, clearCommandText, fillPrompt, fillQueuedMessage, editMessage, cancelEdit, restoreEditingDraft });
 </script>
 
 <style lang="scss">
@@ -706,6 +759,16 @@ defineExpose({ getDraft, clearDraft, fillPrompt, fillQueuedMessage, editMessage,
       .modelPopover {
         flex: 1;
         margin-right: auto;
+      }
+
+      .planButton {
+        flex: none;
+        height: 23px;
+        padding: 0 6px;
+        border-radius: var(--el-border-radius-small);
+        background: var(--el-color-warning-light-9);
+        color: var(--el-text-color-regular);
+        > span { gap: 3px; }
       }
 
       .contextButton {

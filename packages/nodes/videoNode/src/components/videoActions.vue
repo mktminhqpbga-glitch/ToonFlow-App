@@ -13,20 +13,16 @@
     :style="{ maxWidth: 'calc(100vw - 24px)', maxHeight: 'calc(94vh - 12px)', overflow: 'auto' }">
     <div class="videoActionPanel nodrag nopan nowheel" @pointerdown.stop @mousedown.stop @dblclick.stop @keydown.stop>
       <template v-if="action === 'trim'">
-        <p v-if="preparingPreview || previewError" class="actionHint" role="status">{{ preparingPreview ? 'Đang tạo bản xem trước tương thích…' : previewError }}</p>
-        <video ref="preview" class="clipPreview" :src="playbackSrc" controls playsinline preload="auto" aria-label="Xem trước đoạn video cần cắt" @loadeddata="readDuration" @timeupdate="readTime" @play="playSelection" @error="duration = 0; handleError($event)" />
+        <p v-if="preparingPreview || previewError" class="actionHint" role="status">{{ preparingPreview ? '正在生成兼容预览…' : previewError }}</p>
+        <video ref="preview" class="clipPreview" :src="playbackSrc" controls playsinline preload="auto" aria-label="截取片段预览" @loadeddata="readDuration" @timeupdate="readTime" @play="playSelection" @error="duration = 0; handleError($event)" />
         <div class="clipTimeline" :class="{ unavailable: processing || !duration }">
           <div class="timelineHeader">
-            <span>Kéo hai đầu để chọn đoạn cần giữ</span>
-            <span class="sourceDuration">Video gốc {{ formatTime(duration) }}</span>
+            <span>拖动左右边界，选择保留的片段</span>
+            <span class="sourceDuration">原视频 {{ formatTime(duration) }}</span>
           </div>
           <div class="timelineBody">
             <div ref="track" class="frameTrack" @pointerdown="seekTrack">
-              <div class="filmstrip" aria-hidden="true">
-                <div v-for="index in frameCount" :key="index" class="frameCell">
-                  <img v-if="frames[index - 1]" :src="frames[index - 1]" alt="" draggable="false" />
-                </div>
-              </div>
+              <videoFilmstrip :src="visible ? playbackSrc : ''" :duration="duration" />
               <div class="discardedArea" :style="{ left: 0, width: `${startPercent}%` }" />
               <div class="discardedArea" :style="{ left: `${endPercent}%`, right: 0 }" />
               <div class="selectedArea" :style="{ left: `${startPercent}%`, width: `${Math.max(0, endPercent - startPercent)}%` }" />
@@ -39,12 +35,12 @@
                 :class="{ startHandle: edge === 'start', endHandle: edge === 'end', dragging: dragging === edge }"
                 :style="{ left: `${edge === 'start' ? startPercent : endPercent}%` }"
                 role="slider"
-                :aria-label="edge === 'start' ? 'Điểm bắt đầu đoạn video' : 'Điểm kết thúc đoạn video'"
+                :aria-label="edge === 'start' ? '片段开始边界' : '片段结束边界'"
                 aria-orientation="horizontal"
                 :aria-valuemin="edge === 'start' ? 0 : start + minimumLength"
                 :aria-valuemax="edge === 'start' ? Math.max(0, end - minimumLength) : clipLimit"
                 :aria-valuenow="edge === 'start' ? start : end"
-                :aria-valuetext="Number.isFinite(edge === 'start' ? start : end) ? `${(edge === 'start' ? start : end).toFixed(2)} giây` : 'Chưa đặt'"
+                :aria-valuetext="Number.isFinite(edge === 'start' ? start : end) ? `${(edge === 'start' ? start : end).toFixed(2)} 秒` : '未设置'"
                 :disabled="processing || disabled || !duration"
                 @pointerdown.stop.prevent="beginDrag($event, edge)"
                 @pointermove.stop.prevent="moveDrag"
@@ -59,48 +55,64 @@
           </div>
         </div>
         <div class="clipTimes">
-          <label><span>Bắt đầu</span><input v-model.number="start" class="timeInput" type="number" min="0" :max="clipLimit" step="0.01" :disabled="processing || !duration" aria-label="Thời điểm bắt đầu" @input="seekPreview(($event.target as HTMLInputElement).valueAsNumber)" /><span>giây</span></label>
-          <label><span>Kết thúc</span><input v-model.number="end" class="timeInput" type="number" min="0" :max="clipLimit" step="0.01" :disabled="processing || !duration" aria-label="Thời điểm kết thúc" @input="seekPreview(($event.target as HTMLInputElement).valueAsNumber)" /><span>giây</span></label>
-          <span class="selectionDuration">Thời lượng {{ validRange ? (end - start).toFixed(2) : '—' }} giây</span>
+          <label><span>开始时间</span><input v-model.number="start" class="timeInput" type="number" min="0" :max="clipLimit" step="0.01" :disabled="processing || !duration" aria-label="片段开始时间" @input="seekPreview(($event.target as HTMLInputElement).valueAsNumber)" /><span>秒</span></label>
+          <label><span>结束时间</span><input v-model.number="end" class="timeInput" type="number" min="0" :max="clipLimit" step="0.01" :disabled="processing || !duration" aria-label="片段结束时间" @input="seekPreview(($event.target as HTMLInputElement).valueAsNumber)" /><span>秒</span></label>
+          <span class="selectionDuration">时长 {{ validRange ? (end - start).toFixed(2) : '—' }} 秒</span>
         </div>
-        <p class="actionHint">{{ validRange ? 'Tạo node video mới sau khi cắt; video gốc được giữ lại.' : 'Hãy chọn thời gian bắt đầu và kết thúc hợp lệ.' }}</p>
+        <p class="actionHint">{{ validRange ? '截取后生成新视频节点，原视频会保留。' : '请选择有效的起止时间。' }}</p>
       </template>
-      <p v-else class="actionHint">{{ action === 'extractAudio' ? 'Trích âm thanh thành node âm thanh mới, giữ video gốc.' : 'Tạo node video tắt tiếng và node âm thanh riêng, giữ video gốc.' }}</p>
+      <p v-else class="actionHint">{{ action === 'extractAudio' ? '将视频里的声音保存到新音频节点。' : '生成静音视频和音频两个节点，保留原视频。' }}</p>
       <div v-if="processing" class="processingStatus" role="status" aria-live="polite">
         <el-progress :percentage="100" :indeterminate="true" :showText="false" />
-        <span>{{ cancelling ? 'Đang hủy và dọn tệp…' : 'Đang xử lý video…' }}</span>
+        <span>{{ cancelling ? '正在取消并清理文件…' : '正在处理视频…' }}</span>
       </div>
       <div class="panelActions">
-        <el-button :disabled="cancelling" @click="processing ? cancel() : visible = false">{{ processing ? 'Hủy xử lý' : 'Hủy' }}</el-button>
+        <el-button :disabled="cancelling" @click="processing ? cancel() : visible = false">{{ processing ? '取消处理' : '取消' }}</el-button>
         <el-button type="primary" :loading="processing" :disabled="disabled || !file || (action === 'trim' && !validRange)" @click="run">{{ actionLabels[action] }}</el-button>
       </div>
     </div>
   </el-dialog>
+  <mediaToolDialog ref="toolDialog" :file="file" :src="src" :disabled="disabled || processing || creatingAnalysis" :run="runVideoTool" />
+  <videoRetakeEditor ref="retakeEditor">
+    <template #alternate><el-button text @click="openMultiRetake">Tạo lại nhiều đoạn</el-button></template>
+  </videoRetakeEditor>
 </template>
 
 <script setup lang="ts">
 import { computed, inject, nextTick, onBeforeUnmount, ref, watch } from "vue";
+import videoFilmstrip from "./videoFilmstrip.vue";
 import { useNode, useVueFlow, type Node } from "@vue-flow/core";
 import { ElButton, ElDialog, ElMessage, ElProgress } from "element-plus";
 import { useNodeFiles, useNodeFfmpeg, useNodeEvent, type WorkspaceFiles, type NodeMediaValue } from "@toonflow/nodes-scaffold/runtime";
 import { showNodeError } from "@toonflow/node-shared/showNodeError";
 import { processVideo } from "../videoProcessing";
 import { useMediaPreview } from "@toonflow/node-shared/mediaPreview";
+import mediaToolDialog from "@toonflow/node-shared/mediaToolDialog";
+import type { MediaToolSelection } from "@toonflow/node-shared/mediaTools";
+import { videoTools, runVideoTool } from "../videoTools";
+import videoRetakeEditor from "./videoRetakeEditor.vue";
+import { useRetakeCanvas } from "@toonflow/node-shared/retakeCanvas";
+import { getMediaMimeType } from "@toonflow/node-shared/mediaTypes";
+import { uploadNodeFile } from "@toonflow/nodes-scaffold/workspaceFiles";
 
 const props = defineProps<{ file?: NodeMediaValue; src: string; disabled?: boolean }>();
 const { node } = useNode();
+const captureRetakeCanvas = useRetakeCanvas(node.id);
 const { addNodes, addEdges, removeNodes, findNode, getNodes, nodeTypes, removeSelectedElements, addSelectedNodes, nodesSelectionActive, fitView, setCenter } = useVueFlow();
 const files = useNodeFiles();
 const loadFfmpeg = useNodeFfmpeg();
 const nodeEvent = useNodeEvent();
 const getCanvas = inject<(() => { id: string } | undefined) | undefined>("canvas", undefined);
 const batchHistory = inject<(action: () => Promise<void>) => Promise<void>>("batchCanvasHistory", action => action());
-const actionLabels = { extractAudio: "Trích xuất âm thanh", separate: "Tách hình và tiếng", trim: "Cắt đoạn video" };
+const actionLabels = { extractAudio: "提取声音", separate: "分离音视频", trim: "截取片段" };
 const action = ref<keyof typeof actionLabels>("trim");
 const visible = ref(false);
 const { src: playbackSrc, preparing: preparingPreview, error: previewError, handleError, handleLoaded } = useMediaPreview(() => visible.value && action.value === "trim" ? props.src : "", "video");
 const processing = ref(false);
 const creatingAnalysis = ref(false);
+const toolDialog = ref<InstanceType<typeof mediaToolDialog>>();
+const retakeEditor = ref<InstanceType<typeof videoRetakeEditor>>();
+const toolProcessing = computed(() => processing.value || !!toolDialog.value?.busy || !!retakeEditor.value?.visible);
 const cancelling = ref(false);
 const preview = ref<HTMLVideoElement>();
 const duration = ref(0);
@@ -108,8 +120,6 @@ const start = ref(0);
 const end = ref(0);
 const track = ref<HTMLDivElement>();
 const currentTime = ref(0);
-const frames = ref<string[]>([]);
-const frameCount = 10;
 const dragging = ref<"start" | "end">();
 const clipLimit = computed(() => duration.value < 0.01 ? duration.value : Math.floor(duration.value * 100) / 100);
 const minimumLength = computed(() => Math.min(0.01, clipLimit.value));
@@ -118,8 +128,6 @@ const endPercent = computed(() => duration.value && Number.isFinite(end.value) ?
 const validRange = computed(() => Number.isFinite(start.value) && Number.isFinite(end.value) && start.value >= 0 && end.value > start.value && end.value <= duration.value);
 let controller: AbortController | undefined;
 let job: Promise<void> | undefined;
-let thumbnailVideo: HTMLVideoElement | undefined;
-let thumbnailTimer: number | undefined;
 let drag: { pointerId: number; target: HTMLElement; x: number; time: number; width: number } | undefined;
 
 function cancel() {
@@ -140,33 +148,61 @@ watch(() => props.src, reset, { flush: "sync" });
 watch(() => props.disabled, disabled => { if (disabled) reset(); }, { flush: "sync" });
 watch(() => getCanvas?.()?.id, reset, { flush: "sync" });
 watch(visible, value => { if (!value) clearPreview(); });
-watch(playbackSrc, () => { clearPreview(); duration.value = 0; frames.value = []; });
+watch(playbackSrc, () => { clearPreview(); duration.value = 0; });
 onBeforeUnmount(() => { cancel(); clearPreview(); });
 nodeEvent.on("save", reason => {
-  if (reason === "reload" && processing.value) throw new Error("Đang xử lý video, hãy hoàn tất hoặc hủy trước khi làm mới node");
+  if (reason === "reload" && processing.value) throw new Error("视频处理中，请完成或取消后再刷新节点");
 });
 nodeEvent.on("delete", async () => { cancel(); await job; });
 
 function open(value: keyof typeof actionLabels) {
-  if (processing.value || creatingAnalysis.value || props.disabled || !props.file) return;
+  if (toolProcessing.value || creatingAnalysis.value || props.disabled || !props.file) return;
+  toolDialog.value?.close();
   action.value = value;
   duration.value = start.value = end.value = 0;
   currentTime.value = 0;
-  frames.value = [];
   visible.value = true;
   if (value !== "trim") run();
 }
 
-async function createFrameAnalysis() {
-  if (processing.value || creatingAnalysis.value || props.disabled || !props.file) return;
-  const type = "remote-frameAnalysisNode";
+async function createRetake() {
+  if (toolProcessing.value || creatingAnalysis.value || props.disabled || !props.file) return;
+  const source = props.file;
+  const canvas = captureRetakeCanvas();
+  try {
+    const workspace = files.getWorkspaceFiles();
+    const { directory } = await workspace.list();
+    if (findNode(node.id) !== node || props.file !== source || canvas.canvasId !== getCanvas?.()?.id) return;
+    const pickAssets = files.pickAssets && (async (accept: string, multiple?: boolean) => {
+      const images = await files.pickAssets!(node.id, accept, multiple);
+      return Promise.all(images.map(async file => ({
+        path: await uploadNodeFile(workspace, "videoRetakeReferences", file),
+        mimeType: getMediaMimeType(file), label: file.name,
+      })));
+    });
+    await retakeEditor.value?.open({ ...canvas, directory, files: workspace, pickAssets }, source);
+  } catch (cause) { showNodeError(cause, "Không mở được công cụ tạo lại đoạn"); }
+}
+
+async function openMultiRetake() {
+  retakeEditor.value?.close();
+  await nextTick();
+  await createVideoChild("retake");
+}
+
+async function createVideoChild(mode: "frameAnalysis" | "cameraAngles" | "retake") {
+  if (toolProcessing.value || creatingAnalysis.value || props.disabled || !props.file) return;
+  const retake = mode === "retake";
+  const cameraAngles = mode === "cameraAngles";
+  const type = retake ? "remote-videoGenerationNode" : "remote-frameAnalysisNode";
+  const label = retake ? "重新生成片段" : cameraAngles ? "镜头角度分析" : "逐帧拉片";
   const canvasId = getCanvas?.()?.id;
   const source = props.file.url;
   const nodeId = crypto.randomUUID();
   creatingAnalysis.value = true;
   try {
-    if (!nodeTypes?.value?.[type]) throw new Error("Hãy bật plugin node phân tích khung hình trước");
-    if (findNode(node.id) !== node) throw new Error("Node video gốc đã thay đổi, hãy thao tác lại");
+    if (!nodeTypes?.value?.[type]) throw new Error(retake ? "请先启用视频生成节点插件" : "请先启用逐帧拉片节点插件");
+    if (findNode(node.id) !== node) throw new Error("原视频节点已变化，请重新操作");
     const width = Math.max(240, node.dimensions.width || 320);
     const x = node.computedPosition.x + (node.dimensions.width || 320) + 80;
     let y = node.computedPosition.y;
@@ -180,10 +216,17 @@ async function createFrameAnalysis() {
     await batchHistory(async () => {
       try {
         // 组内视频使用绝对坐标，新拉片节点直接放到画布，不继承父组的相对位置。
-        addNodes({ id: nodeId, type, position: { x, y }, data: { label: `${node.data.label || "Video"} · Phân tích khung hình` } });
+        addNodes({
+          id: nodeId, type, position: { x, y },
+          data: {
+            label: `${node.data.label || "视频"} · ${label}`,
+            ...(retake && { retake: true, duration: 4 }),
+            ...(cameraAngles && { frameAnalysis: { cameraPreset: "auto", aiEnabled: true, frames: true, clips: false, audio: false } }),
+          },
+        });
         await nextTick();
         if (getCanvas?.()?.id !== canvasId || findNode(node.id) !== node || props.file?.url !== source
-          || !nodeTypes?.value?.[type] || !findNode(nodeId)) throw new Error("Canvas hoặc video đã thay đổi, hãy thao tác lại");
+          || !nodeTypes?.value?.[type] || !findNode(nodeId)) throw new Error("画布或视频已变化，请重新操作");
         addEdges({ id: crypto.randomUUID(), source: node.id, sourceHandle: "video", target: nodeId, targetHandle: "in" });
       } catch (error) {
         removeNodes(nodeId, true, false);
@@ -201,20 +244,31 @@ async function createFrameAnalysis() {
       await setCenter(x + width / 2, y + 160, { zoom: 1, duration: 200 });
     }
   } catch (error) {
-    showNodeError(error, "Không tạo được node phân tích khung hình");
+    showNodeError(error, `创建${label}节点失败`);
   } finally {
     creatingAnalysis.value = false;
   }
 }
 
-defineExpose({ open, processing, createFrameAnalysis, creatingAnalysis });
+function openTool(choice: MediaToolSelection) {
+  if (toolProcessing.value || creatingAnalysis.value || props.disabled || !props.file) return;
+  visible.value = false;
+  toolDialog.value?.open(choice);
+}
+
+defineExpose({
+  open, processing: toolProcessing,
+  createFrameAnalysis: () => createVideoChild("frameAnalysis"),
+  createCameraAnalysis: () => createVideoChild("cameraAngles"),
+  createRetake,
+  creatingAnalysis, tools: videoTools, openTool, toolDialog,
+});
 
 function readDuration(event: Event) {
   if (!handleLoaded(event)) return;
   const value = (event.currentTarget as HTMLVideoElement).duration;
   duration.value = Number.isFinite(value) && value > 0 ? value : 0;
   end.value = clipLimit.value;
-  if (duration.value) loadThumbnails();
 }
 
 function formatTime(value: number) {
@@ -222,54 +276,8 @@ function formatTime(value: number) {
   return `${String(Math.floor(centiseconds / 6000)).padStart(2, "0")}:${(centiseconds % 6000 / 100).toFixed(2).padStart(5, "0")}`;
 }
 
-function stopThumbnails() {
-  clearTimeout(thumbnailTimer);
-  if (!thumbnailVideo) return;
-  thumbnailVideo.onloadeddata = thumbnailVideo.onseeked = thumbnailVideo.onerror = null;
-  thumbnailVideo.removeAttribute("src");
-  thumbnailVideo.load();
-  thumbnailVideo = undefined;
-}
-
-function loadThumbnails() {
-  stopThumbnails();
-  frames.value = [];
-  const source = thumbnailVideo = document.createElement("video");
-  const canvas = document.createElement("canvas");
-  canvas.width = 160;
-  canvas.height = 96;
-  const context = canvas.getContext("2d");
-  if (!context) return void stopThumbnails();
-  // ACT: 只采样 10 张小图，缩略图数量与内存不随视频时长增长，不生成逐帧缓存。
-  const seekFrame = () => {
-    clearTimeout(thumbnailTimer);
-    thumbnailTimer = window.setTimeout(stopThumbnails, 15000);
-    const time = Math.min(duration.value * (frames.value.length + 0.5) / frameCount, Math.max(0, duration.value - 0.001));
-    if (source.readyState >= 2 && Math.abs(source.currentTime - time) < 0.000001) captureFrame();
-    else source.currentTime = time;
-  };
-  const captureFrame = () => {
-    try {
-      const scale = Math.max(canvas.width / source.videoWidth, canvas.height / source.videoHeight);
-      context.drawImage(source, (canvas.width - source.videoWidth * scale) / 2, (canvas.height - source.videoHeight * scale) / 2, source.videoWidth * scale, source.videoHeight * scale);
-      frames.value.push(canvas.toDataURL("image/jpeg", 0.75));
-      if (frames.value.length === frameCount) stopThumbnails();
-      else seekFrame();
-    } catch { stopThumbnails(); }
-  };
-  source.onloadeddata = seekFrame;
-  source.onseeked = captureFrame;
-  source.onerror = stopThumbnails;
-  source.muted = true;
-  source.preload = "auto";
-  source.src = playbackSrc.value;
-  thumbnailTimer = window.setTimeout(stopThumbnails, 15000);
-  source.load();
-}
-
 function clearPreview() {
   preview.value?.pause();
-  stopThumbnails();
   endDrag();
 }
 
@@ -346,7 +354,7 @@ function run() {
 async function process() {
   const operation = action.value;
   const requiredTypes = operation === "extractAudio" ? ["remote-audioNode"] : operation === "trim" ? ["remote-videoNode"] : ["remote-videoNode", "remote-audioNode"];
-  if (requiredTypes.some(type => !nodeTypes?.value?.[type])) return void ElMessage.error("Hãy bật plugin node video hoặc âm thanh cần dùng trước");
+  if (requiredTypes.some(type => !nodeTypes?.value?.[type])) return void ElMessage.error("请先启用所需的视频或音频节点插件");
   const source = props.file!.url;
   const clipStart = start.value;
   const clipEnd = end.value;
@@ -357,7 +365,7 @@ async function process() {
   const outputs = requiredTypes.map(type => {
     const id = crypto.randomUUID();
     const audio = type === "remote-audioNode";
-    return { id, type, audio, path: `assets/${id}/${audio ? "audio.m4a" : "video.mp4"}` };
+    return { id, type, audio, path: `assets/${id}/${audio ? "audio.mp3" : "video.mp4"}` };
   });
   const createdDirectories: string[] = [];
   let workspace: WorkspaceFiles | undefined;
@@ -395,24 +403,24 @@ async function process() {
       type: output.type,
       position: { x, y: y + index * 320 },
       data: {
-        label: `${node.data.label || "Video"} · ${output.audio ? "Âm thanh" : operation === "separate" ? "Video tắt tiếng" : `${clipStart.toFixed(2)}–${clipEnd.toFixed(2)} giây`}`,
-        outputs: { [output.audio ? "audio" : "video"]: { dataType: output.audio ? "AUDIO" : "VIDEO", value: { url: output.path, mimeType: output.audio ? "audio/mp4" : "video/mp4" } } },
+        label: `${node.data.label || "视频"} · ${output.audio ? "音轨" : operation === "separate" ? "静音视频" : `${clipStart.toFixed(2)}–${clipEnd.toFixed(2)} 秒`}`,
+        outputs: { [output.audio ? "audio" : "video"]: { dataType: output.audio ? "AUDIO" : "VIDEO", value: { url: output.path, mimeType: output.audio ? "audio/mpeg" : "video/mp4" } } },
       },
     }));
     await batchHistory(async () => {
       current.signal.throwIfAborted();
-      if (findNode(node.id) !== node || requiredTypes.some(type => !nodeTypes?.value?.[type])) throw new Error("Node trên Canvas đã thay đổi, hãy xử lý lại");
+      if (findNode(node.id) !== node || requiredTypes.some(type => !nodeTypes?.value?.[type])) throw new Error("画布节点已变化，请重新处理");
       addNodes(nodes);
       committed = true;
     });
     visible.value = false;
-    ElMessage.success(`${actionLabels[operation]} hoàn tất, đã tạo ${nodes.length} node`);
+    ElMessage.success(`${actionLabels[operation]}完成，已生成 ${nodes.length} 个节点`);
   } catch (error) {
-    if (!current.signal.aborted) showNodeError(error, `${actionLabels[operation]} thất bại`);
+    if (!current.signal.aborted) showNodeError(error, `${actionLabels[operation]}失败`);
   } finally {
     if (!committed && workspace) {
       const results = await Promise.allSettled(createdDirectories.map(path => workspace!.remove(path, true)));
-      if (results.some(result => result.status === "rejected" && result.reason?.response?.data?.data?.code !== "ENOENT")) ElMessage.error("Không thể xóa hết một số tệp phương tiện tạm.");
+      if (results.some(result => result.status === "rejected" && result.reason?.response?.data?.data?.code !== "ENOENT")) ElMessage.error("部分临时媒体文件清理失败，未能全部删除。");
     }
     if (current.signal.aborted) visible.value = false;
     processing.value = cancelling.value = false;
@@ -449,20 +457,6 @@ async function process() {
         cursor: crosshair;
         touch-action: none;
         user-select: none;
-        .filmstrip {
-          display: flex;
-          height: 100%;
-          overflow: hidden;
-          border-radius: 5px;
-          background: var(--el-fill-color-darker);
-          .frameCell {
-            flex: 1;
-            min-width: 0;
-            border-right: 1px solid rgba(255, 255, 255, 0.12);
-            background: linear-gradient(135deg, transparent, rgba(0, 0, 0, 0.12));
-            img { display: block; width: 100%; height: 100%; object-fit: cover; }
-          }
-        }
         .discardedArea { position: absolute; top: 0; bottom: 0; background: rgba(9, 12, 20, 0.7); pointer-events: none; }
         .selectedArea { position: absolute; top: 0; bottom: 0; box-sizing: border-box; border-block: 3px solid var(--el-color-primary); background: color-mix(in srgb, var(--el-color-primary) 8%, transparent); pointer-events: none; }
         .playhead {

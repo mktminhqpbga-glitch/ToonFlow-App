@@ -1,63 +1,33 @@
 <template>
   <el-tooltip v-model:visible="infoVisible" :content="priceLabel" :disabled="!priceLabel" placement="top" :showArrow="false" :trigger="['hover', 'focus']" :triggerKeys="[]" :popperStyle="{ maxWidth: '280px', lineHeight: '1.6', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }">
-    <button type="button" class="mediaPrice" :aria-label="price?.price || priceLabel" :aria-busy="loading" @pointerdown.stop @click.stop="infoVisible = Boolean(priceLabel)">
-      <span>{{ loading ? "Đang tính giá…" : price ? price.price : "Chưa có báo giá" }}</span>
-      <icon-info-circle v-if="!loading && (!price || price.tips)" :size="14" aria-hidden="true" />
+    <button type="button" class="mediaPrice" :aria-label="state.price?.price || priceLabel" :aria-busy="state.loading" @pointerdown.stop @click.stop="infoVisible = Boolean(priceLabel)">
+      <span v-if="!compact || state.loading || state.price">{{ state.loading ? "正在估价…" : state.price ? state.price.price : "无法计算价格" }}</span>
+      <icon-info-circle v-if="!state.loading && (!state.price || state.price.tips)" :size="14" aria-hidden="true" />
     </button>
   </el-tooltip>
 </template>
 
 <script setup lang="ts">
-import { computed, inject, onScopeDispose, ref, watch } from "vue";
+import { computed, onScopeDispose, ref } from "vue";
 import { ElTooltip } from "element-plus";
 import { IconInfoCircle } from "@tabler/icons-vue";
-import { subscribeNodeModels, useNodeAi, type NodeMediaPrice, type NodeMediaPriceRequest } from "@toonflow/nodes-scaffold/nodeAi";
+import { useNodeAi, type NodeMediaPriceRequest } from "@toonflow/nodes-scaffold/nodeAi";
+import { useMediaPrice, type MediaQuote } from "../useMediaPrice";
 
-const props = defineProps<{ input: Omit<NodeMediaPriceRequest, "directory">; supported: boolean; directory?: string }>();
-const ai = useNodeAi();
-const getDirectory = inject<(() => string) | undefined>("workspaceDirectory", undefined);
-const price = ref<NodeMediaPrice | null>();
+const props = defineProps<{
+  quote?: MediaQuote;
+  input?: Omit<NodeMediaPriceRequest, "directory">;
+  supported?: boolean;
+  compact?: boolean;
+}>();
+const quote = props.quote ?? useMediaPrice(useNodeAi(), () => props.input!.mediaType, () => props.input, () => props.supported === true);
+const { state } = quote;
+quote.visible.value = true;
+onScopeDispose(() => { quote.visible.value = false; });
 const infoVisible = ref(false);
-const loading = ref(false);
-const error = ref("");
-const revision = ref(0);
-const noMaximum = "Chi phí tối đa chưa được nhà cung cấp công bố.";
-const priceLabel = computed(() => !props.supported ? `Nhà cung cấp chưa hỗ trợ báo giá trước. ${noMaximum}` : loading.value ? "Đang tra cứu giá dự kiến" : error.value
-  ? `Chưa tải được báo giá. Hãy kiểm tra kết nối rồi thử lại. ${noMaximum}`
-  : price.value ? [price.value.tips, price.value.maximum ? `Chi phí tối đa ${price.value.maximum}` : noMaximum].filter(Boolean).join("\n")
-    : `Chưa có giá dự kiến cho mô hình và thông số này. ${noMaximum}`);
-
-onScopeDispose(subscribeNodeModels(type => { if (type === "media") revision.value++; }));
-
-function currentDirectory() {
-  try { return props.directory ?? getDirectory?.(); }
-  catch { return undefined; }
-}
-
-watch([() => JSON.stringify(props.input), () => props.supported, currentDirectory, revision], ([serialized, supported, directory], _previous, onCleanup) => {
-  price.value = undefined;
-  error.value = "";
-  loading.value = false;
-  if (!supported) return;
-  const controller = new AbortController();
-  loading.value = true;
-  // ACT: 仅底部设置挂载时查询；合并连续输入，素材只传路径，不在节点端读取Tệp。
-  const timer = setTimeout(async () => {
-    try {
-      if (!directory) throw new Error("Hãy chọn thư mục làm việc trước");
-      const result = await ai.getMediaPrice({ ...JSON.parse(serialized), directory }, controller.signal);
-      if (!controller.signal.aborted) price.value = result;
-    } catch (failure) {
-      if (!controller.signal.aborted) error.value = failure instanceof Error ? failure.message : "Tra cứu giá thất bại";
-    } finally {
-      if (!controller.signal.aborted) loading.value = false;
-    }
-  }, 800);
-  onCleanup(() => {
-    clearTimeout(timer);
-    controller.abort();
-  });
-}, { immediate: true });
+const priceLabel = computed(() => !state.value.supported ? "当前供应商尚未提供预估价格，无法提前计算费用。你仍可发起生成，实际费用以供应商结算为准。" : state.value.loading ? "正在查询预估价格" : state.value.error
+  ? `价格查询失败：${state.value.error}。请检查供应商配置或稍后重试。`
+  : state.value.price ? state.value.price.tips : "当前模型或参数组合暂无预估价格。你仍可发起生成，实际费用以供应商结算为准。");
 </script>
 
 <style lang="scss" scoped>

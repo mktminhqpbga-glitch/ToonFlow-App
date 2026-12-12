@@ -1,10 +1,5 @@
 本规范适用于整个仓库。
 
-## MacFlow 开发入口
-
-- 在 `feat/macflow-media-studios` 修改界面、媒体工坊、插件或节点时，先读 [MacFlow 开发指南](docs/macFlowDevelopment.md)，再核对当前分支的 SDK 和相关源码。指南包含界面参考、插件模板、数据约定和验证命令。
-- 参考 [MacFlow 审查报告](docs/macFlowAudit.md) 核对已验证的行为和后续事项，按用户要求的阶段实施。
-
 ## 多租户开发规范
 
 - 涉及多租户的设计、开发、修复及迁移时，必须先读取 [.agent/multiTenantContext.md](.agent/multiTenantContext.md) 中的需求共识与交接说明，再遵循 [.agent/multiTenant.md](.agent/multiTenant.md) 中的开发规则；接手时不得仅凭当前局部任务重新解释产品目标。
@@ -38,7 +33,7 @@
 
 ## 插件与脚手架边界
 
-- 插件（包括 Node、Tool）不需要多语言，插件名称、自身界面、提示词、预设和业务文案保持原值，不接入多语言运行时，也不参与宿主文案抽取与翻译；宿主中的插件管理、安装操作和配置校验提示仍需多语言。
+- 插件（包括 Node、Tool）的多语言为可选能力：字典放在插件目录的 `i18n/` 下，由脚手架构建时并入产物，不参与宿主文案抽取与翻译；插件名称、元数据、提示词和预设保持原值。宿主中的插件管理、安装操作和配置校验提示仍需多语言。用法见 [packages/i18n/readme.md](packages/i18n/readme.md) 的「插件多语言」。
 - 插件专属的组件、交互、提示词、预设和业务逻辑放在所属插件中；打光、图片编辑、视频播放器等功能通过所属插件的公开导出复用。
 - 跨插件共享组件与业务逻辑统一放在 `packages/nodeShared`，作为独立包 `@toonflow/node-shared`，按公开子路径导入。
 - `packages/nodeScaffold` 仅提供通用的节点基础能力、构建配置与宿主接口；插件专属功能和上述共享业务不能混入脚手架。

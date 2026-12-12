@@ -1,44 +1,42 @@
 <template>
   <footer class="variationFooter">
-    <el-select :modelValue="selectedModel ? settings.model : ''" class="modelSelect" filterable :loading="modelsLoading" :disabled="busy" placeholder="Chọn mô hình tạo ảnh" :aria-label="`Mô hình ${label}`" noDataText="Hãy thêm mô hình ảnh trong phần Cài đặt" placement="top-start" @update:modelValue="settings.model = $event" @visible-change="visible => visible && refreshModels()">
+    <modelSelect :modelValue="selectedModel ? settings.model : ''" :empty="!models.length" class="modelSelect" filterable :loading="modelsLoading" :disabled="busy" placeholder="选择图片模型" :aria-label="`${label}模型`" noDataText="请先在设置中添加图片模型" placement="top-start" @update:modelValue="settings.model = $event" @visibleChange="(visible: boolean) => visible && refreshModels()">
       <template #label="{ label }"><modelLabel :label="label" :providerId="selectedModel?.providerId" :modelId="selectedModel?.modelId" /></template>
       <el-option-group v-for="provider in modelGroups" :key="provider.id" :label="provider.label">
         <el-option v-for="model in provider.models" :key="model.modelId" :label="model.label" :value="getNodeModelKey(model)">
           <modelLabel :label="model.label" :providerId="model.providerId" :modelId="model.modelId" />
         </el-option>
       </el-option-group>
-    </el-select>
-    <el-popover trigger="click" placement="top" :width="220" :disabled="busy || !selectedModel" :showArrow="false">
-      <template #reference><el-button class="sizeButton" text :disabled="busy || !selectedModel" :aria-label="`Cài đặt đầu ra ${label}`">{{ settings.ratio || 'Tỉ lệ' }} · {{ settings.size || 'Độ phân giải' }}</el-button></template>
+    </modelSelect>
+    <el-popover trigger="click" placement="top" :width="360" :disabled="busy || !selectedModel" :showArrow="false">
+      <template #reference><el-button class="sizeButton" text :disabled="busy || !selectedModel" :aria-label="`${label}输出设置`">{{ settings.ratio || '比例' }} · {{ selectedSize || '分辨率' }}</el-button></template>
       <div class="variationSettings nodrag nopan nowheel" @pointerdown.stop @mousedown.stop @wheel.stop @keydown.stop>
-        <label>Độ phân giải<el-select v-model="settings.size" :disabled="busy" :aria-label="`Độ phân giải ${label}`"><el-option v-for="size in sizeOptions" :key="size" :label="size" :value="size" /></el-select></label>
-        <label>Tỉ lệ khung hình<el-select v-model="settings.ratio" :disabled="busy" :aria-label="`Tỉ lệ ${label}`" @change="ratioFromSource = false"><el-option v-for="ratio in ratioOptions" :key="ratio" :label="ratio" :value="ratio" /></el-select></label>
+        <imageOutputOptions v-model:size="settings.size" v-model:ratio="settings.ratio" v-model:other="settings.other" :model="selectedModel" :sizes="sizeOptions" :ratios="ratioOptions" :disabled="busy" @update:ratio="ratioFromSource = false" />
       </div>
     </el-popover>
-    <el-button type="primary" :icon="IconSparkles" :loading="generating" :disabled="busy || modelsLoading || !source || !selectedModel || !prompt.trim()" @click="generate">{{ buttonLabel ?? 'Tạo ảnh' }}</el-button>
+    <el-button type="primary" :icon="IconSparkles" :loading="generating" :disabled="busy || modelsLoading || !source || !selectedModel || !prompt.trim()" @click="generate">{{ buttonLabel ?? '生成图片' }}</el-button>
   </footer>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onScopeDispose, ref, watch } from "vue";
+import { computed, onMounted, onScopeDispose, ref, shallowRef, watch } from "vue";
 import { useNode, useVueFlow } from "@vue-flow/core";
-import { ElButton, ElOption, ElOptionGroup, ElPopover, ElSelect } from "element-plus";
+import { ElButton, ElOption, ElOptionGroup, ElPopover } from "element-plus";
 import { IconSparkles } from "@tabler/icons-vue";
 import { getNodeModelKey, useNodeAi, useNodeModelSelection, useNodeToolsContext, type NodeMediaModel, type NodeMediaValue } from "@toonflow/nodes-scaffold/runtime";
 import { groupNodeModels } from "@toonflow/node-shared/groupNodeModels";
 import modelLabel from "@toonflow/node-shared/modelLabel";
+import modelSelect from "@toonflow/node-shared/modelSelect";
+import imageOutputOptions from "@toonflow/node-shared/imageOutputOptions";
+import { useImageModelForm } from "@toonflow/node-shared/useModelForm";
 import { showNodeError } from "@toonflow/node-shared/showNodeError";
-import { interpolateNodePrompt, resolveNodePrompt } from "@toonflow/node-shared/nodePrompts";
 import { useImageVariationNode } from "../useImageVariationNode";
 
 const props = defineProps<{
-  settings: { model: string; size: string; ratio: string };
+  settings: { model: string; size: string; ratio: string; other: Record<string, unknown> };
   source?: NodeMediaValue;
   aspectRatio: number;
   prompt: string;
-  promptId?: string;
-  parameterSummary?: string;
-  promptVariables?: Record<string, string | number>;
   label: string;
   buttonLabel?: string;
   disabled?: boolean;
@@ -50,13 +48,12 @@ const { findNode, getEdges } = useVueFlow();
 const ai = useNodeAi({ onModelsChanged: () => void refreshModels() });
 const getNodeTools = useNodeToolsContext();
 const createVariation = useImageVariationNode();
-const models = ref<NodeMediaModel[]>([]);
+const models = shallowRef<NodeMediaModel[]>([]);
 const modelsLoading = ref(false);
 const busy = computed(() => props.disabled || generating.value);
 const modelGroups = computed(() => groupNodeModels(models.value));
 const selectedModel = useNodeModelSelection(models, computed({ get: () => props.settings.model, set: value => { props.settings.model = value; } }));
-const sizeOptions = computed(() => selectedModel.value?.imageSizes?.length ? selectedModel.value.imageSizes : ["2K"]);
-const ratioOptions = computed(() => selectedModel.value?.imageRatios?.length ? selectedModel.value.imageRatios : ["16:9"]);
+const { sizeOptions, ratioOptions, selectedSize } = useImageModelForm(computed(() => props.settings), selectedModel);
 let generationController: AbortController | undefined;
 let disposed = false;
 let inheritModelConfig = true;
@@ -69,8 +66,6 @@ function nearestRatio() {
 
 watch(selectedModel, choice => {
   if (!choice) return;
-  if (!sizeOptions.value.includes(props.settings.size)) props.settings.size = sizeOptions.value.toSorted((left, right) => (Number.parseFloat(left) || Infinity) - (Number.parseFloat(right) || Infinity))[0]!;
-  if (!ratioOptions.value.includes(props.settings.ratio)) props.settings.ratio = nearestRatio();
   if (ratioFromSource && props.aspectRatio) { props.settings.ratio = nearestRatio(); ratioFromSource = false; }
 }, { flush: "sync" });
 watch(() => props.aspectRatio, value => {
@@ -87,10 +82,12 @@ async function refreshModels() {
     const result = await ai.getMediaModels();
     if (disposed) return;
     if (inheritModelConfig) {
+      const inheritOther = !props.settings.model;
       for (const key of ["model", "size", "ratio"] as const) {
         const value = node.data[key];
-        if (typeof value === "string" && value.trim()) props.settings[key] = value;
+        if (!props.settings[key] && typeof value === "string" && value.trim()) props.settings[key] = value;
       }
+      if (inheritOther && node.data.other && typeof node.data.other === "object" && !Array.isArray(node.data.other)) props.settings.other = { ...node.data.other, ...props.settings.other };
       ratioFromSource = !props.settings.ratio;
       inheritModelConfig = false;
     }
@@ -99,7 +96,7 @@ async function refreshModels() {
       const choice = modelGroups.value[0]?.models[0];
       props.settings.model = choice ? getNodeModelKey(choice) : "";
     }
-  } catch (error) { if (!disposed) showNodeError(error, "Không tải được danh sách mô hình"); }
+  } catch (error) { if (!disposed) showNodeError(error, "模型读取失败"); }
   finally { modelsLoading.value = false; }
 }
 
@@ -108,22 +105,15 @@ async function generate() {
   const controller = generationController = new AbortController();
   generating.value = true;
   try {
-    const parameters = props.parameterSummary?.trim();
-    const prompt = props.promptId ? await resolveNodePrompt(props.promptId, props.prompt, controller.signal) : props.prompt;
-    // Các số trên điều khiển luôn đi kèm yêu cầu, kể cả prompt ẩn đã được thay thế.
-    const renderedPrompt = interpolateNodePrompt(prompt, props.promptVariables);
-    // Prompt gốc đã có đầy đủ số liệu. Nếu người dùng sửa prompt, bổ sung
-    // khối thông số cuối cùng để các điều khiển không bị xóa hoặc ghi đè.
-    const finalPrompt = parameters && prompt !== props.prompt ? `${renderedPrompt}\n\n${parameters}` : renderedPrompt;
-    const { nodeId, edgeId } = await createVariation({ ...props.settings, label: props.label, prompt: finalPrompt }, controller.signal);
+    const { nodeId, edgeId } = await createVariation({ ...props.settings, label: props.label, prompt: props.prompt }, controller.signal);
     const createdNode = findNode(nodeId);
     await getNodeTools().call({ nodeId, name: "node:getConfig", args: {} }, controller.signal);
     if (!createdNode || findNode(nodeId) !== createdNode || !getEdges.value.some(edge => edge.id === edgeId && edge.source === id && edge.sourceHandle === "image" && edge.target === nodeId && edge.targetHandle === "in")) {
-      throw new Error("Node mới hoặc kết nối ảnh gốc đã thay đổi. Hãy kiểm tra node trước khi tạo.");
+      throw new Error("新节点或原图连接已变化，请在新节点中检查后生成");
     }
     await getNodeTools().call({ nodeId, name: "node:generateImage", args: {} }, controller.signal);
     emit("generated");
-  } catch (error) { if (!controller.signal.aborted && !disposed) showNodeError(error, `Tạo ảnh ${props.label} thất bại`); }
+  } catch (error) { if (!controller.signal.aborted && !disposed) showNodeError(error, `${props.label}失败`); }
   finally { generating.value = false; generationController = undefined; }
 }
 </script>

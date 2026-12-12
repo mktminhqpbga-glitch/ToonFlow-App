@@ -1,15 +1,15 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { detectLocale, msg, normalizeLocale, translate } from "@toonflow/i18n";
-import type { Locale, MessageDescriptor } from "@toonflow/i18n";
+import { createTranslator as createCatalogTranslator, detectLocale, msg, normalizeLocale, translate } from "@toonflow/i18n";
+import type { Catalogs, Locale, MessageDescriptor } from "@toonflow/i18n";
 import type { RequestHandler } from "express";
-import { ar, bn, en, fa, hi, id, ja, ko, ms, ru, ta, th, tr, ur, vi, zhCN, zhTW } from "zod/locales";
+import { ar, bn, en, fa, hi, id, ja, ko, ms, pt, ru, ta, th, tr, ur, vi, zhCN, zhTW } from "zod/locales";
 import { z } from "zod";
 
 const requestLocale = new AsyncLocalStorage<Locale>();
 // ACT: 已安装的 Zod 没有 fil/te/mr/pa，参数校验提示回退英文；应用消息仍使用所选语言。
 const validationLocales = {
   "zh-CN": zhCN(), "zh-TW": zhTW(), en: en(), ja: ja(), ru: ru(), vi: vi(), th: th(), ko: ko(), hi: hi(),
-  id: id(), ms: ms(), fil: en(), bn: bn(), ur: ur(), ta: ta(), te: en(), mr: en(), pa: en(), ar: ar(), fa: fa(), tr: tr(),
+  id: id(), ms: ms(), fil: en(), bn: bn(), ur: ur(), ta: ta(), te: en(), mr: en(), pa: en(), ar: ar(), fa: fa(), tr: tr(), pt: pt(),
 };
 let localeFallback = () => detectLocale([Intl.DateTimeFormat().resolvedOptions().locale]);
 // ACT: 仅注册一次分派器；每次校验读取当前异步上下文，绝不按请求改写全局语言。
@@ -29,7 +29,7 @@ export function resolveRequestLocale(header?: string): Locale {
 }
 
 export const languageRequest: RequestHandler = (request, response, next) => {
-  const locale = resolveRequestLocale(request.get("accept-language"));
+  const locale: Locale = "vi";
   response.setHeader("Content-Language", locale);
   response.vary("Accept-Language");
   runWithLocale(locale, next);
@@ -46,16 +46,15 @@ export function translateError(error: unknown): string {
     if (values === undefined || (values && typeof values === "object" && !Array.isArray(values)
       && [Object.prototype, null].includes(Object.getPrototypeOf(values)))) return translateMessage(descriptor as MessageDescriptor);
   }
-  const message = error && typeof error === "object" && "message" in error && typeof error.message === "string" ? error.message : String(error);
-  if (/^账号代理请求失败\s*[(（]\s*ProxyError\s*[)）]\s*(?:[;；:：]|$)/i.test(message.trim())) {
-    return translateMessage("模型服务的账号代理连接失败（ProxyError）。请在服务的账号设置中检查代理地址、端口和认证信息。确认原任务状态后再重试。");
-  }
-  return translateMessage(message);
+  return translateMessage(error && typeof error === "object" && "message" in error && typeof error.message === "string" ? error.message : String(error));
 }
 
 export function t(strings: TemplateStringsArray, ...values: unknown[]): string {
   return translateMessage(msg(strings, ...values));
 }
+
+/** 工具插件使用自带字典，按当前请求语言翻译。 */
+export function createTranslator(dictionaries: Catalogs) { return createCatalogTranslator(dictionaries, getLocale); }
 
 export function validationOptions() { return { error: validationLocales[getLocale()].localeError }; }
 

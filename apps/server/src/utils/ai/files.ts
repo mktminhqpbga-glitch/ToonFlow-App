@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import { mkdir, readFile, unlink, writeAtomic } from "@toonflow/file";
 import conf from "@/utils/conf";
 import { getRequestFiles, getRequestFileReferences } from "@/utils/ai/requestFiles";
+import { providerRequestHeaders, removeSdkPlaceholder } from "@/utils/ai/providerAuth";
 
 export type FileProvider = { apiUrl: string; apiKey: string; protocol: string; headers?: Record<string, string | null> };
 export class FileRequestLimitError extends Error {
@@ -146,6 +147,7 @@ export function createFileTransport(provider: FileProvider, options: { fetch?: t
     // 按 Request 接口读取，兼容原生和 Undici 实例；init.signal 覆盖原请求，整轮取消始终保留。
     const inputRequest = typeof input === "object" && "url" in input ? input : undefined;
     const headers = new Headers(init?.headers ?? inputRequest?.headers);
+    removeSdkPlaceholder(headers);
     const signals = [options.signal, init?.signal === undefined ? inputRequest?.signal : init.signal].filter((signal): signal is AbortSignal => Boolean(signal));
     const signal = signals.length ? AbortSignal.any(signals) : init?.signal;
     signal?.throwIfAborted();
@@ -156,11 +158,7 @@ export function createFileTransport(provider: FileProvider, options: { fetch?: t
   }, fetchRequest);
   const adapter = adapters.find(adapter => adapter.accepts(provider));
   if (!adapter) return { prepare: async () => {}, fetch: request };
-  const headers = new Headers(provider.apiKey ? { authorization: `Bearer ${provider.apiKey}` } : undefined);
-  for (const [name, value] of Object.entries(provider.headers ?? {})) {
-    if (value === null) headers.delete(name);
-    else headers.set(name, value);
-  }
+  const headers = providerRequestHeaders(provider);
   // ACT: 附件鉴权沿用模型请求的覆盖顺序，multipart 边界和长度仍由运行时生成。
   headers.delete("content-type");
   headers.delete("content-length");

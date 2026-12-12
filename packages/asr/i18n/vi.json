@@ -1,0 +1,22 @@
+{
+  "当前浏览器或 WebView 不支持原生语音识别": "Trình duyệt hoặc WebView hiện tại không hỗ trợ nhận dạng giọng nói gốc",
+  "当前浏览器或 WebView 不支持音频轨道识别": "Trình duyệt hoặc WebView hiện tại không hỗ trợ nhận dạng từ luồng âm thanh",
+  "当前浏览器暂不支持音频转文本，可以换个浏览器再试。": "Trình duyệt hiện chưa hỗ trợ chuyển âm thanh thành văn bản. Hãy thử trình duyệt khác.",
+  "当前浏览器暂时无法使用语音识别服务，可以稍后再试或换个浏览器。": "Trình duyệt hiện chưa dùng được dịch vụ nhận dạng giọng nói. Hãy thử lại sau hoặc dùng trình duyệt khác.",
+  "当前浏览器的识别服务暂不支持所选语言，可以换个浏览器再试。": "Dịch vụ nhận dạng của trình duyệt chưa hỗ trợ ngôn ngữ đã chọn. Hãy thử trình duyệt khác.",
+  "无法创建音频识别轨道": "Không thể tạo luồng nhận dạng âm thanh",
+  "暂时无法读取这段音频，请检查文件是否能正常播放，或换一段音频再试。": "Tạm thời không thể đọc âm thanh này. Hãy kiểm tra tệp có phát được hoặc chọn đoạn khác.",
+  "暂时无法读取音频，请重新选择音频后再试。": "Tạm thời không thể đọc âm thanh. Hãy chọn lại âm thanh rồi thử lại.",
+  "本次识别已中断，可以重新试一次。": "Lần nhận dạng này đã gián đoạn. Bạn có thể thử lại.",
+  "浏览器暂未允许本次语音识别，可以检查站点权限后再试。": "Trình duyệt chưa cho phép nhận dạng giọng nói lần này. Hãy kiểm tra quyền của trang rồi thử lại.",
+  "识别需要有效的音频轨道": "Nhận dạng cần một luồng âm thanh hợp lệ",
+  "语音识别尚未结束或实例已销毁": "Nhận dạng giọng nói chưa kết thúc hoặc phiên đã bị hủy",
+  "语音识别服务暂时连接不上，请稍后再试。原音频不受影响。": "Tạm thời không thể kết nối dịch vụ nhận dạng giọng nói. Hãy thử lại sau; âm thanh gốc vẫn được giữ.",
+  "请提供有效的音频地址": "Hãy cung cấp địa chỉ âm thanh hợp lệ",
+  "这次没能完成识别，请稍后再试。原音频不受影响。": "Lần nhận dạng này chưa hoàn tất. Hãy thử lại sau; âm thanh gốc vẫn được giữ.",
+  "这次识别提前结束了，可以重新试一次。原音频不受影响。": "Nhận dạng kết thúc sớm. Bạn có thể thử lại; âm thanh gốc vẫn được giữ.",
+  "这段音频中没有识别到文字，可以换一段人声清晰的音频试试。": "Không nhận diện được chữ trong đoạn âm thanh này. Hãy thử đoạn có giọng nói rõ hơn.",
+  "这段音频中没有识别到清晰的人声，可以换一段试试。": "Không nhận diện được giọng nói rõ ràng trong đoạn này. Hãy thử đoạn khác.",
+  "音频暂时无法播放，请再点击一次“转文本”试试。": "Tạm thời không thể phát âm thanh. Hãy nhấn “Chuyển thành văn bản” để thử lại.",
+  "音频转文字已取消": "Đã hủy chuyển âm thanh thành văn bản"
+}

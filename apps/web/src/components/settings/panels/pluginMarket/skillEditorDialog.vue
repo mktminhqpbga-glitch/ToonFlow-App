@@ -1,5 +1,5 @@
 <template>
-  <el-dialog v-model="visible" :title="`Chỉnh sửa kỹ năng · ${skill.displayName}`" width="min(1080px, calc(100vw - 32px))" alignCenter appendToBody :beforeClose="close" @closed="emit('closed')">
+  <el-dialog v-model="visible" :title="`编辑技能 · ${skill.displayName}`" width="min(1080px, calc(100vw - 32px))" alignCenter appendToBody :beforeClose="close" @closed="emit('closed')">
     <div class="skillEditor" :aria-busy="filesLoading || fileLoading">
       <el-alert v-if="filesError" :title="filesError" type="error" :closable="false" showIcon />
       <template v-else>
@@ -12,7 +12,7 @@
             :loading="creating"
             :disabled="saving || moving"
             @click="createFile">
-            Tạo tệp mới
+            新建文件
           </el-button>
           <el-tree
             :key="treeVersion"
@@ -41,33 +41,37 @@
         </div>
         <div class="fileEditor">
           <el-alert v-if="fileError" :title="fileError" type="error" :closable="false" showIcon />
-          <template v-else>
-            <el-text v-if="selectedPath === mainPath" size="small" type="info">name là mã định danh kỹ năng, không thể chỉnh sửa</el-text>
+          <template v-else-if="!fileLoading">
+            <el-text v-if="selectedPath === mainPath" size="small" type="info">name 为技能标识，不可修改</el-text>
+            <markdownEditor v-if="isMarkdown" :key="selectedPath" :context="markdownContext" :preserveFrontmatter="selectedPath === mainPath" />
             <el-input
+              v-else
               v-model="draft"
               class="sourceInput"
               type="textarea"
               :rows="20"
               resize="none"
-              :disabled="fileLoading || saving"
-              :aria-label="`${selectedPath} Mã nguồn`"
+              :disabled="saving"
+              :aria-label="`${selectedPath} 源码`"
               :spellcheck="false" />
           </template>
         </div>
       </template>
     </div>
     <template #footer>
-      <el-button :disabled="saving || moving || confirming" @click="close()">Đóng</el-button>
-      <el-button type="primary" :loading="saving" :disabled="fileLoading || !!fileError || draft === original || confirming" @click="save">Lưu</el-button>
+      <el-button :disabled="saving || moving || confirming" @click="close()">关闭</el-button>
+      <el-button type="primary" :loading="saving" :disabled="fileLoading || !!fileError || draft === original || confirming" @click="save">保存</el-button>
     </template>
   </el-dialog>
 </template>
 
 <script setup lang="ts">
 import axios from "axios";
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { IconChevronRight, IconFile, IconFilePlus, IconFolder, IconFolderOpen } from "@tabler/icons-vue";
+import markdownExtension, { type MarkdownEditorContext } from "@toonflow/ext-md";
+import { writeClipboardText } from "@/lib/clipboard";
 import type { Plugin } from "./types";
 
 interface TreeNode {
@@ -98,6 +102,18 @@ const drafts = new Map<string, string>();
 const dirtyPaths = ref(new Set<string>());
 const headers = { "x-toonflow-workspace": "1" };
 let controller = new AbortController();
+
+const markdownEditor = defineAsyncComponent(markdownExtension.load);
+const isMarkdown = computed(() => markdownExtension.extensions.some(extension => selectedPath.value.toLowerCase().endsWith(`.${extension}`)));
+const markdownContext: MarkdownEditorContext = reactive({
+  resource: { path: selectedPath },
+  text: draft,
+  active: visible,
+  get loading() { return fileLoading.value || saving.value; },
+  updateText(text: string) { draft.value = text; },
+  openFile: selectFile,
+  writeClipboardText,
+});
 
 // 单文件技能只有主文件本身，没有可管理的附属文件目录。
 const isDirectorySkill = computed(() => files.value.length > 1 || files.value[0] !== mainPath.value);
@@ -130,14 +146,14 @@ async function loadFiles() {
   try {
     const { data } = await axios.get("/api/skills/list", { params: { name: skill.name }, headers, signal: controller.signal });
     if (data.code !== 200 || typeof data.data?.mainPath !== "string" || !Array.isArray(data.data.files) || !data.data.files.every((path: unknown) => typeof path === "string")) {
-      throw new Error(data.message || "Định dạng danh sách tệp kỹ năng không hợp lệ");
+      throw new Error(data.message || "技能文件列表格式错误");
     }
     mainPath.value = data.data.mainPath;
     files.value = data.data.files;
     treeVersion.value++;
     if (!selectedPath.value || !files.value.includes(selectedPath.value)) await selectFile(mainPath.value);
   } catch (error) {
-    if (!controller.signal.aborted) filesError.value = errorMessage(error, "Không đọc được danh sách tệp kỹ năng, hãy mở lại và thử tiếp");
+    if (!controller.signal.aborted) filesError.value = errorMessage(error, "读取技能文件列表失败，请重新打开重试");
   } finally {
     filesLoading.value = false;
   }
@@ -150,8 +166,9 @@ function errorMessage(error: unknown, fallback: string) {
 
 async function selectFile(path: string) {
   if (path === selectedPath.value || saving.value) return;
+  if (!files.value.includes(path)) throw new Error("文件不存在");
   const previousPath = selectedPath.value;
-  if (previousPath) {
+  if (previousPath && !fileLoading.value && !fileError.value) {
     if (draft.value !== original.value) {
       drafts.set(previousPath, draft.value);
       dirtyPaths.value.add(previousPath);
@@ -176,13 +193,13 @@ async function selectFile(path: string) {
       signal: requestController.signal,
     });
     if (requestController.signal.aborted || selectedPath.value !== path) return;
-    if (data.code !== 200 || typeof data.data?.content !== "string") throw new Error(data.message || "Nội dung kỹ năng có định dạng không hợp lệ");
+    if (data.code !== 200 || typeof data.data?.content !== "string") throw new Error(data.message || "技能内容格式错误");
     original.value = data.data.content;
     if (cached === undefined) draft.value = data.data.content;
   } catch (error) {
-    if (!requestController.signal.aborted && selectedPath.value === path) fileError.value = errorMessage(error, "Không đọc được tệp, hãy chọn lại và thử tiếp");
+    if (!requestController.signal.aborted && selectedPath.value === path) fileError.value = errorMessage(error, "读取文件失败，请重新选择重试");
   } finally {
-    if (selectedPath.value === path) fileLoading.value = false;
+    if (!requestController.signal.aborted && selectedPath.value === path) fileLoading.value = false;
   }
 }
 
@@ -220,13 +237,13 @@ async function handleNodeDrop(draggingNode: { data: Record<string, unknown> }, d
     moving.value = true;
     try {
       const { data } = await axios.put("/api/skills/move", { name: skill.name, path: sourcePath, target: targetPath }, { headers });
-      if (data.code !== 200) throw new Error(data.message || "Di chuyển tệp thất bại");
+      if (data.code !== 200) throw new Error(data.message || "移动文件失败");
       if (drafts.has(sourcePath)) { drafts.set(targetPath, drafts.get(sourcePath)!); drafts.delete(sourcePath); }
       if (dirtyPaths.value.has(sourcePath)) { dirtyPaths.value.add(targetPath); dirtyPaths.value.delete(sourcePath); }
       if (selectedPath.value === sourcePath) selectedPath.value = targetPath;
       await loadFiles();
     } catch (error) {
-    ElMessage.error(errorMessage(error, "Di chuyển tệp thất bại, vui lòng thử lại"));
+      ElMessage.error(errorMessage(error, "移动文件失败，请重试"));
       treeVersion.value++;
     } finally {
       moving.value = false;
@@ -241,10 +258,10 @@ async function handleNodeDrop(draggingNode: { data: Record<string, unknown> }, d
   moving.value = true;
   try {
     const { data } = await axios.put("/api/skills/order", { name: skill.name, order: siblings }, { headers });
-    if (data.code !== 200) throw new Error(data.message || "Lưu thứ tự thất bại");
+    if (data.code !== 200) throw new Error(data.message || "保存顺序失败");
     await loadFiles();
   } catch (error) {
-    ElMessage.error(errorMessage(error, "Lưu thứ tự thất bại, vui lòng thử lại"));
+    ElMessage.error(errorMessage(error, "保存顺序失败，请重试"));
     treeVersion.value++;
   } finally {
     moving.value = false;
@@ -256,12 +273,12 @@ async function createFile() {
   const directory = selectedPath.value.includes("/") ? selectedPath.value.slice(0, selectedPath.value.lastIndexOf("/")) : "";
   let fileName: string;
   try {
-    const { value } = await ElMessageBox.prompt(directory ? `Tệp mới sẽ được tạo trong “${directory}”` : "Tệp mới sẽ được tạo trong thư mục gốc kỹ năng", "Tạo tệp mới", {
+    const { value } = await ElMessageBox.prompt(directory ? `新文件将创建在“${directory}”目录` : "新文件将创建在技能根目录", "新建文件", {
       inputPattern: /^[^\\/]+$/,
-      inputValidator: value => !!value?.trim() || "Hãy nhập tên tệp",
-      inputErrorMessage: "Tên không được chứa dấu gạch chéo",
-      confirmButtonText: "Tạo",
-      cancelButtonText: "Hủy",
+      inputValidator: value => !!value?.trim() || "请输入文件名称",
+      inputErrorMessage: "名称不能包含斜杠",
+      confirmButtonText: "创建",
+      cancelButtonText: "取消",
     });
     fileName = value.trim();
   } catch { return; }
@@ -269,11 +286,11 @@ async function createFile() {
   creating.value = true;
   try {
     const { data } = await axios.post("/api/skills/create", { name: skill.name, path }, { headers });
-    if (data.code !== 200) throw new Error(data.message || "Tạo tệp thất bại");
+    if (data.code !== 200) throw new Error(data.message || "创建文件失败");
     await loadFiles();
     await selectFile(path);
   } catch (error) {
-    ElMessage.error(errorMessage(error, "Tạo tệp thất bại, vui lòng thử lại"));
+    ElMessage.error(errorMessage(error, "创建文件失败，请重试"));
   } finally {
     creating.value = false;
   }
@@ -284,7 +301,7 @@ async function close(done?: () => void) {
   if (draft.value !== original.value || dirtyPaths.value.size) {
     confirming.value = true;
     try {
-      await ElMessageBox.confirm("Các thay đổi chưa được lưu. Bạn có chắc muốn bỏ thay đổi và đóng?", "Thay đổi chưa lưu", { confirmButtonText: "Bỏ thay đổi", cancelButtonText: "Tiếp tục chỉnh sửa", type: "warning" });
+      await ElMessageBox.confirm("修改尚未保存，确定放弃修改并关闭吗？", "未保存的修改", { confirmButtonText: "放弃修改", cancelButtonText: "继续编辑", type: "warning" });
     } catch { return; }
     finally { confirming.value = false; }
   }
@@ -299,14 +316,14 @@ async function save() {
   const content = draft.value;
   try {
     const { data } = await axios.put("/api/skills/save", { name: skill.name, ...(path === mainPath.value ? {} : { path }), content }, { headers });
-    if (data.code !== 200) throw new Error(data.message || "Lưu tệp thất bại");
+    if (data.code !== 200) throw new Error(data.message || "保存文件失败");
     if (selectedPath.value === path) original.value = content;
     drafts.delete(path);
     dirtyPaths.value.delete(path);
     emit("saved");
-    ElMessage.success("Đã lưu");
+    ElMessage.success("已保存");
   } catch (error) {
-    ElMessage.error(errorMessage(error, "Lưu tệp thất bại, vui lòng thử lại"));
+    ElMessage.error(errorMessage(error, "保存文件失败，请重试"));
   } finally {
     saving.value = false;
   }
@@ -317,14 +334,14 @@ async function save() {
 .skillEditor {
   display: flex;
   gap: 16px;
-  min-height: min(60vh, 560px);
+  height: min(60vh, 560px);
 
   .fileTree {
     display: flex;
     flex: none;
     flex-direction: column;
     gap: 8px;
-    width: 220px;
+    width: min(220px, 30%);
 
     .newFileButton {
       width: 100%;
@@ -367,17 +384,16 @@ async function save() {
     flex-direction: column;
     gap: 8px;
     min-width: 0;
-  }
 
-  .sourceInput {
-    flex: 1;
+    .sourceInput {
+      flex: 1;
 
-    :deep(textarea) {
-      height: 100%;
-      min-height: min(56vh, 520px);
-      font-family: ui-monospace, Consolas, monospace;
-      line-height: 1.6;
-      tab-size: 2;
+      :deep(textarea) {
+        height: 100%;
+        font-family: ui-monospace, Consolas, monospace;
+        line-height: 1.6;
+        tab-size: 2;
+      }
     }
   }
 }

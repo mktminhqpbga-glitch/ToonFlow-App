@@ -1,15 +1,14 @@
 import type { Plugin } from "vite";
 import { transformSource } from "./transform.ts";
 
-export function i18nPlugin({ pluginUi = false }: { pluginUi?: boolean } = {}): Plugin {
+export function i18nPlugin(): Plugin {
   return {
     name: "toonflowI18n",
     enforce: "pre",
     transform(source, id) {
       const path = id.replaceAll("\\", "/");
-      const hostUi = /\/(?:apps\/web\/src|packages\/providerWeb)\//.test(path);
-      const extensionUi = pluginUi && /\/packages\/(?:nodes|nodeShared|nodeScaffold|tools|toolScaffold|ext|extScaffold)\//.test(path);
-      if (!hostUi && !extensionUi) return;
+      if (/\/packages\/tools\/browser\/src\/browserPanel\.vue$/.test(path)) return transformSource(source, path, { module: "@toonflow/tool-browser/i18nVue" });
+      if (!/\/(?:apps\/web\/src|packages\/providerWeb|packages\/multiTenant\/(?:adminWeb|userWeb)|packages\/(?:asr|pluginServer)\/src)\//.test(path) && !/\/packages\/ffmpeg\/src\/browser\.ts$/.test(path)) return;
       return transformSource(source, path);
     },
   };

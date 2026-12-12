@@ -1,51 +1,36 @@
 <template>
   <el-popover v-model:visible="settingsVisible" trigger="click" placement="top-start" width="min(340px, calc(100vw - 24px))" :disabled="disabled" :showArrow="false" :popperStyle="{ padding: '14px' }">
     <template #reference>
-      <el-button class="settingsButton" text size="small" :disabled="disabled" :aria-expanded="settingsVisible" aria-label="Cài đặt tạo ảnh">
-        <span class="ratioShape" :style="ratioStyle(ratio)" aria-hidden="true" />
-        <span>{{ ratio }} · {{ size }} · 1 ảnh</span>
+      <el-button class="settingsButton" text size="small" :disabled="disabled" :aria-expanded="settingsVisible" aria-label="Thông số tạo ảnh" :title="settingsLabel">
+        <span v-if="ratio" class="ratioShape" :style="ratioStyle(ratio)" aria-hidden="true" />
+        <span class="settingsLabel">{{ settingsLabel }}</span>
         <component :is="settingsVisible ? IconChevronDown : IconChevronUp" :size="14" aria-hidden="true" />
       </el-button>
     </template>
     <div class="generationSettings nodrag nopan nowheel" @pointerdown.stop @mousedown.stop @dblclick.stop @keydown.stop @wheel.stop>
-      <div class="sectionLabel">Độ phân giải</div>
-      <el-radio-group v-model="size" class="sizeOptions" :disabled="disabled" aria-label="Độ phân giải ảnh">
-        <el-radio-button v-for="item in sizes" :key="item" :value="item">{{ item }}</el-radio-button>
-      </el-radio-group>
-      <p v-if="model?.localImageSizing" class="sizeHint">Muse nhận lựa chọn 1K, 2K hoặc 4K trong prompt. MacFlow lưu ảnh theo cạnh dài đã chọn. Auto giữ kích thước gốc.</p>
-      <div class="sectionLabel">Tỉ lệ</div>
-      <div class="ratioOptions" role="group" aria-label="Tỉ lệ ảnh">
-        <el-button
-          v-for="item in ratios"
-          :key="item"
-          class="ratioButton"
-          :disabled="disabled"
-          :aria-label="`Tỉ lệ ${item}`"
-          :aria-pressed="ratio === item"
-          @click="ratio = item">
-          <span class="ratioContent">
-            <span class="ratioShape" :style="ratioStyle(item)" aria-hidden="true" />
-            <span>{{ item }}</span>
-          </span>
-        </el-button>
-      </div>
-      <modelForm v-model="other" :rules="model?.rules" :disabled="disabled" />
+      <imageOutputOptions v-model:size="size" v-model:ratio="ratio" v-model:other="other" :model="model" :sizes="sizes" :ratios="ratios" :disabled="disabled" allowDefault />
     </div>
   </el-popover>
 </template>
 
 <script setup lang="ts">
-import { ref } from "vue";
-import { ElButton, ElPopover, ElRadioGroup, ElRadioButton } from "element-plus";
+import { computed, ref } from "vue";
+import { ElButton, ElPopover } from "element-plus";
 import { IconChevronDown, IconChevronUp } from "@tabler/icons-vue";
 import type { NodeMediaModel } from "@toonflow/nodes-scaffold/runtime";
-import modelForm from "./modelForm.vue";
+import imageOutputOptions from "./imageOutputOptions.vue";
+import { imageQualityChoices, imageSizeMatchesRatio } from "@toonflow/providers";
 
 defineProps<{ sizes: string[]; ratios: string[]; model?: NodeMediaModel; disabled?: boolean }>();
 const settingsVisible = ref(false);
 const size = defineModel<string>("size", { required: true });
 const ratio = defineModel<string>("ratio", { required: true });
 const other = defineModel<Record<string, unknown>>("other", { required: true });
+const qualityLabel = computed(() => typeof other.value.quality === "string" ? imageQualityChoices.find(item => item.value === other.value.quality)?.label || other.value.quality : "");
+const settingsLabel = computed(() => {
+  const selectedSize = imageSizeMatchesRatio(size.value, ratio.value) ? size.value : "";
+  return [ratio.value, selectedSize, qualityLabel.value].filter(Boolean).join(" · ") || "Theo mô hình";
+});
 
 function ratioStyle(value: string) {
   const [width = 1, height = 1] = value.split(":").map(Number);
@@ -63,81 +48,12 @@ function ratioStyle(value: string) {
 }
 
 .settingsButton {
-  flex-shrink: 0;
-  :deep(> span) { gap: 6px; }
+  flex: 0 1 auto;
+  min-width: 0;
+  :deep(> span) { gap: 5px; min-width: 0; }
+  :deep(svg) { flex-shrink: 0; }
 }
 
-.generationSettings {
-  text-align: left;
-  .sectionLabel {
-    margin-bottom: 8px;
-    color: var(--el-text-color-secondary);
-    font-size: 12px;
-    font-weight: 500;
-  }
-
-  .sizeOptions {
-    display: flex;
-    gap: 8px;
-    margin-bottom: 14px;
-    .el-radio-button {
-      flex: 1;
-      --el-radio-button-checked-bg-color: var(--el-fill-color);
-      --el-radio-button-checked-text-color: var(--el-text-color-primary);
-      --el-radio-button-checked-border-color: var(--el-text-color-regular);
-
-      :deep(.el-radio-button__inner) {
-        width: 100%;
-        padding: 8px 12px;
-        border: 1px solid var(--el-border-color);
-        border-radius: var(--el-border-radius-base);
-        box-shadow: none;
-
-        &:hover { color: var(--el-text-color-primary); }
-      }
-
-      &.is-active :deep(.el-radio-button__inner) {
-        border-color: var(--el-text-color-regular);
-      }
-    }
-  }
-
-  .sizeHint {
-    margin: -6px 0 14px;
-    color: var(--el-text-color-secondary);
-    font-size: 12px;
-    line-height: 1.45;
-  }
-
-  .ratioOptions {
-    display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    gap: 8px;
-
-    .ratioButton {
-      height: 60px;
-      margin: 0;
-      padding: 8px 4px;
-      color: var(--el-text-color-secondary);
-      --el-button-bg-color: var(--el-fill-color-light);
-      --el-button-hover-bg-color: var(--el-fill-color);
-      --el-button-hover-text-color: var(--el-text-color-primary);
-      --el-button-hover-border-color: var(--el-border-color-darker);
-
-      &[aria-pressed="true"] {
-        color: var(--el-text-color-primary);
-        border-color: var(--el-text-color-regular);
-        background: var(--el-fill-color);
-      }
-
-      .ratioContent {
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        gap: 8px;
-        font-size: 12px;
-      }
-    }
-  }
-}
+.settingsLabel { overflow: hidden; text-overflow: ellipsis; }
+.generationSettings { text-align: left; max-height: min(620px,70dvh); overflow: auto; }
 </style>

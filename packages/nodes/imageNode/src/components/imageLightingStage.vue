@@ -2,7 +2,7 @@
   <div ref="viewport" class="lightingStage nodrag nopan nowheel" @pointerdown.stop @mousedown.stop @wheel.stop @dblclick.stop>
     <canvas ref="canvas" aria-hidden="true" @webglcontextlost.prevent="finishDrag(); unavailable = true" @webglcontextrestored="restoreContext" />
     <template v-if="!unavailable">
-      <span v-for="label in directionLabels" :key="label.text" class="directionLabel" :style="label.style">{{ label.text }}</span>
+      <span v-for="label in directionLabels" :key="label.text" class="directionLabel" :style="label.style">{{ translate(label.text) }}</span>
       <button
         v-for="handle in lightHandles"
         :key="handle.kind"
@@ -11,9 +11,9 @@
         :class="{ activeLight: activeLight === handle.kind }"
         :style="handle.style"
         :disabled="disabled"
-        :aria-label="`${handle.label}, góc ngang ${handle.azimuth} độ, góc cao ${handle.elevation} độ; dùng phím mũi tên để chỉnh, giữ Shift để chỉnh từng độ`"
+        :aria-label="`${translate(handle.label)}，水平方位 ${handle.azimuth} 度，俯仰 ${handle.elevation} 度；方向键调整，Shift 微调`"
         :aria-pressed="activeLight === handle.kind"
-        title="Kéo để chỉnh vị trí đèn; dùng phím mũi tên, giữ Shift để chỉnh từng độ"
+        title="拖动调整光位；方向键调整，Shift 微调"
         @click="emit('selectLight', handle.kind)"
         @pointerdown.stop.prevent="startDrag($event, handle.kind)"
         @pointermove="moveDrag"
@@ -21,17 +21,18 @@
         @pointercancel="finishDrag"
         @lostpointercapture="finishDrag"
         @keydown="adjustDirection($event, handle.kind)">
-        <span>{{ handle.label }}</span>
+        <span>{{ translate(handle.label) }}</span>
       </button>
-      <span v-if="imageFailed" class="imageError" role="status">Không tải được ảnh tham chiếu</span>
-      <span class="stageHint">Kéo điểm sáng để đặt đèn · Kéo vùng trống để xoay góc nhìn</span>
+      <span v-if="imageFailed" class="imageError" role="status">参考图加载失败</span>
+      <span class="stageHint">拖动光球调整光位 · 拖动空白旋转视角</span>
     </template>
-    <div v-else class="stageFallback" role="status">Không thể xem trước 3D, hãy dùng thanh chỉnh góc để đặt đèn</div>
+    <div v-else class="stageFallback" role="status">3D 预览不可用，请使用角度控件调整光位</div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { markMessages, translate } from "@toonflow/i18n/vue";
 import * as three from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { getLightingPosition } from "../imageLighting";
@@ -64,6 +65,7 @@ const unavailable = ref(false);
 const imageFailed = ref(false);
 const lightHandles = ref<{ kind: "key" | "rim"; label: string; azimuth: number; elevation: number; style: Record<string, string> }[]>([]);
 const directionLabels = ref<{ text: string; style: { left: string; top: string } }[]>([]);
+const lightLabels = markMessages({ key: "主光", rim: "轮廓" });
 const radius = 1.75;
 const scene = new three.Scene();
 const camera = new three.PerspectiveCamera(43, 1, 0.1, 30);
@@ -176,14 +178,14 @@ function render() {
       imageMaterial.emissiveIntensity += transmission * 0.14;
       frameMaterial.emissive.copy(lamp.color).multiplyScalar(transmission * 0.3);
     }
-    return [{ kind, label: isRim ? "Đèn viền" : "Đèn chính", azimuth: Math.round(azimuth), elevation: Math.round(elevation), style: { ...project(bulb.position), "--lightColor": color } }];
+    return [{ kind, label: lightLabels[kind], azimuth: Math.round(azimuth), elevation: Math.round(elevation), style: { ...project(bulb.position), "--lightColor": color } }];
   });
-  directionLabels.value = [
-    { text: "Phía máy ảnh · 0°", style: project(new three.Vector3(0, -0.15, radius + 0.25)) },
-    { text: "Phía sau · 180°", style: project(new three.Vector3(0, -0.15, -radius - 0.25)) },
-    { text: "Trái ảnh gốc · −90°", style: project(new three.Vector3(-radius - 0.25, -0.15, 0)) },
-    { text: "Phải ảnh gốc · 90°", style: project(new three.Vector3(radius + 0.25, -0.15, 0)) },
-  ];
+  directionLabels.value = markMessages([
+    { text: "相机侧 · 0°", style: project(new three.Vector3(0, -0.15, radius + 0.25)) },
+    { text: "背侧 · 180°", style: project(new three.Vector3(0, -0.15, -radius - 0.25)) },
+    { text: "原图左 · −90°", style: project(new three.Vector3(-radius - 0.25, -0.15, 0)) },
+    { text: "原图右 · 90°", style: project(new three.Vector3(radius + 0.25, -0.15, 0)) },
+  ]);
   renderer.render(scene, camera);
 }
 

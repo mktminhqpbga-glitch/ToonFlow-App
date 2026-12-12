@@ -2,13 +2,14 @@
   <div
     ref="canvasElement"
     class="canvas"
-    :class="{ canvasUnselected: !canvasId, edgesHidden: !showEdges, handMode, multiSelectionMode: flow.multiSelectionActive.value, compositingEnabled: generalSettings.canvasCompositingEnabled }"
+    :class="{ canvasUnselected: !canvasId, edgesHidden: !showEdges, handMode, movingSelectionViewport, selectionLinkVisible, multiSelectionMode: flow.multiSelectionActive.value, compositingEnabled: generalSettings.canvasCompositingEnabled }"
     :style="{ '--canvasEdgeColor': generalSettings.canvasEdgeColorMode === 'custom' ? generalSettings.canvasEdgeColor : 'var(--el-color-primary)' }"
     @dblclick="openNodeMenu"
     @wheel.capture="zoomCanvas"
     @gesturestart.capture="zoomCanvas"
     @gesturechange.capture="zoomCanvas"
     @gestureend.capture="zoomCanvas"
+    @pointerover.capture="touchInput = isMobile || $event.pointerType === 'touch'"
     @pointerdown.capture="updateCanvasSelection"
     @click.capture="updateCanvasSelection"
     @auxclick.capture="preventMiddleClick"
@@ -18,6 +19,7 @@
     @drop="dropFiles">
     <vue-flow
       :id="runtimeKey"
+      :class="{ connectingFromSource: flow.connectionStartHandle.value?.type === 'source' }"
       :only-render-visible-elements="false"
       :nodes-draggable="true"
       :node-types="nodeTypes"
@@ -26,7 +28,6 @@
       :min-zoom="0.2"
       :max-zoom="8"
       :nodes-connectable="true"
-      :connectOnClick="true"
       :connection-mode="ConnectionMode.Strict"
       :nodes-focusable="false"
       :edges-focusable="false"
@@ -35,28 +36,23 @@
       :elevate-edges-on-select="false"
       :disable-keyboard-a11y="true"
       :selectNodesOnDrag="false"
-      :auto-pan-on-node-drag="false"
-      :auto-pan-on-connect="false"
       :zoom-on-double-click="false"
       :zoomOnScroll="false"
       :zoomOnPinch="active && !settingsVisible"
       :panOnScroll="active && !settingsVisible && !defaultWheelZoom"
       :panOnScrollSpeed="1"
-      :panOnDrag="handMode || isMobile ? true : defaultDragPan ? [0, 1] : [1]"
+      :panOnDrag="panOnDrag"
       :panOnScrollMode="PanOnScrollMode.Free"
       :delete-key-code="null"
-      :selectionKeyCode="active && !settingsVisible && !handMode && !isMobile && selectionKeyPressed"
+      :selectionKeyCode="active && !settingsVisible && !handMode && (selectMode || !touchInput && selectionKeyPressed)"
       :selectionMode="SelectionMode.Partial"
       :multi-selection-key-code="null"
       :zoomActivationKeyCode="zoomKeyPressed ? true : null"
       :pan-activation-key-code="null"
       v-model="flowData"
-      @connect="connectPorts"
-      @clickConnectStart="clickConnectionMade = false"
-      @clickConnectEnd="finishPortClick"
-      @connectEnd="finishPortDrag"
+      @connect="addEdges"
       @edgeClick="showEdgeDisconnect"
-      @paneClick="edgeDisconnect = undefined; flow.endConnection(undefined, true)"
+      @paneClick="edgeDisconnect = undefined"
       @moveStart="edgeDisconnect = undefined"
       :default-edge-options="defaultEdgeOptions">
       <template v-for="type in remoteNodeTypes" :key="type" #[`node-${type}`]="nodeProps">
@@ -68,29 +64,29 @@
       </template>
       <background v-if="canvasId" :gap="16" patternColor="var(--el-border-color)" />
       <div v-if="!canvasId" class="canvasOverlay" role="status" @contextmenu.prevent @dragover.prevent @drop.prevent>
-        Mở một Canvas ở góc trên bên trái để bắt đầu sáng tạo
+        从左上角打开一个画布，就可以开始创作啦
       </div>
       <canvasEmpty
         v-if="active && !settingsVisible && project?.directory && canvasReady && !flow.getNodes.value.length"
         :availableNodes="availableNodes"
         @create="createEmptyNode" />
       <canvasViewportHint v-if="active && !settingsVisible && project?.directory && canvasReady" :key="canvasId" />
-      <div v-if="clickPortSelected" class="connectionHint" role="status">
-        {{ clickPortSelected.type === 'source' ? 'Bấm vào cổng đầu vào của node nhận.' : 'Bấm vào cổng đầu ra của node nguồn.' }}
-        <el-button size="small" text @click="flow.endConnection(undefined, true)">Hủy nối</el-button>
-      </div>
-      <canvasMenu ref="canvasMenuRef" v-model:canvasId="canvasId" :directory="project?.directory" :initialCanvasId="initialCanvasId" :activateCanvas="activateCanvas" :flushSave="flushCanvases ?? flushCanvasSave">
+      <canvasMenu ref="canvasMenuRef" v-model:canvasId="canvasId" :directory="project?.directory" :initialCanvasId="initialCanvasId" :activateCanvas="activateCanvas" :flushSave="flushCanvases ?? flushCanvasSave" :getSnapshot="mediaResults.getSnapshot">
         <assetLibrary v-if="currentUser?.role !== 'user'" ref="assetLibraryRef" v-model="assetsVisible" :directory="project?.directory" />
       </canvasMenu>
       <canvasControls
         v-if="canvasId"
         ref="canvasControlsRef"
         v-model:assetsVisible="assetsVisible"
+        v-model:selectedTool="selectedTool"
         v-model:snapEnabled="snapEnabled"
         v-model:showEdges="showEdges"
+        :active="active"
+        :ready="canvasReady && !settingsVisible && active"
         :canvasId="canvasId"
         :directory="project?.directory"
         :batchHistory="canvasHistory.batch"
+        @search="nodeSearchRef?.open()"
         @update:showEdges="edgeDisconnect = undefined" />
       <nodeMenu
         :key="JSON.stringify(['nodeMenu', project?.directory, canvasId])"
@@ -99,6 +95,7 @@
         :disabled="!active || settingsVisible || !project?.directory || !canvasReady"
         :pasteNode="pasteClipboardNode"
         :uploadFiles="canvasId && project?.directory ? selectFiles : undefined"
+        :saveSelection="currentUser?.role === 'user' ? undefined : saveSelectionToAssets"
         :canUndo="canUndo"
         :canRedo="canRedo"
         :selectionBusy="selectionToolbarRef?.busy"
@@ -112,13 +109,21 @@
         ref="selectionToolbarRef"
         :batchHistory="canvasHistory.batch"
         :getSignal="() => canvasController.signal"
-        :disabled="!canvasId || !project?.directory" />
+        :canDelete="canDeleteSelection"
+        :disabled="!canvasId || !project?.directory || nodeMenuRef?.deleting"
+        @deleteSelection="deleteSelectedNodes" />
       <nodeSearch ref="nodeSearchRef" :disabled="!active || settingsVisible || !canvasId || !project?.directory" />
     </vue-flow>
-    <productProfiles v-if="sceneProductPicker" :modelValue="true" :directory="sceneProductPicker.directory" :initialProduct="{ description: '', photos: [] }"
-      @update:modelValue="finishSceneProduct()" @apply="finishSceneProduct" />
-    <el-dialog v-if="currentUser?.role !== 'user'" :modelValue="!!assetSelection" class="referenceAssetDialog" title="Thư viện tài nguyên toàn cục" width="min(1200px, 88vw)" alignCenter appendToBody destroyOnClose @update:modelValue="finishAssetSelection()">
-      <assetLibrary :modelValue="!!assetSelection" expanded :canSelect="canSelectAsset" :selecting="assetSelecting" @select="selectAsset" />
+    <el-dialog v-if="currentUser?.role !== 'user'" :modelValue="!!(assetSelection || assetPick)" class="referenceAssetDialog" title="全局素材库" width="min(1200px, 88vw)" alignCenter appendToBody destroyOnClose @update:modelValue="finishAssetSelection(); finishAssetPick()">
+      <assetLibrary :modelValue="!!(assetSelection || assetPick)" expanded :canSelect="canSelectAsset" :selecting="assetSelecting"
+        :accept="assetPick?.accept" :selectionOrder="selectionOrder" @select="selectAsset" />
+      <template v-if="assetPick?.multiple" #footer>
+        <div class="assetPickFooter">
+          <span aria-live="polite">{{ t`已选 ${pickedEntries.length} 项` }}</span>
+          <el-button @click="finishAssetPick()">取消</el-button>
+          <el-button type="primary" :loading="assetSelecting" :disabled="!pickedEntries.length" @click="readPickedAssets(assetPick, pickedEntries)">确定</el-button>
+        </div>
+      </template>
     </el-dialog>
     <teleport to="body">
       <el-button
@@ -126,8 +131,8 @@
         class="edgeDisconnect"
         type="danger"
         circle
-        aria-label="Ngắt kết nối"
-        title="Ngắt kết nối"
+        aria-label="断开连接"
+        title="断开连接"
         :style="{ left: `${edgeDisconnect.x}px`, top: `${edgeDisconnect.y}px` }"
         @click.stop="
           removeEdges(edgeDisconnect.id);
@@ -142,22 +147,13 @@
 
 <script setup lang="ts">
 import { t, translate } from "@toonflow/i18n/vue";
-import * as i18nRuntime from "@toonflow/i18n/vue";
-import { computed, defineAsyncComponent, markRaw, nextTick, onBeforeUnmount, onMounted, onScopeDispose, provide, ref, shallowReactive, shallowRef, watch } from "vue";
-import { isNavigationFailure, useRouter } from "vue-router";
+import { computed, markRaw, nextTick, onBeforeUnmount, onMounted, onScopeDispose, provide, ref, shallowReactive, shallowRef, watch } from "vue";
 import axios from "axios";
 import { debounce } from "lodash-es";
-import { ElMessage, ElMessageBox } from "element-plus";
+import { ElMessage } from "element-plus";
 import { actualPlatform, isMobile } from "@/lib/platform";
 import { storeToRefs } from "pinia";
 import { IconUnlink } from "@tabler/icons-vue";
-import * as vueRuntime from "vue";
-import * as vueFlowRuntime from "@vue-flow/core";
-import * as elementPlusRuntime from "element-plus";
-import * as threeRuntime from "three";
-import * as modelIcons from "@toonflow/model-icons";
-import { runAgentLoop } from "@earendil-works/pi-agent-core";
-import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 import "element-plus/dist/index.css";
 import {
   VueFlow,
@@ -171,7 +167,6 @@ import {
   type GraphEdge,
   type GraphNode,
   type EdgeMouseEvent,
-  type Connection,
   type NodeTypesObject,
   type XYPosition,
 } from "@vue-flow/core";
@@ -180,9 +175,9 @@ import { useCanvasTools } from "./useCanvasTools";
 import type { CanvasContext } from "@toonflow/tool-canvas/runtime";
 import { loadNodeComponent } from "./loadNodeComponent";
 import { useCanvasHistory } from "./useCanvasHistory";
+import { useMediaToolResults } from "./useMediaToolResults";
 import { copyNodeToClipboard, copyNodesToClipboard, nodeClipboardCommand, readClipboardNodes } from "./nodeClipboard";
 import { remapNodeReferences } from "./canvasFiles";
-import { availableCanvasLabel, availableCanvasPosition } from "./canvasPlacement";
 import { readClipboardFiles, readClipboardText, writeClipboardImage } from "@/lib/clipboard";
 import nodeMenu from "./components/nodeMenu.vue";
 import remoteNode from "./components/remoteNode.vue";
@@ -196,8 +191,11 @@ import selectionToolbar from "./components/selectionToolbar.vue";
 import nodeSearch from "./components/nodeSearch.vue";
 import { finishGroupDrag, fitGroupBounds, getSelectionTree } from "./selectionNodes";
 import type { NodeOutput } from "@toonflow/nodes-scaffold/values";
-import type { SceneScriptBridge, SceneScriptProduct } from "@toonflow/nodes-scaffold/runtime";
-import { validateConnection, type NodeConnectionFeedback, type NodeHandle } from "@toonflow/nodes-scaffold/connection";
+import { getAssetOutputs, validateConnection, type NodeConnectionFeedback, type NodeHandle } from "@toonflow/nodes-scaffold/connection";
+import { acceptsMediaFile, getMediaMimeType } from "@toonflow/node-shared/mediaTypes";
+import { isCharacterImage } from "@toonflow/node-shared/characterReferences";
+import type { StudioReference } from "@toonflow/node-shared/studioContext";
+import type { PickNodeAssets } from "@toonflow/nodes-scaffold/runtime";
 import { useNodeEvent } from "@toonflow/nodes-scaffold/nodeEvent";
 import type { NodeDocumentContext, NodeDocumentState } from "@toonflow/nodes-scaffold/nodeDocument";
 import { useNodeToolsContext } from "@toonflow/nodes-scaffold/nodeTools";
@@ -206,12 +204,8 @@ import { currentUser } from "@/stores/multiTenant";
 import { generalSettings } from "@/stores/settings";
 import { getShortcutBindings, shortcutLabel, shortcutMatches, shortcutPressed } from "@/lib/canvasShortcuts";
 import useWorkspaceFiles from "@/lib/workspaceFiles";
-import { clearStudioMediaForCanvas, pendingStudioMediaForCanvas } from "@/lib/mediaStudioTransfer";
-import { saveSceneScriptTransfer, sceneScriptTransferKey } from "@/pages/mediaStudio/sceneScriptTransfer";
-import { batchLimit } from "@/pages/mediaStudio/videoFlow";
 import anonymousData from "@/lib/anonymousData";
-import type { PromptItem } from "@/lib/promptLibrary";
-import { createClipboardMediaFile, dropCanvasFiles, getCanvasFileType, getClipboardMediaFiles, importCanvasFiles, isCanvasFileDrag } from "./canvasDrop";
+import { createClipboardMediaFile, dropCanvasFiles, getCanvasFileType, getClipboardMediaFiles, importCanvasFiles, importCanvasSource, isCanvasFileDrag } from "./canvasDrop";
 import "@vue-flow/core/dist/style.css";
 import "@vue-flow/core/dist/theme-default.css";
 import "@vue-flow/minimap/dist/style.css";
@@ -222,7 +216,7 @@ const props = withDefaults(defineProps<{
   runtimeKey?: string;
   initialCanvasId?: string;
   activateCanvas?: (canvasId: string, signal?: AbortSignal) => Promise<void>;
-  resolveCanvasContext?: (canvasId: string) => CanvasContext | undefined;
+  resolveCanvasContext?: (canvasId: string, signal?: AbortSignal) => Promise<CanvasContext | undefined>;
   flushCanvases?: (action?: () => Promise<void>) => Promise<void>;
 }>(), { active: true, settingsVisible: false });
 const { project } = storeToRefs(useWorkspaceStore());
@@ -253,9 +247,15 @@ const zoomKeyPressed = ref(false);
 const panKeyPressed = ref(false);
 const selectionKeyPressed = ref(false);
 const defaultWheelZoom = computed(() => getShortcutBindings(generalSettings.value.canvasShortcuts.zoom).includes("None"));
+const wheelZoomShortcut = computed(() => getShortcutBindings(generalSettings.value.canvasShortcuts.zoom).filter(binding => binding !== "None").join(" / "));
 const defaultDragPan = computed(() => getShortcutBindings(generalSettings.value.canvasShortcuts.pan).includes("None"));
-const selectedTool = defineModel<"move" | "hand">("selectedTool", { default: "move" });
+const selectedTool = defineModel<"move" | "hand" | "select">("selectedTool", { default: "move" });
 const handMode = computed(() => props.active && !props.settingsVisible && (selectedTool.value === "hand" || panKeyPressed.value));
+const selectMode = computed(() => selectedTool.value === "select");
+// ACT: pointerover 先于 pointerdown 单独派发，Vue Flow 在按下前已拿到新的拖动配置；触屏单指默认平移画布。
+const touchInput = ref(isMobile);
+// ACT: 框选工具下单指用于框选，Vue Flow 会拒绝触摸平移和双指缩放；需要缩放时切回移动工具。
+const panOnDrag = computed(() => handMode.value || (touchInput.value && !selectMode.value) ? true : !selectMode.value && defaultDragPan.value ? [0, 1] : [1]);
 let pointerPosition: XYPosition | undefined;
 const pressedCodes = new Set<string>();
 let gestureScale: number | undefined;
@@ -265,6 +265,12 @@ const assetsVisible = ref(false);
 const assetLibraryRef = ref<InstanceType<typeof assetLibrary>>();
 const edgeDisconnect = ref<{ id: string; x: number; y: number }>();
 const flow = useVueFlow(props.runtimeKey);
+const mediaResults = useMediaToolResults(flow);
+const persistentNodes = computed<GraphNode[]>((previous) => {
+  const nodes = flow.nodes.value.filter(mediaResults.isPersistent);
+  return previous?.length === nodes.length && nodes.every((node, index) => node === previous[index]) ? previous : nodes;
+});
+const findPersistentNode = (id: string) => mediaResults.pending.has(id) ? undefined : flow.findNode(id);
 const nodeDocument: NodeDocumentContext = { targets: shallowReactive(new Map()), mounts: new Map(), states: shallowReactive(new Map()) };
 const canvasDirty = ref(false);
 const canvasSaveError = ref("");
@@ -281,7 +287,7 @@ flow.onNodeDragStart(({ event, nodes }) => {
   const shortcuts = generalSettings.value.canvasShortcuts;
   const withEdges = shortcutPressed(event, shortcuts.duplicateOnDrag, pressedCodes);
   if (withEdges || shortcutPressed(event, shortcuts.copyOnDrag, pressedCodes)) {
-    dragCopy = selectionToolbarRef.value?.startDragCopy(nodes, withEdges);
+    dragCopy = selectionToolbarRef.value?.startDragCopy(nodes.filter(mediaResults.isPersistent), withEdges);
   }
 });
 flow.onNodeDrag(() => dragCopy?.update());
@@ -289,102 +295,51 @@ flow.onNodeDragStop(({ nodes }) => {
   const copy = dragCopy;
   dragCopy = undefined;
   if (copy) copy.finish();
-  else finishGroupDrag(flow.getNodes.value, nodes);
+  else finishGroupDrag(flow.getNodes.value, nodes.filter(mediaResults.isPersistent));
 });
-const canvasHistory = useCanvasHistory(flow, () =>
+const canvasHistory = useCanvasHistory(flow, mediaResults.isPersistent, () =>
   project.value?.directory && canvasId.value ? JSON.stringify([project.value.directory, canvasId.value]) : ""
 );
 const { canUndo, canRedo } = canvasHistory;
 provide("batchCanvasHistory", canvasHistory.batch);
 const getNodeTools = useNodeToolsContext();
 const { addNodes, addEdges, removeEdges, findEdge, findNode, toObject, viewport, screenToFlowCoordinate } = flow;
-const clickPortSelected = flow.connectionClickStartHandle;
-let clickConnectionMade = false;
-
-function connectPorts(connection: Connection) {
-  addEdges(connection);
-  if (!clickPortSelected.value) return;
-  clickConnectionMade = true;
-  ElMessage.success("Đã nối hai node.");
-}
-
-function finishPortClick() {
-  if (!clickConnectionMade) ElMessage.warning("Chọn đầu ra và đầu vào của hai node có cùng loại dữ liệu.");
-}
-
-function finishPortDrag(event?: MouseEvent | TouchEvent) {
-  const start = flow.connectionStartHandle.value;
-  if (!event || !start || flow.connectionStatus.value === "valid") return;
-  const point = "changedTouches" in event ? event.changedTouches[0] : event;
-  if (!point) return;
-  const target = document.elementFromPoint(point.clientX, point.clientY);
-  const targetNode = target?.closest<HTMLElement>(".vue-flow__node");
-  if (targetNode?.dataset.id && targetNode.dataset.id !== start.nodeId) {
-    ElMessage.warning("Thả dây vào cổng phù hợp hoặc bấm lần lượt hai cổng để nối.");
-  }
-}
 provide("copyNodeToClipboard", async (node: Parameters<typeof copyNodeToClipboard>[0]) => {
   const directory = project.value?.directory;
-  if (!directory) throw new Error("Hãy chọn thư mục làm việc trước");
+  if (!directory) throw new Error("请先选择工作目录");
   if (await copyImageNodeToClipboard(directory, node)) return;
   await copyNodeToClipboard(node, directory);
 });
 provide("retainNodeFiles", true);
 provide("selectionConnection", shallowRef<NodeConnectionFeedback>());
-provide("saveNodeToAssets", currentUser.value?.role === "user" ? undefined : (label: string, outputs: { label: string; output: NodeOutput }[]) => assetLibraryRef.value?.openSave(label, outputs));
+const selectionLinkVisible = shallowRef(false);
+provide("selectionLinkVisible", selectionLinkVisible);
+// 素材菜单的「插入到画布」：代替触屏上不可用的原生拖放，放到当前视口中心。
+provide("insertCanvasAsset", async (path: string) => {
+  const directory = project.value?.directory;
+  const rect = canvasElement.value?.getBoundingClientRect();
+  if (!props.active || props.settingsVisible || !canvasId.value || !directory || !rect) return;
+  const position = screenToFlowCoordinate({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 });
+  const context = { directory, availableNodes: availableNodes.value, signal: canvasController.signal, flow };
+  await canvasHistory.batch(() => importCanvasSource(path, [], position, context));
+});
+provide("saveNodeToAssets", currentUser.value?.role === "user" ? undefined : (label: string, outputs: { label: string; output: NodeOutput }[]) => assetLibraryRef.value?.openSave([{ label, outputs }]));
+function saveSelectionToAssets(selection: GraphNode[]) {
+  const nodes = getSelectionTree(selection, flow.getNodes.value).flatMap(node => {
+    const outputs = getAssetOutputs(node.data ?? {});
+    return outputs.length ? [{ label: String(node.data?.label || "未命名节点"), outputs }] : [];
+  });
+  if (nodes.length) void assetLibraryRef.value?.openSave(nodes);
+}
 let canvasController = new AbortController();
 let workspaceController = new AbortController();
-const router = useRouter();
-const productProfiles = defineAsyncComponent(() => import("@/pages/mediaStudio/productProfiles.vue"));
-const sceneProductPicker = shallowRef<{ directory: string; signal: AbortSignal; resolve: (product?: SceneScriptProduct) => void }>();
-
-function finishSceneProduct(product?: SceneScriptProduct) {
-  const picker = sceneProductPicker.value;
-  sceneProductPicker.value = undefined;
-  picker?.signal.removeEventListener("abort", cancelSceneProduct);
-  picker?.resolve(product);
-}
-function cancelSceneProduct() { finishSceneProduct(); }
-
-provide<SceneScriptBridge>("frameAnalysisScript", {
-  batchLimit,
-  pickProduct(signal) {
-    finishSceneProduct();
-    const directory = project.value?.directory;
-    const scope = AbortSignal.any([signal, canvasController.signal, workspaceController.signal]);
-    if (!directory || !props.active || scope.aborted) return Promise.resolve(undefined);
-    return new Promise(resolve => {
-      sceneProductPicker.value = { directory, signal: scope, resolve };
-      scope.addEventListener("abort", cancelSceneProduct, { once: true });
-    });
-  },
-  async openVideoFlow(input, signal) {
-    const directory = project.value?.directory;
-    if (!directory || !props.active) throw new Error("Hãy mở Canvas của dự án trước khi chuyển kịch bản.");
-    const scope = AbortSignal.any([signal, canvasController.signal, workspaceController.signal]);
-    const ownerId = currentUser.value?.id ?? "standalone";
-    await (props.flushCanvases ?? flushCanvasSave)();
-    scope.throwIfAborted();
-    if (directory !== project.value?.directory || ownerId !== (currentUser.value?.id ?? "standalone")) throw new Error("Dự án đã thay đổi. Hãy mở lại báo cáo.");
-    const key = sceneScriptTransferKey(directory, ownerId);
-    if (!saveSceneScriptTransfer(key, input)) throw new Error("Xưởng video đã có một kịch bản chờ nhận. Hãy mở Xưởng video để dùng hoặc bỏ bản đó trước.");
-    try {
-      const result = await router.push({ path: "/video", query: { studio: "flow" } });
-      if (isNavigationFailure(result) || router.currentRoute.value.path !== "/video") throw new Error("Chưa mở được Xưởng video. Hãy thử chuyển lại.");
-    } catch (error) {
-      sessionStorage.removeItem(key);
-      throw error;
-    }
-  },
-});
-onScopeDispose(cancelSceneProduct);
-
 type AssetReference = { source: string; sourceHandle: string };
 type AssetSelection = { target: GraphNode; targetHandleId: string; directory: string; sourceId: string; controller: AbortController; signal: AbortSignal; resolve: (reference?: AssetReference) => void };
 const assetSelection = shallowRef<AssetSelection>();
 const assetSelecting = ref(false);
 provide("selectNodeAsset", (targetId: string, targetHandleId: string) => {
   finishAssetSelection();
+  finishAssetPick();
   const target = findNode(targetId);
   const directory = project.value?.directory;
   if (currentUser.value?.role === "user" || !target || !directory || !props.active || !canvasId.value) return Promise.resolve(undefined);
@@ -410,7 +365,62 @@ watch(() => assetSelection.value && (!props.active || props.settingsVisible || a
 });
 onScopeDispose(() => finishAssetSelection());
 
-function assetConnection(type: string, selection: AssetSelection, source?: GraphNode) {
+type PickedEntry = { name: string; path: string; type: string };
+type AssetPick = { target: GraphNode; accept: string; multiple: boolean; controller: AbortController; signal: AbortSignal; resolve: (files: File[]) => void };
+const assetPick = shallowRef<AssetPick>();
+const pickedEntries = shallowRef<PickedEntry[]>([]);
+const selectionOrder = computed(() => assetPick.value?.multiple ? new Map(pickedEntries.value.map((entry, index) => [entry.path, index + 1])) : undefined);
+const pickNodeAssets: PickNodeAssets = (targetId, accept, multiple = false, callerSignal) => {
+  const target = findNode(targetId);
+  if (!target || currentUser.value?.role === "user" || !props.active || !canvasId.value || callerSignal?.aborted) return Promise.resolve([]);
+  finishAssetSelection();
+  finishAssetPick();
+  return new Promise<File[]>(resolve => {
+    const controller = new AbortController();
+    const signals = [controller.signal, canvasController.signal, workspaceController.signal];
+    if (callerSignal) signals.push(callerSignal);
+    const signal = AbortSignal.any(signals);
+    if (signal.aborted) { resolve([]); return; }
+    assetPick.value = { target, accept, multiple, controller, signal, resolve };
+    signal.addEventListener("abort", () => {
+      if (assetPick.value?.signal === signal) finishAssetPick();
+    }, { once: true });
+  });
+};
+provide("pickNodeAssets", currentUser.value?.role === "user" ? undefined : pickNodeAssets);
+provide("pickNodeAsset", currentUser.value?.role === "user" ? undefined : async (id: string, kind: "image" | "video" | "audio") => (await pickNodeAssets(id, `${kind}/*`))[0]);
+function finishAssetPick(files: File[] = []) {
+  const pick = assetPick.value;
+  assetPick.value = undefined;
+  pickedEntries.value = [];
+  assetSelecting.value = false;
+  pick?.controller.abort();
+  pick?.resolve(files);
+}
+watch(() => assetPick.value && (!props.active || props.settingsVisible || currentUser.value?.role === "user" || findNode(assetPick.value.target.id) !== assetPick.value.target), invalid => {
+  if (invalid) finishAssetPick();
+});
+onScopeDispose(() => finishAssetPick());
+
+async function readPickedAssets(pick: AssetPick, entries: PickedEntry[]) {
+  if (pick !== assetPick.value || assetSelecting.value || !entries.length || !entries.every(canSelectAsset)) return;
+  assetSelecting.value = true;
+  try {
+    const files: File[] = [];
+    for (const entry of entries) {
+      const { data, headers } = await axios.get<ArrayBuffer>("/api/assets/read", { params: { path: entry.path }, responseType: "arraybuffer", signal: pick.signal });
+      pick.signal.throwIfAborted();
+      files.push(new File([data], entry.name, { type: getMediaMimeType({ name: entry.name, type: String(headers["content-type"] || "") }) }));
+    }
+    if (assetPick.value === pick) finishAssetPick(files);
+  } catch (error) {
+    if (!pick.signal.aborted) ElMessage.error(axios.isAxiosError<{ message: string }>(error) ? error.response?.data.message || error.message : (error as Error).message);
+  } finally {
+    if (assetPick.value === pick) assetSelecting.value = false;
+  }
+}
+
+function assetConnection(type: string, selection: Pick<AssetSelection, "target" | "targetHandleId" | "sourceId" | "signal">, source?: GraphNode) {
   const target = selection.target;
   if (selection.signal.aborted || findNode(target.id) !== target || !flow.nodesConnectable.value || target.connectable === false) return;
   const sourceNode = source ?? { ...target, id: selection.sourceId, type, data: { handles: (nodeTypes.value[type] as { handles?: NodeHandle[] })?.handles }, connectable: true };
@@ -420,18 +430,58 @@ function assetConnection(type: string, selection: AssetSelection, source?: Graph
     .find(connection => sourceNode.connectable !== false && validateConnection(connection, { sourceNode, targetNode: target, nodes, edges: flow.getEdges.value }));
 }
 
+provide("attachCanvasCharacter", async (targetId: string, targetHandleId: string, image: StudioReference, directory: string): Promise<AssetReference | undefined> => {
+  const target = findNode(targetId);
+  const type = "remote-imageNode";
+  if (!target || !props.active || props.settingsVisible || !canvasId.value || directory !== project.value?.directory
+    || !isCharacterImage(image.path) || !image.mimeType.startsWith("image/")) return;
+  const linkedImages = flow.getEdges.value.filter(edge =>
+    edge.target === targetId && edge.targetHandle === targetHandleId && edge.sourceHandle === "image")
+    .map(edge => findNode(edge.source));
+  const matching = linkedImages.find(source => source?.data.outputs?.image?.value?.url === image.path);
+  if (matching) return { source: matching.id, sourceHandle: "image" };
+  const sourceId = crypto.randomUUID();
+  const signal = AbortSignal.any([canvasController.signal, workspaceController.signal]);
+  const connection = assetConnection(type, { target, targetHandleId, sourceId, signal });
+  if (!connection) throw new Error("Node này chưa thể nhận thêm ảnh tham chiếu.");
+  const x = target.computedPosition.x - 440;
+  const y = linkedImages.reduce((lowest, source) =>
+    source && Math.abs(source.computedPosition.x - x) < 20
+      ? Math.max(lowest, source.computedPosition.y + (source.dimensions.height || 300) + 28)
+      : lowest, target.computedPosition.y);
+  await canvasHistory.batch(async () => {
+    addNodes({
+      id: sourceId,
+      type,
+      position: { x, y },
+      data: { label: image.label, outputs: { image: { dataType: "IMAGE", value: { url: image.path, mimeType: image.mimeType } } } },
+    });
+    addEdges(connection);
+    await nextTick();
+  });
+  return { source: sourceId, sourceHandle: connection.sourceHandle };
+});
+
 function canSelectAsset(entry: { name: string; type: string }) {
+  const pick = assetPick.value;
+  if (pick) return entry.type === "file" && acceptsMediaFile(pick.accept, { name: entry.name, type: "" });
   const selection = assetSelection.value;
   const { type } = getCanvasFileType({ name: entry.name, type: "" });
   return !!selection && entry.type === "file" && !!type && availableNodes.value.some(node => node.type === type) && !!assetConnection(type, selection);
 }
 
-async function selectAsset(entry: { name: string; path: string; type: string }) {
+async function selectAsset(entry: PickedEntry) {
+  if (assetPick.value) {
+    if (assetSelecting.value || !canSelectAsset(entry)) return;
+    if (!assetPick.value.multiple) return readPickedAssets(assetPick.value, [entry]);
+    pickedEntries.value = selectionOrder.value?.has(entry.path) ? pickedEntries.value.filter(item => item.path !== entry.path) : [...pickedEntries.value, entry];
+    return;
+  }
   const selection = assetSelection.value;
   if (!selection || assetSelecting.value || !canSelectAsset(entry)) return;
   assetSelecting.value = true;
   try {
-    const { data } = await axios.get<Blob>("/api/assets/read", { params: { path: entry.path }, responseType: "blob", signal: selection.signal });
+    const { data, headers } = await axios.get<ArrayBuffer>("/api/assets/read", { params: { path: entry.path }, responseType: "arraybuffer", signal: selection.signal });
     selection.signal.throwIfAborted();
     await canvasHistory.batch(async () => {
       let importedId: string | undefined;
@@ -440,17 +490,17 @@ async function selectAsset(entry: { name: string; path: string; type: string }) 
       const target = selection.target;
       const position = { x: target.computedPosition.x - 440, y: target.computedPosition.y };
       try {
-        [importedId] = await importCanvasFiles([new File([data], entry.name, { type: data.type })], position, {
+        [importedId] = await importCanvasFiles([new File([data], entry.name, { type: String(headers["content-type"] || "") })], position, {
           directory: selection.directory, availableNodes: availableNodes.value, signal: selection.signal, flow,
         });
         if (!importedId) return;
         created = findNode(importedId);
         await nextTick();
-        if (!created || findNode(importedId) !== created) throw new Error("Node tài nguyên đã bị xóa, vui lòng chọn lại");
+        if (!created || findNode(importedId) !== created) throw new Error("素材节点已移除，请重新选择");
         await useNodeEvent(importedId, flow).emit("save");
         selection.signal.throwIfAborted();
         const connection = assetConnection(created.type ?? "", selection, created);
-        if (!connection) throw new Error("Node hiện tại không thể tham chiếu tài nguyên này");
+        if (!connection) throw new Error("当前节点无法引用该素材");
         const width = created.dimensions.width || 360;
         created.position.x = target.computedPosition.x - width - 80;
         addEdges(connection);
@@ -473,6 +523,8 @@ async function selectAsset(entry: { name: string; path: string; type: string }) 
 }
 const { createCanvasContext, getNodeRevision } = useCanvasTools({
   availableNodes,
+  nodes: persistentNodes,
+  findNode: findPersistentNode,
   flushSave: flushCanvasSave,
   async reloadPlugin(type, name) {
     const event = new CustomEvent("toonflow:plugin-installed", { detail: { type, name } });
@@ -482,16 +534,18 @@ const { createCanvasContext, getNodeRevision } = useCanvasTools({
     if (type === "node") await loadRemoteNodes(name, true);
   },
   menu() {
-    if (!canvasMenuRef.value) throw new Error("Menu Canvas chưa sẵn sàng");
+    if (!canvasMenuRef.value) throw new Error("画布菜单尚未就绪");
     return canvasMenuRef.value;
   },
   getCanvasBinding: () => ({ id: canvasId.value, signal: canvasController.signal }),
-  resolveCanvasContext: id => props.resolveCanvasContext?.(id),
+  resolveCanvasContext: async (id, signal) => props.resolveCanvasContext?.(id, signal),
 });
 function getCanvasContext() {
   return canvasId.value || canvasMenuRef.value?.initialized ? createCanvasContext(canvasId.value, canvasController.signal, workspaceController.signal) : undefined;
 }
 const canvasReady = computed(() => !!canvasId.value && !nodeListLoading.value && nodeLoads.size === 0);
+const canDeleteSelection = computed(() => props.active && !props.settingsVisible && canvasReady.value
+  && flow.getSelectedNodes.value.some(node => node.deletable !== false));
 provide("canvas", getCanvasContext);
 provide("nodePersistence", () => {
   const directory = project.value?.directory;
@@ -502,7 +556,7 @@ provide("nodePersistence", () => {
     canvasPath,
     async save(signal?: AbortSignal) {
       signal?.throwIfAborted();
-      if (project.value?.directory !== directory || canvasId.value !== canvasPath) throw new Error("Đã chuyển Canvas, không thể lưu tác vụ của node");
+      if (project.value?.directory !== directory || canvasId.value !== canvasPath) throw new Error("画布已切换，无法保存节点任务");
       let abort = () => {};
       try {
         const saving = flushCanvasSave();
@@ -512,19 +566,18 @@ provide("nodePersistence", () => {
         })]) : saving);
       } finally { signal?.removeEventListener("abort", abort); }
       signal?.throwIfAborted();
-      if (project.value?.directory !== directory || canvasId.value !== canvasPath) throw new Error("Đã chuyển Canvas, không thể xác nhận kết quả lưu tác vụ node");
+      if (project.value?.directory !== directory || canvasId.value !== canvasPath) throw new Error("画布已切换，无法确认节点任务保存结果");
     },
   };
 });
-defineExpose({ canvasId, canvasReady, getCanvasContext, addNodeAtPointer, readDocumentNode, saveDocumentNode, mountDocumentNode, observeDocumentNode, prepareCanvasDelete, flushSave: flushCanvasSave, cancelSave: cancelCanvasSave,
-  applyPromptTemplate,
+defineExpose({ canvasId, canvasReady, assetsVisible, getCanvasContext, addNodeAtPointer, readDocumentNode, saveDocumentNode, mountDocumentNode, observeDocumentNode, prepareCanvasDelete, flushSave: flushCanvasSave, cancelSave: cancelCanvasSave,
   openNodeSearch: () => nodeSearchRef.value?.open(),
   getCanvases: (signal?: AbortSignal) => {
-    if (!canvasMenuRef.value) throw new Error("Menu Canvas chưa sẵn sàng");
+    if (!canvasMenuRef.value) throw new Error("画布菜单尚未就绪");
     return canvasMenuRef.value.getCanvases(signal);
   },
   syncCanvasPath: (previous: string, target: string) => canvasMenuRef.value?.syncCanvasPath(previous, target),
-  getMentionNodes: () => flow.nodes.value, findMentionNode: flow.findNode,
+  getMentionNodes: () => persistentNodes.value, findMentionNode: findPersistentNode,
   getMentionRevision: () => `${props.runtimeKey}:${getNodeRevision()}`,
   getRetainedNodes: canvasHistory.getRetainedNodes,
   get canvasListReady() { return canvasMenuRef.value?.initialized ?? false; },
@@ -534,12 +587,12 @@ defineExpose({ canvasId, canvasReady, getCanvasContext, addNodeAtPointer, readDo
 async function prepareCanvasDelete() {
   const directory = project.value?.directory;
   const fileName = canvasId.value;
-  const nodes = [...flow.getNodes.value];
+  const nodes = [...persistentNodes.value];
   const signal = AbortSignal.any([workspaceController.signal, canvasController.signal]);
   function checkCanvas() {
     signal.throwIfAborted();
     if (!directory || directory !== project.value?.directory || !fileName || fileName !== canvasId.value) {
-      throw new Error("Không gian làm việc hoặc Canvas đã thay đổi, vui lòng xóa lại");
+      throw new Error("工作区或画布已切换，请重新删除");
     }
   }
   checkCanvas();
@@ -547,25 +600,25 @@ async function prepareCanvasDelete() {
   checkCanvas();
   // 宿主已暂停画布保存；这里只执行节点生命周期，文件删除成功后由宿主取消保存并卸载。
   for (const node of nodes) {
-    if (flow.findNode(node.id) !== node) throw new Error("Node Canvas đã thay đổi, vui lòng xóa lại");
+    if (flow.findNode(node.id) !== node) throw new Error("画布节点已变化，请重新删除");
     await useNodeEvent(node.id, flow).emit("delete");
     checkCanvas();
-    if (flow.findNode(node.id) !== node) throw new Error("Node Canvas đã thay đổi, vui lòng xóa lại");
+    if (flow.findNode(node.id) !== node) throw new Error("画布节点已变化，请重新删除");
   }
-  if (flow.getNodes.value.length !== nodes.length || nodes.some(node => flow.findNode(node.id) !== node)) {
-    throw new Error("Node Canvas đã thay đổi, vui lòng xóa lại");
+  if (persistentNodes.value.length !== nodes.length || nodes.some(node => flow.findNode(node.id) !== node)) {
+    throw new Error("画布节点已变化，请重新删除");
   }
 }
 
 type DocumentNodeData = { label?: string; handles?: NodeHandle[]; outputs?: Record<string, NodeOutput | undefined>; textPath?: string };
 
 function checkDocumentDirectory(directory: string) {
-  if (!directory || directory !== project.value?.directory) throw new Error("Thư mục làm việc đã thay đổi, hãy mở lại node");
+  if (!directory || directory !== project.value?.directory) throw new Error("工作目录已切换，请重新打开节点");
 }
 
 function observeDocumentNode(directory: string, canvasPath: string, nodeId: string, onState: (state: NodeDocumentState) => void) {
   checkDocumentDirectory(directory);
-  if (canvasId.value !== canvasPath || !findNode(nodeId)) throw new Error("Node không tồn tại, hãy làm mới cây tệp");
+  if (canvasId.value !== canvasPath || !findNode(nodeId)) throw new Error("节点不存在，请刷新文件树");
   const stop = watch((): NodeDocumentState => {
     const node = findNode(nodeId);
     const state = nodeDocument.states.get(nodeId);
@@ -579,7 +632,7 @@ function observeDocumentNode(directory: string, canvasPath: string, nodeId: stri
     release,
     async flushSave() {
       checkDocumentDirectory(directory);
-      if (!findNode(nodeId)) throw new Error("Node đã bị xóa, hãy làm mới cây tệp");
+      if (!findNode(nodeId)) throw new Error("节点已删除，请刷新文件树");
       await flushCanvasSave();
     },
   };
@@ -587,19 +640,19 @@ function observeDocumentNode(directory: string, canvasPath: string, nodeId: stri
 
 async function mountDocumentNode(directory: string, canvasPath: string, nodeId: string, target: HTMLElement) {
   checkDocumentDirectory(directory);
-  if (canvasId.value !== canvasPath) throw new Error("Canvas đã thay đổi, hãy mở lại node");
+  if (canvasId.value !== canvasPath) throw new Error("画布已切换，请重新打开节点");
   await nextTick();
   checkDocumentDirectory(directory);
   const node = findNode(nodeId);
-  if (!node) throw new Error("Node đã bị xóa, hãy làm mới cây tệp");
+  if (!node) throw new Error("节点已删除，请刷新文件树");
   if (nodeErrors.value[node.type]) throw new Error(nodeErrors.value[node.type]);
   const mount = nodeDocument.mounts.get(nodeId);
-  if (!mount) throw new Error("Node hiện tại không cung cấp chế độ xem tài liệu, hãy kiểm tra node đã tải và cập nhật plugin node");
+  if (!mount) throw new Error("当前节点未提供文档视图，请确认节点正常加载并更新节点插件");
   const release = mount(target);
   try {
     await nextTick();
     checkDocumentDirectory(directory);
-    if (!target.isConnected || !target.querySelector(".documentNode")) throw new Error("Không tải được chế độ xem tài liệu của node, hãy mở lại node");
+    if (!target.isConnected || !target.querySelector(".documentNode")) throw new Error("节点文档视图加载失败，请重新打开节点");
     return release;
   } catch (error) {
     release();
@@ -626,12 +679,12 @@ async function readDocumentCanvas(directory: string, canvasPath: string, nodeId:
   const files = useWorkspaceFiles(directory);
   const canvas = await files.readJson<{ toonflowCanvas?: boolean; nodes?: Node<DocumentNodeData>[] }>(canvasPath);
   checkDocumentDirectory(directory);
-  if (canvas?.toonflowCanvas !== true || !Array.isArray(canvas.nodes)) throw new Error("Tệp không phải Canvas hợp lệ");
+  if (canvas?.toonflowCanvas !== true || !Array.isArray(canvas.nodes)) throw new Error("文件不是有效画布");
   const node = canvas.nodes.find((item) => item && item.id === nodeId);
-  if (!node) throw new Error("Node đã bị xóa, hãy làm mới cây tệp");
-  if (node.data !== undefined && (!node.data || typeof node.data !== "object" || Array.isArray(node.data))) throw new Error("Dữ liệu node không hợp lệ");
+  if (!node) throw new Error("节点已删除，请刷新文件树");
+  if (node.data !== undefined && (!node.data || typeof node.data !== "object" || Array.isArray(node.data))) throw new Error("节点数据无效");
   const liveNode = canvasId.value === canvasPath ? findNode(nodeId) : undefined;
-  if (canvasId.value === canvasPath && !liveNode) throw new Error("Node đã bị xóa, hãy làm mới cây tệp");
+  if (canvasId.value === canvasPath && !liveNode) throw new Error("节点已删除，请刷新文件树");
   const textPath = node.data?.textPath;
   if (
     textPath !== undefined &&
@@ -641,7 +694,7 @@ async function readDocumentCanvas(directory: string, canvasPath: string, nodeId:
       textPath.includes("\0") ||
       textPath.split(/[\\/]/).includes(".."))
   )
-    throw new Error("Đường dẫn tệp văn bản phải nằm trong không gian làm việc");
+    throw new Error("文本文件路径必须位于工作区内");
   return { files, canvas, node, liveNode, textPath };
 }
 
@@ -670,11 +723,11 @@ async function saveDocumentNode(directory: string, canvasPath: string, nodeId: s
   checkDocumentDirectory(directory);
   await flushCanvasSave(async () => {
     const { files, canvas, node, liveNode, textPath } = await readDocumentCanvas(directory, canvasPath, nodeId);
-    if (!documentHandles(liveNode ?? node).some((handle) => handle.id === handleId)) throw new Error("Đầu ra văn bản đã bị xóa, hãy mở lại node");
+    if (!documentHandles(liveNode ?? node).some((handle) => handle.id === handleId)) throw new Error("文本输出已删除，请重新打开节点");
     if (expectedText !== undefined) {
       const output = (liveNode ?? node).data?.outputs?.[handleId];
       const currentText = output?.dataType === "STRING" && typeof output.value === "string" ? output.value : textPath === undefined ? "" : await files.readText(textPath);
-      if (currentText !== expectedText) throw new Error("Nội dung tài liệu đã thay đổi, hãy đọc lại trước khi sửa");
+      if (currentText !== expectedText) throw new Error("文档内容已变化，请重新读取后编辑");
     }
     if (liveNode?.type === "remote-textNode") {
       await getNodeTools().call({ nodeId, name: "node:setText", args: { text } }, canvasController.signal);
@@ -721,7 +774,7 @@ async function dropFiles(event: DragEvent) {
   try {
     await canvasHistory.batch(() => dropCanvasFiles(event, { directory, availableNodes: availableNodes.value, signal: canvasController.signal, flow }));
   } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : "Nhập tệp thất bại");
+    ElMessage.error(error instanceof Error ? error.message : "文件导入失败");
   }
 }
 
@@ -738,7 +791,7 @@ function selectFiles(position: { x: number; y: number }) {
     try {
       await canvasHistory.batch(async () => { await importCanvasFiles(files, position, context); });
     } catch (error) {
-      ElMessage.error(error instanceof Error ? error.message : "Nhập tệp thất bại");
+      ElMessage.error(error instanceof Error ? error.message : "文件导入失败");
     }
   };
   input.click();
@@ -764,77 +817,6 @@ function addNodeAtPointer() {
   void nodeMenuRef.value?.openMenu(new MouseEvent("contextmenu", { clientX: position.x, clientY: position.y }), true);
 }
 
-/** Prepare a prompt without invoking generation. Uses native Canvas history,
- * existing workspace image import and node-data autosave contracts. */
-async function applyPromptTemplate(item: PromptItem, options: { nodeId?: string; includeReferences?: boolean } = {}): Promise<boolean> {
-  const directory = project.value?.directory;
-  if (!directory || !props.active || props.settingsVisible || !canvasId.value || !canvasReady.value || !item.prompt?.trim()) return false;
-  const type = "remote-imageGenerationNode";
-  if (!availableNodes.value.some(node => node.type === type)) throw new Error("Hãy cài hoặc bật node Tạo ảnh để sử dụng thư viện prompt.");
-  const target = flow.getNodes.value.find(n => n.type === type && n.id === options.nodeId)
-    || flow.getNodes.value.find(n => n.type === type && n.selected);
-  const activeTask = target?.data?.mediaTask as { state?: string; applied?: boolean } | undefined;
-  if (activeTask && activeTask.state !== "failed" && activeTask.state !== "cancelled"
-    && (activeTask.state !== "succeeded" || !activeTask.applied))
-    throw new Error("Node đang có tác vụ tạo ảnh chưa hoàn tất hoặc chưa xác nhận. Hãy xử lý tác vụ trước khi thay prompt.");
-  let prompt = item.prompt.trim();
-  const current = typeof target?.data?.prompt === "string" ? target.data.prompt.trim() : "";
-  if (current && current !== prompt) {
-    const action = await ElMessageBox.confirm("Node đang có prompt. Bạn muốn thay thế hay chèn thêm mẫu mới?", "Dùng mẫu prompt", {
-      confirmButtonText: "Thay thế", cancelButtonText: "Chèn thêm", distinguishCancelAndClose: true, type: "warning",
-    }).then(() => "replace" as const, reason => reason === "cancel" ? "append" as const : "close" as const);
-    if (action === "close") return false;
-    if (action === "append") prompt = `${current}\n\n${prompt}`;
-  }
-  const references = options.includeReferences ? item.referenceImageUrls.filter(url => /^https:\/\//i.test(url)).slice(0, 8) : [];
-  if (references.length && !availableNodes.value.some(node => node.type === "remote-imageNode"))
-    throw new Error("Node ảnh tham chiếu chưa được cài đặt. Hãy bỏ chọn ảnh tham chiếu hoặc bật node Ảnh.");
-  const imported: { path: string; mimeType: string; url: string }[] = [];
-  if (references.length) {
-    const workspaceFiles = useWorkspaceFiles(directory);
-    for (const url of references) {
-      const result = await workspaceFiles.importImage(url);
-      imported.push({ ...result, url });
-    }
-  }
-  const rect = canvasElement.value?.getBoundingClientRect();
-  if (!rect) return false;
-  const center = screenToFlowCoordinate({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 });
-  await canvasHistory.batch(async () => {
-    const targetId = target?.id || crypto.randomUUID();
-    const position = target?.position || { x: center.x - 200, y: center.y - 170 };
-    const promptModel = prompt.split("\n").map(text => [{ type: "Write", text }]);
-    if (target) {
-      target.data.prompt = prompt;
-      target.data.promptModel = promptModel;
-    } else {
-      addNodes({ id: targetId, type, position, data: { label: "Tạo ảnh", prompt, promptModel } });
-    }
-    if (imported.length) {
-      await nextTick();
-      const targetNode = findNode(targetId);
-      if (!targetNode) throw new Error("Không thể xác định node tạo ảnh.");
-      const edges = [];
-      for (const [index, reference] of imported.entries()) {
-        const sourceId = crypto.randomUUID();
-        addNodes({ id: sourceId, type: "remote-imageNode",
-          position: { x: position.x - 440, y: position.y + index * 220 },
-          data: { label: `Tham chiếu ${index + 1} · ${item.title}`,
-            outputs: { image: { dataType: "IMAGE", value: { url: reference.path, mimeType: reference.mimeType } } } },
-        });
-        edges.push({ id: crypto.randomUUID(), source: sourceId, sourceHandle: "image", target: targetId, targetHandle: "in" });
-      }
-      await nextTick();
-      addEdges(edges);
-    }
-    flow.removeSelectedElements();
-    const selectedNode = findNode(targetId);
-    if (selectedNode) flow.addSelectedNodes([selectedNode]);
-  });
-  ElMessage.success(`Đã chuẩn bị prompt “${item.title}” trên Canvas. Nhấn Tạo ảnh khi bạn sẵn sàng.`);
-  return true;
-}
-
 async function changeHistory(direction: "undo" | "redo") {
   try {
     await canvasHistory[direction]();
@@ -842,10 +824,10 @@ async function changeHistory(direction: "undo" | "redo") {
   } catch (error) {
     ElMessage.error(
       axios.isAxiosError<{ message?: string }>(error)
-        ? error.response?.data.message || "Khôi phục Canvas thất bại"
+        ? error.response?.data.message || "恢复画布失败"
         : error instanceof Error
         ? error.message
-        : "Khôi phục Canvas thất bại"
+        : "恢复画布失败"
     );
   }
 }
@@ -858,7 +840,7 @@ let saveCancelled = false;
 let changedWhilePaused = false;
 let saveRevision = 0;
 const saveCanvas = debounce((directory: string, fileName: string) => {
-  const flow = toObject();
+  const flow = mediaResults.getSnapshot();
   const revision = saveRevision;
   // ACT: 同页保存按顺序完成，防止慢请求覆盖后续修改；不处理多个客户端的并发编辑。
   saving = saving.then(async () => {
@@ -869,13 +851,13 @@ const saveCanvas = debounce((directory: string, fileName: string) => {
       if (revision === saveRevision) canvasDirty.value = false;
     } catch (err) {
       saveError = err;
-      canvasSaveError.value = axios.isAxiosError<{ message?: string }>(err) ? err.response?.data.message || err.message : err instanceof Error ? err.message : "Lưu Canvas thất bại";
+      canvasSaveError.value = axios.isAxiosError<{ message?: string }>(err) ? err.response?.data.message || err.message : err instanceof Error ? err.message : "画布保存失败";
       ElMessage.error(
         axios.isAxiosError<{ message?: string }>(err)
-          ? err.response?.data.message || "Lưu Canvas thất bại"
+          ? err.response?.data.message || "画布保存失败"
           : err instanceof Error
           ? err.message
-          : "Lưu Canvas thất bại"
+          : "画布保存失败"
       );
     }
   });
@@ -913,8 +895,9 @@ const nodeRuntimeFields = new Set([
 const edgeRuntimeFields = new Set(["data", "selected", "sourceNode", "targetNode", "sourceX", "sourceY", "targetX", "targetY", "events"]);
 // ACT: 仅增删、替换元素时扫描列表；位移与 data 各自监听，单个节点变化不遍历其余节点。
 watch(
-  () => [...flow.nodes.value, ...flow.edges.value],
-  (elements) => {
+  () => [...persistentNodes.value, ...flow.edges.value.filter(mediaResults.isPersistent)],
+  (elements, previous) => {
+    if (previous?.length === elements.length && elements.every((item, index) => item === previous[index])) return;
     const current = new Set<Node | Edge>(elements);
     for (const [element, stop] of elementSaveWatchers) {
       if (!current.has(element)) {
@@ -985,13 +968,22 @@ watch(
   { immediate: true, flush: "post" }
 );
 onScopeDispose(() => elementSaveWatchers.forEach((stop) => stop()));
-watch(() => [viewport.value.x, viewport.value.y, viewport.value.zoom], scheduleCanvasSave, { flush: "post" });
+const movingSelectionViewport = ref(false);
+const resumeEdgeAnimations = debounce(() => { movingSelectionViewport.value = false; }, 150);
+watch(() => [viewport.value.x, viewport.value.y, viewport.value.zoom], () => {
+  scheduleCanvasSave();
+  if (flow.getSelectedNodes.value.length > 1) {
+    movingSelectionViewport.value = true;
+    resumeEdgeAnimations();
+  }
+}, { flush: "post" });
+onScopeDispose(resumeEdgeAnimations.cancel);
 
 watch(
   [() => project.value?.directory, canvasId],
   ([directory, fileName], [previousDirectory, previousFileName]) => {
     if (directory !== previousDirectory) {
-      workspaceController.abort(new Error("Đã chuyển không gian làm việc, thao tác Canvas hiện tại đã dừng"));
+      workspaceController.abort(new Error("工作区已切换，本轮画布操作已停止"));
       workspaceController = new AbortController();
     }
     edgeDisconnect.value = undefined;
@@ -1000,7 +992,8 @@ watch(
     resetCanvasKeys();
     // 同一实例只在重新装载画布时失效；重命名仅更新保存路径。
     if (directory !== previousDirectory || !fileName || !previousFileName) {
-      canvasController.abort(new Error("Canvas đã tải lại, lần gọi Canvas này đã dừng"));
+      mediaResults.cancelAll();
+      canvasController.abort(new Error("画布已重新加载，本次画布调用已停止"));
       canvasController = new AbortController();
     }
     if (!savePaused) saveCanvas.flush();
@@ -1020,7 +1013,7 @@ watch(() => props.active, (active) => {
 function flushCanvasSave(action?: () => Promise<void>): Promise<void> {
   // ACT: 完整保存及其文件操作串行执行，重命名暂停期间的显式保存也必须等待。
   const next = flushing.then(() => saveCanvasState(action)).then(() => { canvasSaveError.value = ""; }, error => {
-    canvasSaveError.value = axios.isAxiosError<{ message?: string }>(error) ? error.response?.data.message || error.message : error instanceof Error ? error.message : "Lưu Canvas thất bại";
+    canvasSaveError.value = axios.isAxiosError<{ message?: string }>(error) ? error.response?.data.message || error.message : error instanceof Error ? error.message : "画布保存失败";
     throw error;
   });
   flushing = next.catch(() => {});
@@ -1028,17 +1021,17 @@ function flushCanvasSave(action?: () => Promise<void>): Promise<void> {
 }
 
 async function saveCanvasState(action?: () => Promise<void>) {
-  if (saveCancelled) throw new Error("Đã hủy lưu Canvas");
-  await Promise.all(flow.getNodes.value.map((node) => useNodeEvent(node.id, flow).emit("save")));
+  if (saveCancelled) throw new Error("画布保存已取消");
+  await Promise.all(persistentNodes.value.map((node) => useNodeEvent(node.id, flow).emit("save")));
   await nextTick();
-  if (saveCancelled) throw new Error("Đã hủy lưu Canvas");
+  if (saveCancelled) throw new Error("画布保存已取消");
   if (saveError && project.value?.directory && canvasId.value) saveCanvas(project.value.directory, canvasId.value);
   if (action) savePaused = true;
   try {
-    let revision: number;
+    let changed: boolean;
     do {
-      if (saveCancelled) throw new Error("Đã hủy lưu Canvas");
-      revision = saveRevision;
+      if (saveCancelled) throw new Error("画布保存已取消");
+      const revision = saveRevision;
       if (changedWhilePaused && project.value?.directory && canvasId.value) {
         saveCanvas(project.value.directory, canvasId.value);
         changedWhilePaused = false;
@@ -1046,11 +1039,15 @@ async function saveCanvasState(action?: () => Promise<void>) {
       saveCanvas.flush();
       await saving;
       if (saveError) throw saveError;
-      // 画布写入期间节点可能完成生成，等新增落盘后重新保存变化。
-      await Promise.all(flow.getNodes.value.map((node) => useNodeEvent(node.id, flow).emit("save")));
       await nextTick();
-    } while (revision !== saveRevision);
-    if (saveCancelled) throw new Error("Đã hủy lưu Canvas");
+      // ACT: 只有写入期间的变化才再保存一轮；保存事件自身写回节点数据的改动（如运行中的时钟）不计入，
+      // 否则每次保存都改数据的节点会让循环永不结束。最后一次保存事件带来的改动交给自动保存落盘。
+      changed = revision !== saveRevision;
+      // 画布写入期间节点可能完成生成，等新增落盘后重新保存变化。
+      await Promise.all(persistentNodes.value.map((node) => useNodeEvent(node.id, flow).emit("save")));
+      await nextTick();
+    } while (changed);
+    if (saveCancelled) throw new Error("画布保存已取消");
     await action?.();
   } finally {
     if (action && !saveCancelled) {
@@ -1112,7 +1109,7 @@ async function copySelectedNodes() {
   copyingNodes = true;
   try {
     if (nodes.length === 1 && await copyImageNodeToClipboard(directory, { data: nodes[0]!.data ?? {} })) {
-      ElMessage.success("Đã sao chép ảnh");
+      ElMessage.success("已复制图片");
       return;
     }
     const ids = new Set(nodes.map(node => node.id));
@@ -1127,11 +1124,11 @@ async function copySelectedNodes() {
         position: parentNode ? { ...saved.position } : { x: node.computedPosition.x, y: node.computedPosition.y } };
     }));
     signal.throwIfAborted();
-    if (nodes.some(node => findNode(node.id) !== node)) throw new Error("Node đã thay đổi, hãy sao chép lại");
+    if (nodes.some(node => findNode(node.id) !== node)) throw new Error("节点已变化，请重新复制");
     const edges = snapshot.edges.filter(edge => ids.has(edge.source) && ids.has(edge.target));
     await copyNodesToClipboard(copies, edges, directory);
   } catch (error) {
-    if (!signal.aborted) ElMessage.error(error instanceof Error ? error.message : "Sao chép node thất bại");
+    if (!signal.aborted) ElMessage.error(error instanceof Error ? error.message : "节点复制失败");
   } finally {
     copyingNodes = false;
   }
@@ -1151,7 +1148,7 @@ async function pasteNode(event: ClipboardEvent) {
   // ACT: 部分 WebView 不向 paste 事件暴露剪贴板文件，桌面端回退到原生剪贴板读取。
   if (!files.length && actualPlatform.isDesktop) files = await readClipboardFiles().catch(() => []);
   if (canvasSignal.aborted) return;
-  if (!files.length && text.trim()) files = [new File([text], "Văn bản đã dán.txt", { type: "text/plain" })];
+  if (!files.length && text.trim()) files = [new File([text], "粘贴文本.txt", { type: "text/plain" })];
   if (!files.length) return;
   event.preventDefault();
   const position = pastePosition();
@@ -1167,12 +1164,6 @@ function pastePosition() {
   return screenToFlowCoordinate(point);
 }
 
-function storyboardNodePosition() {
-  const rect = canvasElement.value?.getBoundingClientRect();
-  const position = rect ? screenToFlowCoordinate({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }) : { x: 0, y: 0 };
-  return availableCanvasPosition(position, flow.getNodes.value);
-}
-
 async function pasteNodeAtCenter(command?: string) {
   const position = pastePosition();
   if (position) await pasteClipboardNode(position, command);
@@ -1186,95 +1177,10 @@ async function importCanvasContent(files: File[], position: { x: number; y: numb
     await canvasHistory.batch(async () => { await importCanvasFiles(files, position, { directory, availableNodes: availableNodes.value, signal: canvasSignal, flow }); });
     return true;
   } catch (error) {
-    if (!canvasSignal.aborted) ElMessage.error(error instanceof Error ? error.message : "Nhập nội dung bảng nhớ tạm thất bại");
+    if (!canvasSignal.aborted) ElMessage.error(error instanceof Error ? error.message : "剪贴板内容导入失败");
     return false;
   }
 }
-
-let importingStudioMedia = false;
-async function importPendingStudioMedia() {
-  const pending = pendingStudioMediaForCanvas();
-  const directory = project.value?.directory;
-  if (!pending || importingStudioMedia || !directory || pending.directory !== directory || !props.active
-    || !canvasReady.value || !canvasId.value) return;
-  const type = `remote-${pending.mediaType}Node`;
-  if (!availableNodes.value.some(node => node.type === type)) {
-    if (pending.mediaType === "videoMerge" && availableNodes.value.length) {
-      ElMessage.error("Hãy bật node Ghép video rồi chọn lại các clip trong Xưởng video.");
-      clearStudioMediaForCanvas(pending);
-    }
-    if (pending.mediaType === "text" && availableNodes.value.length) {
-      ElMessage.error("Hãy bật node Văn bản trong Cài đặt rồi gửi lại bảng phân cảnh.");
-      clearStudioMediaForCanvas(pending);
-    }
-    return;
-  }
-  const signal = canvasController.signal;
-  const isCurrent = () => pendingStudioMediaForCanvas() === pending && project.value?.directory === directory && props.active && !signal.aborted;
-  importingStudioMedia = true;
-  try {
-    if (pending.mediaType === "videoMerge") {
-      const position = pastePosition() ?? { x: 0, y: 0 };
-      const workspaceFiles = useWorkspaceFiles(directory);
-      const folders = new Map<string, string[]>();
-      for (const clip of pending.clips) {
-        const slash = clip.path.lastIndexOf("/");
-        const folder = slash < 0 ? "" : clip.path.slice(0, slash);
-        const names = folders.get(folder) ?? [];
-        names.push(clip.path.slice(slash + 1));
-        folders.set(folder, names);
-      }
-      const deadline = AbortSignal.any([signal, AbortSignal.timeout(15_000)]);
-      await Promise.all([...folders].map(async ([folder, names]) => {
-        const listing = await workspaceFiles.list(folder, deadline).catch(() => undefined);
-        const found = new Set(listing?.entries.filter(entry => entry.type === "file").map(entry => entry.name));
-        if (names.some(name => !found.has(name))) throw new Error("Không mở được một số clip trong dự án. Hãy kiểm tra lại video đã chọn trong Xưởng video.");
-      }));
-      if (!isCurrent()) return;
-      await canvasHistory.batch(async () => {
-        const id = crypto.randomUUID();
-        flow.removeSelectedElements();
-        addNodes({ id, type, position, data: {
-          label: "Ghép video",
-          mergeUploads: pending.clips.map(clip => ({ url: clip.path, mimeType: clip.mimeType, name: clip.name })),
-        } });
-        await nextTick();
-        const added = findNode(id);
-        if (added) flow.addSelectedNodes([added]);
-      });
-      clearStudioMediaForCanvas(pending);
-      ElMessage.success("Đã đưa " + pending.clips.length + " clip vào node Ghép video.");
-      return;
-    }
-    const file = "text" in pending
-      ? new File([pending.text], availableCanvasLabel(pending.name, flow.getNodes.value), { type: "text/markdown" })
-      : new File([await useWorkspaceFiles(directory).read(pending.path)], pending.path.split("/").at(-1) ?? `studio.${pending.mediaType === "image" ? "png" : "mp4"}`, { type: pending.mimeType });
-    if (!isCurrent()) return;
-    const position = pending.mediaType === "text" ? storyboardNodePosition() : pastePosition() ?? { x: 0, y: 0 };
-    let imported = 0;
-    await canvasHistory.batch(async () => {
-      const ids = await importCanvasFiles([file], position, {
-        directory, availableNodes: availableNodes.value, signal, flow,
-      });
-      imported = ids.length;
-    });
-    if (!imported) throw new Error("Không thể đưa tệp vào Canvas. Hãy kiểm tra node tương ứng đã được bật.");
-    clearStudioMediaForCanvas(pending);
-    if (pending.mediaType === "text") {
-      void flow.setCenter(position.x + 110, position.y + 130, { zoom: Math.min(1, viewport.value.zoom), duration: 200 });
-    }
-    ElMessage.success(pending.mediaType === "text" ? "Đã đưa bảng phân cảnh vào node Văn bản trên Canvas."
-      : "Đã đưa kết quả từ xưởng vào Canvas hiện tại.");
-  } catch (cause) {
-    if (isCurrent()) {
-      ElMessage.error(cause instanceof Error ? cause.message : "Không thể đưa kết quả từ xưởng vào Canvas");
-      if (pending.mediaType === "videoMerge" || pending.mediaType === "text") clearStudioMediaForCanvas(pending);
-    }
-  } finally { importingStudioMedia = false; }
-}
-
-watch([() => props.active, canvasReady, canvasId, availableNodes, () => project.value?.directory],
-  () => { void importPendingStudioMedia(); }, { immediate: true, flush: "post" });
 
 async function pasteClipboardNode(position: { x: number; y: number }, command?: string) {
   if (!props.active || !canvasId.value || !project.value?.directory) return false;
@@ -1286,7 +1192,7 @@ async function pasteClipboardNode(position: { x: number; y: number }, command?: 
     if (canvasSignal.aborted) return false;
     if (snapshot) {
       if (snapshot.nodes.some(node => node.type !== "canvasGroup" && !availableNodes.value.some(item => item.type === node.type))) {
-        throw new Error("Hãy cài đặt và bật plugin node tương ứng trước");
+        throw new Error("请先安装并启用对应的节点插件");
       }
       const ids = new Map(snapshot.nodes.map(node => [node.id, crypto.randomUUID()]));
       for (const node of snapshot.nodes) remapNodeReferences(node, ids);
@@ -1308,8 +1214,8 @@ async function pasteClipboardNode(position: { x: number; y: number }, command?: 
       throw error;
     });
     if (canvasSignal.aborted) return false;
-    if (!files.length && text.trim()) files.push(new File([text], "Văn bản đã dán.txt", { type: "text/plain" }));
-    if (!files.length) throw new Error("Bảng nhớ tạm không có node, văn bản, ảnh, video hoặc âm thanh để dán");
+    if (!files.length && text.trim()) files.push(new File([text], "粘贴文本.txt", { type: "text/plain" }));
+    if (!files.length) throw new Error("剪贴板中没有可粘贴的节点、文本、图片、视频或音频");
     return await importCanvasContent(files, position);
   } catch (error) {
     const pasteShortcut = generalSettings.value.canvasShortcuts.paste;
@@ -1318,7 +1224,7 @@ async function pasteClipboardNode(position: { x: number; y: number }, command?: 
       : translate("无法读取剪贴板，请允许浏览器访问剪贴板");
     if (!canvasSignal.aborted)
       ElMessage.error(
-        error instanceof DOMException && error.name === "NotAllowedError" ? clipboardMessage : error instanceof Error ? error.message : "Dán nội dung bảng nhớ tạm thất bại"
+        error instanceof DOMException && error.name === "NotAllowedError" ? clipboardMessage : error instanceof Error ? error.message : "剪贴板内容粘贴失败"
       );
     return false;
   }
@@ -1334,12 +1240,14 @@ function zoomCanvas(event: WheelEvent | (Event & { scale: number })) {
     factor = event.type === "gesturechange" && gestureScale !== undefined ? event.scale / gestureScale : 1;
     gestureScale = event.type === "gestureend" ? undefined : event.scale;
   } else {
-    // ACT: Chromium 捏合发送 Ctrl+wheel，但不发送 Control 按键；WebKit 使用上方原生 gesture 事件。
-    const pinching = event.ctrlKey && !pressedCodes.has("ControlLeft") && !pressedCodes.has("ControlRight");
-    // 无需按键的滚轮缩放让节点控件保留自己的滚动；显式缩放快捷键及捏合仍沿用原行为。
-    if (defaultWheelZoom.value && !pinching && !zoomKeyPressed.value
+    // ACT: 失焦时收不到实体 Ctrl 的按键事件，悬停收到的 Ctrl+滚轮按普通步长处理。WebKit 仍以原生手势为准。
+    const pinching = event.ctrlKey && (gestureScale !== undefined
+      || document.hasFocus() && !pressedCodes.has("ControlLeft") && !pressedCodes.has("ControlRight"));
+    const explicitZoom = shortcutPressed(event, wheelZoomShortcut.value, pressedCodes);
+    // 默认滚轮缩放时保留控件自己的滚动，Ctrl+滚轮由画布统一处理，避免节点再次放大步长。
+    if (defaultWheelZoom.value && !event.ctrlKey && !explicitZoom
       && event.target.closest(".nowheel, input, textarea, select, [contenteditable]:not([contenteditable='false']), [role='slider']")) return;
-    if (!pinching && !shortcutPressed(event, generalSettings.value.canvasShortcuts.zoom, pressedCodes)) {
+    if (!pinching && !defaultWheelZoom.value && !explicitZoom) {
       if (!event.ctrlKey) return;
       // 实体 Ctrl 未绑定缩放时，阻止 Vue Flow 和节点骨架将它误判为捏合。
       factor = 1;
@@ -1373,8 +1281,20 @@ function preventMiddleClick(event: MouseEvent) {
 function updateCanvasSelection(event: MouseEvent | KeyboardEvent) {
   // 失焦期间可能漏掉修饰键；不能在按下到抬起之间改变已命中的选区，避免 click 落到画布清空选择。
   if (event.type === "pointerdown" && event.target instanceof Element && event.target.closest(".vue-flow__nodesselection-rect")) return;
+  // 框选工具下点击节点即追加或取消选择，代替触屏无法按住的追加选择键。
   flow.multiSelectionActive.value = props.active && !props.settingsVisible && !handMode.value
-    && shortcutPressed(event, generalSettings.value.canvasShortcuts.multiSelection, pressedCodes);
+    && (selectMode.value || shortcutPressed(event, generalSettings.value.canvasShortcuts.multiSelection, pressedCodes));
+}
+
+async function deleteSelectedNodes() {
+  const menu = nodeMenuRef.value;
+  if (!menu || menu.deleting || !canDeleteSelection.value || selectionToolbarRef.value?.busy) return;
+  const nodes = [...flow.getSelectedNodes.value];
+  try {
+    await canvasHistory.batch(() => menu.deleteSelection(nodes));
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : "节点删除失败");
+  }
 }
 
 function updateCanvasKeys(event: KeyboardEvent) {
@@ -1389,7 +1309,7 @@ function updateCanvasKeys(event: KeyboardEvent) {
     !target.closest("[role='dialog'], #agentPanel") &&
     (target === document.body || target === document.documentElement || canvasElement.value?.contains(target));
   // None 只配置默认鼠标手势，不能触发会禁用节点交互的临时抓手或节点内部缩放。
-  zoomKeyPressed.value = !event.isComposing && shortcutPressed(event, getShortcutBindings(shortcuts.zoom).filter(binding => binding !== "None").join(" / "), pressedCodes);
+  zoomKeyPressed.value = !event.isComposing && shortcutPressed(event, wheelZoomShortcut.value, pressedCodes);
   selectionKeyPressed.value = !event.isComposing && shortcutPressed(event, shortcuts.selection, pressedCodes);
   if (!selectionKeyPressed.value && !flow.userSelectionActive.value) flow.userSelectionRect.value = null;
   const editing =
@@ -1398,10 +1318,6 @@ function updateCanvasKeys(event: KeyboardEvent) {
   panKeyPressed.value = !!inCanvas && !editing && !event.isComposing
     && shortcutPressed(event, getShortcutBindings(shortcuts.pan).filter(binding => binding !== "None").join(" / "), pressedCodes);
   updateCanvasSelection(event);
-  if (event.type === "keydown" && event.key === "Escape" && inCanvas && clickPortSelected.value) {
-    flow.endConnection(undefined, true);
-    return;
-  }
   if (event.type === "keyup" || event.defaultPrevented || event.isComposing || !inCanvas || editing) return;
   const action = ([
     "group", "mergeGroup", "ungroup", "addNode", "moveTool", "handTool", "arrange", "search",
@@ -1421,18 +1337,8 @@ function updateCanvasKeys(event: KeyboardEvent) {
   if (!actualPlatform.isDesktop && action === "paste" && event.code === "KeyV" && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey) return;
   event.preventDefault();
   if (event.repeat) return;
-  if (action === "delete") {
-    const nodes = [...flow.getSelectedNodes.value];
-    const menu = nodeMenuRef.value;
-    if (!menu || !nodes.some((node) => node.deletable !== false)) return;
-    void canvasHistory
-      .batch(() => menu.deleteSelection(nodes))
-      .catch((error) => {
-        ElMessage.error(error instanceof Error ? error.message : "Xóa node thất bại");
-      });
-    return;
-  }
-  if (action === "copy") void copySelectedNodes();
+  if (action === "delete") void deleteSelectedNodes();
+  else if (action === "copy") void copySelectedNodes();
   else if (action === "paste") void pasteNodeAtCenter();
   else if (action === "undo" || action === "redo") void changeHistory(action);
   else if (action === "group" || action === "mergeGroup" || action === "ungroup") {
@@ -1485,31 +1391,27 @@ onBeforeUnmount(() => {
   document.removeEventListener("copy", copyNode);
   document.removeEventListener("beforecopy", beforeClipboard);
   document.removeEventListener("beforepaste", beforeClipboard);
-  workspaceController.abort(new Error("Không gian làm việc đã đóng"));
-  canvasController.abort(new Error("Canvas đã đóng"));
+  workspaceController.abort(new Error("工作区已关闭"));
+  canvasController.abort(new Error("画布已关闭"));
+  mediaResults.cancelAll();
   saveCanvas.flush();
   loadRequest++;
 });
 
-const nodeWindow = window as typeof window & {
-  toonflowNodeHost?: { vue: typeof vueRuntime; vueFlow: typeof vueFlowRuntime; elementPlus: typeof elementPlusRuntime; three: typeof threeRuntime; modelIcons: typeof modelIcons; i18n: typeof i18nRuntime; ai: { runAgentLoop: typeof runAgentLoop; createAssistantMessageEventStream: typeof createAssistantMessageEventStream } };
-  toonflowNodes?: NodeTypesObject;
-};
-nodeWindow.toonflowNodeHost = { vue: vueRuntime, vueFlow: vueFlowRuntime, elementPlus: elementPlusRuntime, three: threeRuntime, modelIcons, i18n: i18nRuntime, ai: { runAgentLoop, createAssistantMessageEventStream } };
 provide("nodeConfig", (nodeType: string) => nodeConfigs.value[nodeType] ?? {});
 provide("workspaceFiles", () => {
   const directory = project.value?.directory;
-  if (!directory) throw new Error("Hãy chọn thư mục làm việc trước");
+  if (!directory) throw new Error("请先选择工作目录");
   return useWorkspaceFiles(directory);
 });
 provide("workspaceDirectory", () => {
   const directory = project.value?.directory;
-  if (!directory) throw new Error("Hãy chọn thư mục làm việc trước");
+  if (!directory) throw new Error("请先选择工作目录");
   return directory;
 });
 provide("reloadRemoteNode", (type: string) => {
   const name = type.replace(/^remote-/, "");
-  if (!type.startsWith("remote-") || !/^[a-z][a-zA-Z0-9]*$/.test(name)) throw new Error("Loại node không hợp lệ");
+  if (!type.startsWith("remote-") || !/^[a-z][a-zA-Z0-9]*$/.test(name)) throw new Error("节点类型无效");
   return loadNode(name, `/api/nodes/files?name=${name}`, true);
 });
 
@@ -1527,8 +1429,12 @@ async function loadNode(name: string, url: string, force = false): Promise<void>
     // ACT: 复用画布修订号收敛等待期间的编辑；持续修改画布时延后刷新，不额外维护节点修订状态。
     let revision: number;
     do {
+      const saved = Promise.all(flow.getNodes.value.filter(node => node.type === nodeType).map(node => useNodeEvent(node.id, flow).emit("save", "reload")));
+      // ACT: 保存事件同步写回节点数据的改动（如运行中的时钟）先计入基准，不算等待期间的编辑，
+      // 否则这类节点永远无法刷新；异步写回数据的节点仍会延后刷新。
+      await nextTick();
       revision = saveRevision;
-      await Promise.all(flow.getNodes.value.filter(node => node.type === nodeType).map(node => useNodeEvent(node.id, flow).emit("save", "reload")));
+      await saved;
       await nextTick();
       signal.throwIfAborted();
     } while (revision !== saveRevision);
@@ -1556,28 +1462,28 @@ async function loadRemoteNodes(reloadName?: string, requireReload = false) {
   const signal = canvasController.signal;
   nodeListLoading.value = true;
   try {
-    const { data } = await axios.get<{ code: number; data: { name: string; displayName: string; url: string; enabled?: boolean; config?: Record<string, unknown> }[] }>(
+    const { data } = await axios.get<{ code: number; data: { name: string; displayName: string; url: string; enabled?: boolean; canvas?: boolean; config?: Record<string, unknown> }[] }>(
       "/api/nodes/get",
       { headers: { "Cache-Control": "no-cache", "x-toonflow-workspace": "1" } }
     );
     if (requestId !== loadRequest) {
-      if (requireReload) throw new Error("Canvas đang tải hoặc chỉnh sửa, vui lòng thử lại sau");
+      if (requireReload) throw new Error("画布正在加载或编辑，请稍后重试");
       return;
     }
-    if (data.code !== 200 || !Array.isArray(data.data)) throw new Error("Định dạng danh sách node không hợp lệ");
+    if (data.code !== 200 || !Array.isArray(data.data)) throw new Error("节点列表格式错误");
     const nodes = data.data.filter(node => {
       if (!node || typeof node.name !== "string" || !/^[a-z][a-zA-Z0-9]*$/.test(node.name) || node.url !== `/api/nodes/files?name=${node.name}`) {
-        console.error("Địa chỉ node không hợp lệ", node);
+        console.error("节点地址无效", node);
         return false;
       }
       return true;
     });
     nodeConfigs.value = Object.fromEntries(nodes.map(node => [`remote-${node.name}`, node.config ?? {}]));
-    const enabledNodes = nodes.filter(node => node.enabled !== false);
+    const enabledNodes = nodes.filter(node => node.enabled !== false && node.canvas !== false);
     // 节点各自加载完成后即可出现在菜单中，不等待其他节点的脚本。
-    nodeOptions.value = enabledNodes.map(node => ({ type: `remote-${node.name}`, get label() { return translate(node.displayName); } }))
+    nodeOptions.value = enabledNodes.map(node => ({ type: `remote-${node.name}`, label: node.displayName }))
       .sort((left, right) => left.type.localeCompare(right.type));
-    if (requireReload && !enabledNodes.some(node => node.name === reloadName)) throw new Error("Loại node chưa được bật hoặc tải, hãy gọi getCanvas trước");
+    if (requireReload && !enabledNodes.some(node => node.name === reloadName)) throw new Error("节点类型未启用或尚未加载，请先查询 getCanvas");
     // ACT: 安装事件合并到最新列表请求，避免连续更新不同节点时丢失较早的刷新名称。
     const reloadNames = new Set(nodeReloads);
     nodeReloads.clear();
@@ -1589,21 +1495,21 @@ async function loadRemoteNodes(reloadName?: string, requireReload = false) {
           await loadNode(node.name, node.url, reloadNames.has(node.name));
         } catch (error) {
           if (requireReload && node.name === reloadName) throw error;
-          console.error("Tải node từ xa thất bại", node, error);
+          console.error("加载远端节点失败", node, error);
           // 保存拒绝时旧组件仍可用，不从节点菜单中移除；脚本加载错误仍排除。
           if (nodeTypes.value[nodeType] && !nodeErrors.value[nodeType]) {
             if (reloadNames.has(node.name) && !signal.aborted) ElMessage.warning({
-              message: `${node.displayName}đã được cài đặt nhưng không thể làm mới node hiện tại. Hãy đợi tác vụ hoàn tất rồi nhấn nút làm mới ở góc trên bên phải node.`,
+              message: `${node.displayName}已安装，但当前节点无法刷新。请等待任务结束后，点击节点右上角的刷新按钮。`,
               grouping: true,
             });
           }
         }
       })
     );
-    if (requireReload && !availableNodes.value.some(node => node.type === `remote-${reloadName}`)) throw new Error("Node từ xa chưa được tải, hãy kiểm tra plugin đã cài đặt và bật");
+    if (requireReload && !availableNodes.value.some(node => node.type === `remote-${reloadName}`)) throw new Error("远程节点未加载，请确认插件已安装并启用");
   } catch (error) {
     if (requireReload) throw error;
-    if (requestId === loadRequest) console.error("Không lấy được danh sách node từ xa", error);
+    if (requestId === loadRequest) console.error("获取远端节点列表失败", error);
   } finally {
     if (requestId === loadRequest) nodeListLoading.value = false;
   }
@@ -1637,6 +1543,14 @@ const defaultEdgeOptions = markRaw({
   flex: 1;
   min-height: 0;
   overflow: hidden;
+}
+
+.assetPickFooter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  span { margin-inline-end: auto; color: var(--el-text-color-secondary); }
+  :deep(.el-button + .el-button) { margin-left: 0; }
 }
 
 .canvas {
@@ -1688,7 +1602,19 @@ const defaultEdgeOptions = markRaw({
     stroke: var(--canvasEdgeColor);
   }
 
-  &:has(.selectionConnection) :deep(.vue-flow__node:not(.selected) .nodeHandle.target .handleIcon) {
+  &.movingSelectionViewport :deep(.vue-flow__edge.animated .vue-flow__edge-path) {
+    animation-play-state: paused;
+  }
+
+  &.movingSelectionViewport :deep(.vue-flow__pane.dragging)::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 10;
+    pointer-events: auto;
+  }
+
+  &.selectionLinkVisible :deep(.vue-flow__node:not(.selected) .nodeHandle.target .handleIcon) {
     opacity: 1;
   }
 
@@ -1710,17 +1636,5 @@ const defaultEdgeOptions = markRaw({
   height: 32px;
   padding: 0;
   transform: translate(-50%, -50%);
-}
-.connectionHint {
-  position: absolute;
-  z-index: 6;
-  inset: 52px 12px auto auto;
-  max-width: calc(100% - 24px);
-  padding: 6px 8px 6px 12px;
-  border: 1px solid var(--el-border-color);
-  border-radius: 8px;
-  color: var(--el-text-color-primary);
-  background: var(--el-bg-color-overlay);
-  font-size: 13px;
 }
 </style>

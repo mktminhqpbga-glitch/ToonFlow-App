@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./formRules": "./src/formRules.ts",
     ".": "./src/index.ts",
     "./catalogs": "./src/catalogs.ts",
     "./webCatalogs": "./src/webCatalogs.ts",
@@ -11,7 +12,8 @@
     "./vite": "./src/vite.ts",
     "./transform": "./src/transform.ts",
     "./errors": "./src/errors.ts",
-    "./elementPlus": "./src/elementPlus.ts"
+    "./elementPlus": "./src/elementPlus.ts",
+    "./plugin": "./src/plugin.ts"
   },
   "scripts": {
     "extract": "bun src/extract.ts",

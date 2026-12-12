@@ -1,4 +1,4 @@
-import { computed, onScopeDispose, toValue, watch, type MaybeRefOrGetter, type Ref } from "vue";
+import { computed, inject, onScopeDispose, toValue, watch, type MaybeRefOrGetter, type Ref } from "vue";
 import { runAgentLoop, type AgentTool, type AgentToolResult } from "@earendil-works/pi-agent-core";
 import { createAssistantMessageEventStream, type AssistantMessage, type Context, type Message, type Model } from "@earendil-works/pi-ai";
 import { EventSourceParserStream } from "eventsource-parser/stream";
@@ -12,9 +12,8 @@ export type NodeAiModel = {
   providerLabel: string;
   modelId: string;
   routeId?: string;
-  legacyProviderIds?: string[];
   label: string;
-  protocol: "openai-completions" | "openai-responses" | "anthropic-messages" | "chrome";
+  protocol: "openai-completions" | "openai-responses" | "anthropic-messages";
   contextWindow?: number;
   maxOutputTokens?: number;
 };
@@ -22,16 +21,7 @@ export type NodeMediaModel = Omit<MediaModel, "mode"> & {
   routeId?: string;
   mode?: (string | string[])[];
 };
-type ModelIdentity = { providerId: string; modelId: string; routeId?: string; legacyProviderIds?: string[] };
-
-export function createNodeRequestId() {
-  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  bytes[6] = (bytes[6]! & 15) | 64;
-  bytes[8] = (bytes[8]! & 63) | 128;
-  return Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("")
-    .replace(/^(........)(....)(....)(....)(............)$/, "$1-$2-$3-$4-$5");
-}
+type ModelIdentity = { providerId: string; modelId: string; routeId?: string };
 
 export function getNodeModelIdentity(model: ModelIdentity) {
   return { providerId: model.providerId, modelId: model.providerId === "multiTenant" ? model.routeId ?? model.modelId : model.modelId };
@@ -52,22 +42,26 @@ export function findNodeModel<T extends ModelIdentity>(models: readonly T[], sel
   } else identity = selection;
   if (!identity || typeof identity.providerId !== "string" || !identity.providerId
     || typeof identity.modelId !== "string" || !identity.modelId) return;
-  const modelId = identity.providerId === "aiChrome" && identity.modelId === "museImage" ? "museChrome" : identity.modelId;
-  return models.find(model => model.providerId === identity.providerId && (model.modelId === modelId
-    || identity.providerId === "multiTenant" && model.routeId === identity.modelId))
-    ?? models.find(model => model.modelId === identity.modelId && model.legacyProviderIds?.includes(identity.providerId));
+  return models.find(model => model.providerId === identity.providerId && (model.modelId === identity.modelId
+    || identity.providerId === "multiTenant" && model.routeId === identity.modelId));
 }
 
 export function useNodeModelSelection<T extends ModelIdentity>(models: MaybeRefOrGetter<readonly T[]>, selection: Ref<string>) {
   const selected = computed(() => findNodeModel(toValue(models), selection.value));
   watch(selected, model => {
-    if (!model || (model.providerId !== "multiTenant"
-      && !(model.providerId === "aiChrome" && selection.value === JSON.stringify(["aiChrome", "museImage"]))
-      && !model.legacyProviderIds?.some(providerId => selection.value === JSON.stringify([providerId, model.modelId])))) return;
+    if (!model || model.providerId !== "multiTenant") return;
     const key = getNodeModelKey(model);
     if (selection.value !== key) selection.value = key;
   }, { immediate: true, flush: "sync" });
   return selected;
+}
+
+export type NodeModelMemory = { get(type: string): string; set(type: string, key: string): void };
+
+// 宿主未提供记忆能力时读取为空、写入忽略，节点回退到首个可用模型。
+export function useNodeModelMemory(type: string) {
+  const memory = inject<NodeModelMemory | undefined>("nodeModelMemory", undefined);
+  return { get: () => memory?.get(type) ?? "", set: (key: string) => memory?.set(type, key) };
 }
 export type NodeImageRequest = {
   directory: string;
@@ -83,16 +77,21 @@ export type NodeImageRequest = {
 export type NodeImageResult = { path: string; mimeType: string; mediaType: "image" };
 export type NodeVideoRequest = Omit<MediaGenerationRequest, "size"> & { directory: string; outputDirectory: string };
 export type NodeVideoResult = { path: string; mimeType: string; mediaType: "video" };
-export type NodeMediaPriceRequest = (NodeImageRequest & { mediaType: "image" }) | (NodeVideoRequest & { mediaType: "video" }) | (NodeAudioRequest & { mediaType: "audio" });
-export type NodeMediaPrice = { price: string; tips: string; maximum?: string };
+/** videoDurations 仅用于报价：参考视频提交前会被截取时，按截取后的时长估价，与 videos 一一对应。 */
+export type NodeMediaPriceRequest = (NodeImageRequest & { mediaType: "image" }) | (NodeVideoRequest & { mediaType: "video"; videoDurations?: number[] }) | (NodeAudioRequest & { mediaType: "audio" });
+export type NodeMediaPrice = { price: string; tips: string; totalAmount?: number };
+
+export function getMediaPriceKey(input: NodeMediaPriceRequest) {
+  // 保存目录不参与计价；重绘的临时输出目录、对象属性顺序也不改变同一次报价。
+  return JSON.stringify({ ...input, outputDirectory: undefined }, (_key, value) =>
+    value && typeof value === "object" && !Array.isArray(value)
+      ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]])) : value);
+}
 export type NodeAudioRequest = Pick<MediaGenerationRequest, "providerId" | "modelId" | "prompt" | "images" | "audios" | "voice" | "speed" | "volume" | "pitch" | "language" | "format" | "sampleRate" | "other"> & { directory: string; outputDirectory: string };
 export type NodeAudioResult = { path: string; mimeType: string; mediaType: "audio" };
 export type NodeAiRequest = {
   providerId: string;
   modelId: string;
-  chromeTabId?: number;
-  requestId?: string;
-  recovery?: { nodeId: string; revision: string };
   prompt: string;
   systemPrompt?: string;
   directory?: string;
@@ -117,12 +116,12 @@ export type NodeAiTool = {
 
 async function readResult<T>(response: Response): Promise<T> {
   const result = await response.json();
-  if (!response.ok || result.code !== 200) throw Object.assign(new Error(result.message || `Yêu cầu AI thất bại (HTTP  ${response.status}), vui lòng thử lại sau.`), { status: response.status });
+  if (!response.ok || result.code !== 200) throw Object.assign(new Error(result.message || `AI 请求失败（HTTP ${response.status}），请稍后重试。`), { status: response.status });
   return result.data;
 }
 
 type MediaPriceCache = {
-  prices: Map<string, { expires: number; value: Promise<NodeMediaPrice | null> }>;
+  prices: Map<string, { expires: number; fresh?: boolean; value: Promise<NodeMediaPrice | null> }>;
   requestedAt: Map<string, number>;
 };
 const mediaPriceCacheKey = Symbol.for("toonflow.nodeMediaPrices");
@@ -144,7 +143,6 @@ export type NodeMediaTaskStatus = {
   providerData?: unknown;
   nodeId?: string;
   canvasPath?: string;
-  billedCost?: { amount: string; currency: string };
   result?: MediaTaskResult;
 };
 export type NodeMediaTaskOptions = {
@@ -183,7 +181,7 @@ function createMediaTasks() {
           const waitingTasks = new Map(batch.map(id => [id, pending.get(id)]));
           try {
             const results = await fetch("/api/ai/media/tasks/status", {
-              method: "POST", headers: { "Content-Type": "application/json", "x-toonflow-workspace": "1" },
+              method: "POST", headers: { "Content-Type": "application/json", "x-toonflow-workspace": "1", "Accept-Language": typeof document === "undefined" ? "vi" : document.documentElement.lang || "vi" },
               body: JSON.stringify({ directory, taskIds: batch, ...(resume ? { resume: true } : {}) }), signal: AbortSignal.timeout(10000),
             }).then(readResult<NodeMediaTaskStatus[]>);
             const byId = new Map(results.map(result => [result.taskId, result]));
@@ -191,7 +189,7 @@ function createMediaTasks() {
               const task = pending.get(id);
               if (!task || task !== waitingTasks.get(id)) continue;
               const item = byId.get(id);
-              if (!item) throw new Error("Phản hồi tác vụ tạo nội dung chưa đầy đủ, vui lòng thử lại");
+              if (!item) throw new Error("生成任务响应不完整，请重试");
               task.resume = false;
               task.failedAt = undefined;
               try { await task.onStatus?.(item); }
@@ -204,7 +202,7 @@ function createMediaTasks() {
               if (!task || task !== waitingTasks.get(id)) continue;
               // ACT: 状态查询允许 90 秒临时断线，不因几次快速失败取消已经提交的生成。
               task.failedAt ??= Date.now();
-              if (task.failedAt + 90000 <= Date.now()) task.fail(Object.assign(error instanceof Error ? error : new Error("Kết nối truy vấn trạng thái tạo nội dung bị gián đoạn"), { mediaTaskDisconnected: true }));
+              if (task.failedAt + 90000 <= Date.now()) task.fail(Object.assign(error instanceof Error ? error : new Error("生成状态查询中断"), { mediaTaskDisconnected: true }));
             }
           }
         }
@@ -217,7 +215,7 @@ function createMediaTasks() {
 
   function wait(directory: string, taskId: string, signal: AbortSignal, options: NodeMediaTaskOptions = {}, resume = false) {
     signal.throwIfAborted();
-    if (pending.has(taskId)) throw new Error("Tác vụ tạo nội dung đang được kiểm tra trong cửa sổ này, vui lòng chờ kết quả");
+    if (pending.has(taskId)) throw new Error("生成任务已在当前窗口查询，请等待查询结束");
     return new Promise<NonNullable<MediaTaskResult["data"]>>((resolve, reject) => {
       const cleanup = () => {
         if (pending.get(taskId) === task) pending.delete(taskId);
@@ -232,7 +230,7 @@ function createMediaTasks() {
         finish(result) {
           cleanup();
           if (result.code === 200 && result.data) resolve(result.data);
-          else reject(new Error(result.message || "Tạo media thất bại"));
+          else reject(new Error(result.message || "媒体生成失败"));
         },
         fail(error) { cleanup(); reject(error); },
       };
@@ -245,31 +243,34 @@ function createMediaTasks() {
   return { wait };
 }
 
-async function requestModel(input: NodeAiRequest, context: Context, model: Model<NodeAiModel["protocol"]>, signal: AbortSignal) {
+async function requestModel(input: NodeAiRequest, context: Context, model: Model<NodeAiModel["protocol"]>, signal: AbortSignal, onError: (error: Error) => void) {
   const { providerId, modelId, references, directory, onEvent } = input;
   const stream = createAssistantMessageEventStream();
   try {
     signal.throwIfAborted();
     const response = await fetch("/api/ai/generate", {
-      method: "POST", headers: { "Content-Type": "application/json", "x-toonflow-workspace": "1" },
-      body: JSON.stringify({ providerId, modelId, context, directory, references, chromeTabId: input.chromeTabId, requestId: input.requestId ?? createNodeRequestId(), recovery: input.recovery }), signal,
+      method: "POST", headers: { "Content-Type": "application/json", "x-toonflow-workspace": "1", "Accept-Language": typeof document === "undefined" ? "vi" : document.documentElement.lang || "vi" },
+      body: JSON.stringify({ providerId, modelId, context, directory, references, requestId: crypto.randomUUID() }), signal,
     });
     if (!response.ok) await readResult(response);
-    if (!response.body || !response.headers.get("content-type")?.includes("text/event-stream")) throw new Error("AI không trả về luồng SSE như mong đợi nên không thể nhận nội dung tạo ra.");
+    if (!response.body || !response.headers.get("content-type")?.includes("text/event-stream")) throw new Error("AI 未返回预期的 SSE 数据流，无法接收生成内容。");
     const reader = response.body.pipeThrough(new TextDecoderStream()).pipeThrough(new EventSourceParserStream()).getReader();
     try {
       while (true) {
         const { value, done } = await reader.read();
         signal.throwIfAborted();
-        if (done) throw new Error("Luồng dữ liệu AI kết thúc sớm; nội dung có thể chưa đầy đủ, vui lòng thử lại.");
+        if (done) throw new Error("AI 数据流提前结束，生成内容可能不完整，请重试。");
         const event = JSON.parse(value.data);
-        if (event.type === "error") throw new Error(event.message || "Tạo nội dung bằng AI thất bại");
+        if (event.type === "error") {
+          const failure = new Error(event.message || "AI 生成失败");
+          throw Number.isInteger(event.status) ? Object.assign(failure, { status: event.status }) : failure;
+        }
         if (event.type === "text" || event.type === "reasoning") onEvent?.(event);
         if (event.type !== "done") continue;
         const message = event.message as AssistantMessage;
-        if (message?.role !== "assistant" || !Array.isArray(message.content)) throw new Error("Thông điệp AI trả về chưa đầy đủ; hãy kiểm tra backend Toonflow đã cập nhật rồi thử lại.");
-        if (message.stopReason === "deferred" || message.stopReason === "pending") throw new Error("Tác vụ AI trả về chưa hoàn tất; lần tạo nội dung này không kết thúc bình thường.");
-        if (message.stopReason === "error" || message.stopReason === "aborted") throw new Error(message.errorMessage || "Yêu cầu AI thất bại");
+        if (message?.role !== "assistant" || !Array.isArray(message.content)) throw new Error("AI 返回的消息不完整，请确认 Toonflow 服务端已更新后重试。");
+        if (message.stopReason === "deferred" || message.stopReason === "pending") throw new Error("AI 返回的任务尚未完成，本次生成未能正常结束。");
+        if (message.stopReason === "error" || message.stopReason === "aborted") throw new Error(message.errorMessage || "AI 请求失败");
         // ACT: 增量直接通知 UI；SDK 只消费完整单轮消息，避免每个 token 传输全量快照。
         stream.push({ type: "start", partial: { ...message, content: [], stopReason: "pending" } });
         stream.push({ type: "done", reason: message.stopReason, message });
@@ -281,9 +282,10 @@ async function requestModel(input: NodeAiRequest, context: Context, model: Model
     }
   } catch (error) {
     const reason = signal.aborted ? "aborted" : "error";
+    if (!signal.aborted && error instanceof Error) onError(error);
     stream.push({ type: "error", reason, error: {
       role: "assistant", content: [], api: model.api, provider: model.provider, model: model.id, timestamp: Date.now(),
-      stopReason: reason, errorMessage: error instanceof Error ? error.message : "Yêu cầu AI thất bại",
+      stopReason: reason, errorMessage: error instanceof Error ? error.message : "AI 请求失败",
       usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
     } });
   }
@@ -313,21 +315,22 @@ export function useNodeAi(options: { onModelsChanged?: () => unknown } = {}) {
     return readNodeModels<NodeMediaModel>("media", requestSignal(signal), fresh);
   }
 
-  async function getMediaPrice(input: NodeMediaPriceRequest, signal?: AbortSignal): Promise<NodeMediaPrice | null> {
+  async function getMediaPrice(input: NodeMediaPriceRequest, signal?: AbortSignal, fresh = false): Promise<NodeMediaPrice | null> {
     const waitingSignal = requestSignal(signal);
     waitingSignal.throwIfAborted();
     const requestedInput = input;
     if (input.providerId === "multiTenant") {
       const selected = findNodeModel(await getMediaModels(waitingSignal, true), input);
-      if (!selected) throw new Error("Mô hình đã chọn không tồn tại, vui lòng chọn lại");
+      if (!selected) throw new Error("所选模型不存在，请重新选择");
       input = { ...input, modelId: selected.modelId };
     }
     const now = Date.now();
     const { prices, requestedAt } = mediaPriceCache;
     for (const [key, entry] of prices) if (entry.expires <= now) prices.delete(key);
     for (const [key, time] of requestedAt) if (time + 2000 <= now) requestedAt.delete(key);
-    const key = JSON.stringify({ ...input, outputDirectory: undefined });
+    const key = getMediaPriceKey(input);
     let entry = prices.get(key);
+    if (fresh && !(entry?.fresh && entry.expires === Infinity)) entry = undefined;
     if (!entry) {
       // ACT: 节流状态跨节点面板重建保留；每个节点最多每 2 秒发起一次新报价。
       const nodeKey = JSON.stringify([input.directory, input.outputDirectory, input.providerId]);
@@ -341,7 +344,7 @@ export function useNodeAi(options: { onModelsChanged?: () => unknown } = {}) {
             cancel = () => reject(waitingSignal.reason);
             waitingSignal.addEventListener("abort", cancel, { once: true });
           });
-          return await getMediaPrice(requestedInput, signal);
+          return await getMediaPrice(requestedInput, signal, fresh);
         } finally {
           clearTimeout(timer);
           waitingSignal.removeEventListener("abort", cancel);
@@ -352,17 +355,17 @@ export function useNodeAi(options: { onModelsChanged?: () => unknown } = {}) {
       if (prices.size >= 500) prices.delete(prices.keys().next().value!);
       const hasReferences = !!(input.images?.length || ("videos" in input && input.videos?.length) || ("audios" in input && input.audios?.length)
         || ("firstFrame" in input && input.firstFrame) || ("lastFrame" in input && input.lastFrame));
-      const pending = { expires: Infinity, value: Promise.resolve<NodeMediaPrice | null>(null) };
+      const pending = { expires: Infinity, fresh, value: Promise.resolve<NodeMediaPrice | null>(null) };
       // ACT: 最多缓存 500 条 / 30 秒；参考文件没有前端修订号，只合并进行中的查询，避免同路径覆盖后复用旧价。
       pending.value = fetch("/api/ai/media/price", {
         method: "POST",
-        headers: { "Content-Type": "application/json", "x-toonflow-workspace": "1" },
-        body: JSON.stringify(input),
+        headers: { "Content-Type": "application/json", "x-toonflow-workspace": "1", "Accept-Language": typeof document === "undefined" ? "vi" : document.documentElement.lang || "vi" },
+        body: JSON.stringify(fresh ? { ...input, fresh } : input),
         signal: AbortSignal.timeout(15000),
       }).then(readResult<NodeMediaPrice | null>).then(price => {
-        if (price !== null && (!price || typeof price.price !== "string" || !price.price.trim() || typeof price.tips !== "string"
-          || (price.maximum !== undefined && typeof price.maximum !== "string"))) {
-          throw new Error("Định dạng dữ liệu giá trả về không hợp lệ");
+        if (price !== null && (!price || typeof price.price !== "string" || !price.price.trim() || typeof price.tips !== "string" ||
+          (price.totalAmount !== undefined && !(Number.isFinite(price.totalAmount) && price.totalAmount >= 0 && price.totalAmount <= Number.MAX_SAFE_INTEGER)))) {
+          throw new Error("价格响应格式不正确");
         }
         pending.expires = hasReferences ? 0 : Date.now() + 30000;
         return price;
@@ -381,7 +384,7 @@ export function useNodeAi(options: { onModelsChanged?: () => unknown } = {}) {
         waitingSignal.addEventListener("abort", cancel, { once: true });
       })]);
       waitingSignal.throwIfAborted();
-      return prices.get(key) === entry ? price : getMediaPrice(requestedInput, signal);
+      return prices.get(key) === entry ? price : getMediaPrice(requestedInput, signal, fresh);
     } finally {
       waitingSignal.removeEventListener("abort", cancel);
     }
@@ -392,7 +395,7 @@ export function useNodeAi(options: { onModelsChanged?: () => unknown } = {}) {
     waitingSignal.throwIfAborted();
     if (input.providerId === "multiTenant") {
       const selected = findNodeModel(await getMediaModels(waitingSignal, true), input);
-      if (!selected) throw new Error("Mô hình đã chọn không tồn tại, vui lòng chọn lại");
+      if (!selected) throw new Error("所选模型不存在，请重新选择");
       input = { ...input, modelId: selected.modelId };
       waitingSignal.throwIfAborted();
     }
@@ -400,7 +403,7 @@ export function useNodeAi(options: { onModelsChanged?: () => unknown } = {}) {
     // 提交使用独立超时；断线或卸载只结束等待，任务仍可按提交前保存的 ID 查询。
     const submitted = fetch("/api/ai/media/generate", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "x-toonflow-workspace": "1" },
+      headers: { "Content-Type": "application/json", "x-toonflow-workspace": "1", "Accept-Language": typeof document === "undefined" ? "vi" : document.documentElement.lang || "vi" },
       body: JSON.stringify({ ...input, mediaType, taskId, nodeId: options.nodeId, canvasPath: options.canvasPath }), signal: AbortSignal.timeout(30000),
     }).then(response => readResult<{ taskId: string }>(response).catch(error => {
       // 仅标记提交响应的明确拒绝；取消请求和后续状态查询失败不能释放任务身份。
@@ -423,7 +426,7 @@ export function useNodeAi(options: { onModelsChanged?: () => unknown } = {}) {
         waitingSignal.addEventListener("abort", abort, { once: true });
       })]);
       waitingSignal.throwIfAborted();
-      if (started.taskId !== taskId) throw new Error("Phản hồi tác vụ tạo nội dung không hợp lệ, không thể xác nhận trạng thái; hãy kiểm tra backend Toonflow đã cập nhật rồi thử lại.");
+      if (started.taskId !== taskId) throw new Error("生成任务响应无效，无法确认任务状态，请确认 Toonflow 服务端已更新后重试。");
     } catch (error) {
       if (!waitingSignal.aborted) explicitCancel();
       waitingSignal.removeEventListener("abort", explicitCancel);
@@ -459,7 +462,7 @@ export function useNodeAi(options: { onModelsChanged?: () => unknown } = {}) {
 
   async function cancelMedia(directory: string, taskId: string) {
     await fetch("/api/ai/media/tasks/cancel", {
-      method: "POST", headers: { "Content-Type": "application/json", "x-toonflow-workspace": "1" },
+      method: "POST", headers: { "Content-Type": "application/json", "x-toonflow-workspace": "1", "Accept-Language": typeof document === "undefined" ? "vi" : document.documentElement.lang || "vi" },
       body: JSON.stringify({ directory, taskIds: [taskId] }), signal: AbortSignal.timeout(10000),
     }).then(readResult);
   }
@@ -468,11 +471,11 @@ export function useNodeAi(options: { onModelsChanged?: () => unknown } = {}) {
     const signal = requestSignal(input.signal);
     const callSignal = input.tools?.length ? AbortSignal.any([signal, AbortSignal.timeout(600000)]) : signal;
     const { providerId, modelId, prompt, systemPrompt, onEvent } = input;
-    if (!prompt.trim()) throw new Error("Vui lòng nhập prompt");
+    if (!prompt.trim()) throw new Error("请输入提示词");
     const definitions = input.tools ?? [];
-    if (new Set(definitions.map(tool => tool.name)).size !== definitions.length) throw new Error("Tên công cụ không được trùng nhau");
+    if (new Set(definitions.map(tool => tool.name)).size !== definitions.length) throw new Error("工具名称不能重复");
     const selected = findNodeModel(await getModels(callSignal, providerId === "multiTenant"), { providerId, modelId });
-    if (!selected) throw new Error("Mô hình đã chọn không tồn tại, vui lòng chọn lại");
+    if (!selected) throw new Error("所选模型不存在，请重新选择");
     const model: Model<NodeAiModel["protocol"]> = {
       id: selected.modelId, name: selected.label, provider: selected.providerId, api: selected.protocol, baseUrl: "",
       reasoning: false, input: ["text", "image"],
@@ -483,7 +486,7 @@ export function useNodeAi(options: { onModelsChanged?: () => unknown } = {}) {
       name: tool.name, label: tool.name, description: tool.description, parameters: tool.parameters,
       async execute(_id, args, toolSignal) {
         callSignal.throwIfAborted();
-        if (!args || typeof args !== "object" || Array.isArray(args)) throw new Error("Tham số công cụ sai định dạng: phải là đối tượng.");
+        if (!args || typeof args !== "object" || Array.isArray(args)) throw new Error("工具参数格式错误：必须是对象。");
         const result = await tool.execute(args as Record<string, unknown>, toolSignal) ?? null;
         callSignal.throwIfAborted();
         return { content: [{ type: "text", text: JSON.stringify(result) ?? "null" }], details: undefined };
@@ -491,6 +494,7 @@ export function useNodeAi(options: { onModelsChanged?: () => unknown } = {}) {
     }));
     let turns = 0;
     let requests = 0;
+    let requestError: Error | undefined;
     const identity = getNodeModelIdentity(selected);
     const messages = await runAgentLoop([{ role: "user", content: prompt, timestamp: Date.now() }], {
       systemPrompt: systemPrompt ?? "", messages: [], tools,
@@ -505,18 +509,18 @@ export function useNodeAi(options: { onModelsChanged?: () => unknown } = {}) {
         onEvent({ type: "toolEnd", id: event.toolCallId, name: event.toolName, result: event.isError ? text : JSON.parse(text), isError: event.isError });
       }
     }, callSignal, async (_model, context) => {
-      if (input.recovery && requests > 0) throw new Error("Không tự gửi lại yêu cầu văn bản đang phục hồi.");
       const current = requests++ === 0 || selected.providerId !== "multiTenant" ? selected
         : findNodeModel(await getModels(callSignal, true), identity);
-      if (!current) throw new Error("Mô hình đã chọn không tồn tại, vui lòng chọn lại");
-      return requestModel({ ...input, providerId: current.providerId, modelId: current.modelId }, context, model, callSignal);
+      if (!current) throw new Error("所选模型不存在，请重新选择");
+      requestError = undefined;
+      return requestModel({ ...input, ...getNodeModelIdentity(current) }, context, model, callSignal, error => { requestError = error; });
     });
     callSignal.throwIfAborted();
     const message = messages.findLast((message): message is AssistantMessage => message.role === "assistant");
-    if (!message) throw new Error("AI không trả về kết quả");
-    if (message.stopReason === "error" || message.stopReason === "aborted") throw new Error(message.errorMessage || "Yêu cầu AI thất bại");
-    if (definitions.length && message.stopReason === "length") throw new Error("Đầu ra mô hình đã đạt giới hạn, hãy rút gọn yêu cầu rồi thử lại");
-    if (message.content.some(part => part.type === "toolCall")) throw new Error("AI đã đạt giới hạn 40 vòng gọi công cụ, hãy thu hẹp yêu cầu rồi thử lại");
+    if (!message) throw new Error("AI 未返回结果");
+    if (message.stopReason === "error" || message.stopReason === "aborted") throw requestError ?? new Error(message.errorMessage || "AI 请求失败");
+    if (definitions.length && message.stopReason === "length") throw new Error("模型输出达到上限，请精简任务后重试");
+    if (message.content.some(part => part.type === "toolCall")) throw new Error("AI 已达到 40 轮调用上限，请缩小任务后重试");
     const text = message.content.filter(part => part.type === "text").map(part => part.text).join("");
     const reasoning = message.content.filter(part => part.type === "thinking").map(part => part.thinking).join("");
     return { text, ...(reasoning ? { reasoning } : {}) };

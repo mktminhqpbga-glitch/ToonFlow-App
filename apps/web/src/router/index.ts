@@ -20,29 +20,6 @@ const router = createRouter({
       component: () => import("@/pages/home/index.vue"),
     },
     {
-      path: "/image",
-      component: () => import("@/pages/mediaStudio/index.vue"),
-      props: { kind: "image" },
-    },
-    {
-      path: "/video",
-      component: () => import("@/pages/mediaStudio/index.vue"),
-      props: { kind: "video" },
-    },
-    {
-      path: "/shortDrama",
-      component: () => import("@/pages/shortDrama/huobaoLaunch.vue"),
-    },
-    {
-      path: "/videoAff",
-      beforeEnter: () => publicWeb.value ? "/home" : true,
-      component: () => import("@/pages/videoAff/index.vue"),
-    },
-    {
-      path: "/shortDrama/storyboard",
-      component: () => import("@/pages/shortDrama/index.vue"),
-    },
-    {
       path: "/canvas",
       redirect: "/workspace",
     },

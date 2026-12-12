@@ -16,8 +16,10 @@ const useExclusiveRename = process.platform === "win32" && Boolean(process.versi
 // 元数据查询不持有长期句柄；保留标准 API 的重载和错误语义。
 export const access = promises.access;
 export const stat = promises.stat;
+export const statfs = promises.statfs;
 export const lstat = promises.lstat;
 export const realpath = promises.realpath;
+export const readlink = promises.readlink;
 export const chmod = promises.chmod;
 export const mkdtemp = promises.mkdtemp;
 export const existsSync = native.existsSync;

@@ -7,9 +7,9 @@ import { saveSettings, settings } from "@/stores/settings";
 import { useWorkspaceStore } from "@/stores/workspace";
 import { confirmPluginInstall } from "@/lib/pluginInstallConfirmation";
 
-type ControlCall = { type: "call"; callId: string; name: string; args: Record<string, unknown>; directory?: string };
+type ControlCall = { type: "call"; callId: string; name: string; args: Record<string, unknown>; directory?: string; canvasId?: string };
 type WorkspaceControl = {
-  getState(): { directory: string | null; canvasId: string | null; panel: string; tools: NodeToolInfo[]; document?: unknown };
+  getState(): { directory: string | null; canvasId: string | null; canvasIds?: string[]; panel: string; tools: NodeToolInfo[]; document?: unknown };
   call(request: ControlCall, signal: AbortSignal): Promise<unknown>;
   flushSave(): Promise<void>;
 };
@@ -58,7 +58,7 @@ export function useMcpControl() {
     projectList: workspaceStore.projectList,
   });
   watch(() => workspaceStore.project?.directory, () => {
-    for (const controller of calls.values()) controller.abort(new Error("Workspace đã chuyển; lời gọi này đã dừng"));
+    for (const controller of calls.values()) controller.abort(new Error("工作区已切换，本次调用已停止"));
   }, { flush: "sync" });
 
   watch(() => {
@@ -71,7 +71,7 @@ export function useMcpControl() {
     onCleanup(() => {
       lifetime.abort();
       clearTimeout(reconnect);
-      for (const controller of calls.values()) controller.abort(new Error("Kết nối MCP đã đóng"));
+      for (const controller of calls.values()) controller.abort(new Error("MCP 连接已关闭"));
     });
 
     async function connect() {
@@ -86,7 +86,7 @@ export function useMcpControl() {
           body: JSON.stringify({ connectionId, ...(path === "state" ? { revision: ++revision } : {}), ...body }), signal,
         });
         if (path === "result" && response.status === 404 && callSignal?.aborted) return;
-        if (!response.ok) throw new Error(`MCP ${path} yêu cầu thất bại (HTTP ${response.status})`);
+        if (!response.ok) throw new Error(`MCP ${path} 请求失败（${response.status}）`);
       }
       let stopState = () => {};
       const connectionCalls = new Map<string, AbortController>();
@@ -103,26 +103,27 @@ export function useMcpControl() {
           if (request.name === "getAppState") result = getState();
           else if (request.name === "getSettings") result = readSettings();
           else if (request.name === "confirmPluginInstall") {
-            const { name, type, version, source, overwrite } = request.args;
+            const { name, type, version, source, overwrite, terminal } = request.args;
             if (typeof name !== "string" || !name.trim() || typeof type !== "string" || typeof source !== "string"
-              || (version !== undefined && typeof version !== "string") || (overwrite !== undefined && typeof overwrite !== "boolean")) throw new Error("Cài plugin thất bại");
-            if (request.directory && request.directory !== workspaceControl.value?.getState().directory) throw new Error("Workspace đã chuyển; hãy tải lại trạng thái ứng dụng");
-            result = await confirmPluginInstall({ name, type, version, source, overwrite }, callSignal);
+              || (version !== undefined && typeof version !== "string") || (overwrite !== undefined && typeof overwrite !== "boolean")
+              || (terminal !== undefined && typeof terminal !== "boolean")) throw new Error("安装插件失败");
+            if (request.directory && request.directory !== workspaceControl.value?.getState().directory) throw new Error("工作区已切换，请重新读取应用状态");
+            result = await confirmPluginInstall({ name, type, version, source, overwrite, terminal }, callSignal);
             callSignal.throwIfAborted();
           }
           else if (request.name === "updateSettings") {
             const patch = request.args.patch;
-            if (!patch || typeof patch !== "object" || Array.isArray(patch)) throw new Error("Dữ liệu cài đặt patch phải là một đối tượng");
-            if (Object.hasOwn(patch, "mcp") || Object.hasOwn(patch, "stores")) throw new Error("MCP không được phép sửa cấu hình kết nối hoặc Store lưu trữ bền vững");
+            if (!patch || typeof patch !== "object" || Array.isArray(patch)) throw new Error("设置 patch 必须是对象");
+            if (Object.hasOwn(patch, "mcp") || Object.hasOwn(patch, "stores")) throw new Error("MCP 不允许修改连接配置或持久化 Store");
             JSON.stringify(patch, (_key, value) => {
-              if (value === "[REDACTED]") throw new Error("Không thể lưu ký hiệu đã che thông tin làm cài đặt; hãy nhập giá trị thật");
+              if (value === "[REDACTED]") throw new Error("不能将脱敏占位符保存为设置，请填写实际值");
               return value;
             });
             await saveSettings(() => { callSignal.throwIfAborted(); return patch as Record<string, unknown>; });
             result = readSettings();
           } else if (request.name === "refreshResources") {
             const { type, name, removedProviderId } = request.args;
-            if (type !== "node" && type !== "tool" && type !== "skill" && type !== "provider" && type !== "ext" && type !== "agent") throw new Error("Loại tài nguyên không xác định");
+            if (type !== "node" && type !== "tool" && type !== "skill" && type !== "provider" && type !== "ext" && type !== "agent") throw new Error("未知资源类型");
             if (type === "provider") {
               if (typeof removedProviderId === "string" && removedProviderId) await saveSettings(current => {
                 callSignal.throwIfAborted();
@@ -139,7 +140,7 @@ export function useMcpControl() {
             result = { refreshed: true };
           } else if (request.name === "openProject") {
             const directory = request.args.directory;
-            if (typeof directory !== "string" || !directory.trim()) throw new Error("Thiếu thư mục workspace");
+            if (typeof directory !== "string" || !directory.trim()) throw new Error("缺少工作目录");
             await workspaceControl.value?.flushSave();
             callSignal.throwIfAborted();
             // ACT: 切换项目会取消旧画布调用；当前打开项目命令属于应用层。
@@ -151,12 +152,12 @@ export function useMcpControl() {
             await router.push("/workspace");
             await waitForControlValue(() => workspaceControl.value, callSignal);
             callSignal.throwIfAborted();
-            if (router.currentRoute.value.path !== "/workspace" || workspaceStore.project?.directory !== openedDirectory) throw new Error("Đã hủy mở workspace");
+            if (router.currentRoute.value.path !== "/workspace" || workspaceStore.project?.directory !== openedDirectory) throw new Error("工作区打开已取消");
             result = getState();
           } else {
             const control = workspaceControl.value;
-            if (!control) throw new Error("Vui lòng mở workspace trước");
-            if (request.directory && request.directory !== control.getState().directory) throw new Error("Workspace đã chuyển; hãy tải lại trạng thái ứng dụng");
+            if (!control) throw new Error("请先打开工作区");
+            if (request.directory && request.directory !== control.getState().directory) throw new Error("工作区已切换，请重新读取应用状态");
             result = await control.call(request, callSignal);
           }
         } catch (reason) {
@@ -174,7 +175,7 @@ export function useMcpControl() {
       }
       try {
         const response = await fetch(`/api/mcp/control/events?connectionId=${encodeURIComponent(connectionId)}`, { headers: { ...headers, "Accept-Language": locale.value }, signal });
-        if (!response.ok || !response.body) throw new Error(`MCP kết nối thất bại (HTTP ${response.status})`);
+        if (!response.ok || !response.body) throw new Error(`MCP 连接失败（${response.status}）`);
         stopState = watch(() => JSON.stringify(getState()), state => {
           void post("state", { state: JSON.parse(state) }).catch(error => { if (!signal.aborted) connection.abort(error); });
         }, { immediate: true, flush: "post" });
@@ -195,7 +196,7 @@ export function useMcpControl() {
               if (line || !data.length) continue;
               const event = JSON.parse(data.join("\n")) as ControlCall | { type: "cancel"; callId: string };
               data = [];
-              if (event.type === "cancel") connectionCalls.get(event.callId)?.abort(new Error("Đã hủy lời gọi MCP"));
+              if (event.type === "cancel") connectionCalls.get(event.callId)?.abort(new Error("MCP 调用已取消"));
               else if (event.type === "call") void execute(event).catch(error => { if (!signal.aborted) connection.abort(error); });
             }
           }
@@ -204,7 +205,7 @@ export function useMcpControl() {
           reader.releaseLock();
         }
       } catch (error) {
-        if (!signal.aborted) console.warn("Kết nối điều khiển MCP đã bị ngắt", error);
+        if (!signal.aborted) console.warn("MCP 控制连接已中断", error);
       } finally {
         stopState();
         connection.abort();
