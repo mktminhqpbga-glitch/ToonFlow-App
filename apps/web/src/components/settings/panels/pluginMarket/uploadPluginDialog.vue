@@ -22,7 +22,7 @@
         <div class="fileDetails">
           <template v-if="!plugin || marketPlugin">
             <el-button :disabled="uploading" @click="fileInput?.click()">{{ file ? '重新选择文件' : '选择文件' }}</el-button>
-            <input ref="fileInput" type="file" :accept="fileExtension" :disabled="uploading" hidden @change="selectFile" />
+            <input ref="fileInput" type="file" :accept="fileExtension === '.ext.js' ? '.js' : fileExtension" :disabled="uploading" hidden @change="selectFile" />
           </template>
           <el-button v-if="marketPlugin && canLoadLocalFile" :loading="loadingFile" :disabled="uploading" @click="loadFile">读取已安装文件</el-button>
           <span v-if="fileName">{{ fileName }}</span>
