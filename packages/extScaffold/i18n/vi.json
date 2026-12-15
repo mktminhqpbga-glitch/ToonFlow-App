@@ -1,0 +1,12 @@
+{
+  "扩展 ID 必须为 ext- 加小驼峰名称，最多 96 个字符：{0}": "Mã tiện ích phải bắt đầu bằng ext- và tên lowerCamelCase, tối đa 96 ký tự: {0}",
+  "扩展图标必须是 HTTP、HTTPS 或图片 data URL": "Biểu tượng tiện ích phải là URL HTTP, HTTPS hoặc dữ liệu ảnh",
+  "扩展必须提供组件加载函数": "Tiện ích phải cung cấp hàm tải thành phần",
+  "扩展文本标记必须为布尔值": "Cờ văn bản của tiện ích phải là giá trị đúng/sai",
+  "扩展显示名不能为空": "Tên hiển thị của tiện ích không được để trống",
+  "扩展资源类型无效": "Loại tài nguyên tiện ích không hợp lệ",
+  "扩展配置规则必须为最多 100 项的表单规则数组": "Quy tắc cấu hình tiện ích phải là mảng quy tắc biểu mẫu, tối đa 100 mục",
+  "文件后缀不能重复": "Đuôi tệp không được trùng nhau",
+  "文件后缀必须是不带点的小写字母或数字": "Đuôi tệp phải gồm chữ thường hoặc số và không có dấu chấm",
+  "文件扩展至少需要一个后缀": "Tiện ích tệp cần ít nhất một đuôi tệp"
+}

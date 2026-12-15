@@ -4,13 +4,13 @@
   <el-card v-else class="remoteNodeState failed" shadow="never" role="alert">
     <div class="stateHeader">
       <strong>{{ node.data.label || node.type }}</strong>
-      <span class="stateLabel">error</span>
+      <span class="stateLabel">Lỗi</span>
       <div class="stateActions nodrag nopan" @pointerdown.stop @mousedown.stop @dblclick.stop>
-        <el-button :icon="IconRefresh" text :loading="reloading" title="Tải lại node" aria-label="Tải lại node" @click.stop="retry" />
-        <el-button :icon="IconTrash" text title="Xóa node" aria-label="Xóa node" @click.stop="removeNodes(node.id)" />
+        <el-button :icon="IconRefresh" text :loading="reloading" title="重新加载节点" aria-label="重新加载节点" @click.stop="retry" />
+        <el-button :icon="IconTrash" text title="移除节点" aria-label="移除节点" @click.stop="removeNodes(node.id)" />
       </div>
     </div>
-    <p>{{ error || runtimeError || "Node từ xa chưa được tải; hãy kiểm tra plugin đã cài đặt và bật" }}</p>
+    <p>{{ error || runtimeError || "远程节点未加载，请确认插件已安装并启用" }}</p>
   </el-card>
 </template>
 
@@ -31,7 +31,7 @@ const reloading = ref(false);
 
 onErrorCaptured(error => {
   runtimeError.value = error instanceof Error ? error.message : String(error);
-  console.error(`Node từ xa ${node.type} (${node.id}) chạy thất bại`, error);
+  console.error(`远程节点 ${node.type} (${node.id}) 运行失败`, error);
   return false;
 });
 watch(() => props.component, () => { runtimeError.value = ""; });

@@ -1,34 +1,30 @@
 <template>
   <el-popover v-model:visible="settingsVisible" trigger="click" placement="top-start" width="min(340px, calc(100vw - 24px))" :disabled="disabled" :showArrow="false" :popperStyle="{ padding: '14px' }">
     <template #reference>
-      <el-button class="settingsButton" text size="small" :disabled="disabled" :aria-expanded="settingsVisible" aria-label="Cài đặt tạo video">
+      <el-button class="settingsButton" text size="small" :disabled="disabled" :aria-expanded="settingsVisible" aria-label="视频生成设置">
         <span class="ratioShape" :style="ratioStyle(ratio)" aria-hidden="true" />
-        <span>{{ [ratio, resolution, duration ? `${duration} giây` : ''].filter(Boolean).join(' · ') }}</span>
+        <span>{{ [ratio, resolution, duration && !retake ? `${duration}秒` : ''].filter(Boolean).join(' · ') }}</span>
         <component :is="settingsVisible ? IconChevronDown : IconChevronUp" :size="14" aria-hidden="true" />
       </el-button>
     </template>
     <div class="generationSettings nodrag nopan nowheel" @pointerdown.stop @mousedown.stop @dblclick.stop @keydown.stop @wheel.stop>
-      <div v-if="modes.length" class="sectionLabel">Chế độ tạo</div>
-      <el-select v-if="modes.length" v-model="mode" :disabled="disabled" :teleported="false" aria-label="Chế độ tạo video">
-        <el-option v-for="item in modes" :key="item.value" :value="item.value" :label="item.label" />
-      </el-select>
       <div v-if="durations.length || resolutions.length" class="outputOptions">
         <div v-if="durations.length" class="outputField">
-          <div class="sectionLabel">Thời lượng</div>
-          <el-select v-model="duration" :disabled="disabled" :teleported="false" aria-label="Thời lượng video">
-            <el-option v-for="item in durations" :key="item" :value="item" :label="`${item} giây`" />
+          <div class="sectionLabel">时长</div>
+          <el-select v-model="duration" :disabled="disabled" :teleported="false" aria-label="视频时长">
+            <el-option v-for="item in durations" :key="item" :value="item" :label="`${item}秒`" />
           </el-select>
         </div>
         <div v-if="resolutions.length" class="outputField">
-          <div class="sectionLabel">Độ phân giải</div>
-          <el-select v-model="resolution" :disabled="disabled" :teleported="false" aria-label="Độ phân giải video">
+          <div class="sectionLabel">分辨率</div>
+          <el-select v-model="resolution" :disabled="disabled" :teleported="false" aria-label="视频分辨率">
             <el-option v-for="item in resolutions" :key="item" :value="item" :label="item" />
           </el-select>
         </div>
       </div>
-      <div class="sectionLabel">Tỷ lệ chung</div>
-      <div class="ratioOptions" role="group" aria-label="Tỷ lệ video">
-        <el-button v-for="item in ratios" :key="item" class="ratioButton" :disabled="disabled" :aria-label="`Tỷ lệ ${item}`" :aria-pressed="ratio === item" @click="ratio = item">
+      <div v-if="ratios.length && !retake" class="sectionLabel">视频比例</div>
+      <div v-if="ratios.length && !retake" class="ratioOptions" role="group" aria-label="视频比例">
+        <el-button v-for="item in ratios" :key="item" class="ratioButton" :disabled="disabled" :aria-label="`比例 ${item}`" :aria-pressed="ratio === item" @click="ratio = item">
           <span class="ratioContent">
             <span class="ratioShape" :style="ratioStyle(item)" aria-hidden="true" />
             <span>{{ item }}</span>
@@ -36,8 +32,8 @@
         </el-button>
       </div>
       <div v-if="model?.audio === 'optional'" class="audioOption">
-        <span class="sectionLabel">Tạo âm thanh</span>
-        <el-switch v-model="generateAudio" :disabled="disabled" aria-label="Tạo âm thanh" />
+        <span class="sectionLabel">生成音频</span>
+        <el-switch v-model="generateAudio" :disabled="disabled" aria-label="生成音频" />
       </div>
       <modelForm v-model="other" :rules="model?.rules" :disabled="disabled" />
     </div>
@@ -51,23 +47,16 @@ import { IconChevronDown, IconChevronUp } from "@tabler/icons-vue";
 import type { NodeMediaModel } from "@toonflow/nodes-scaffold/runtime";
 import modelForm from "@toonflow/node-shared/modelForm";
 
-const props = defineProps<{ model?: NodeMediaModel; disabled?: boolean; ratios: string[] }>();
+// 片段重拍的时长由选区决定、比例跟随原视频，不提供这两项选择。
+const props = defineProps<{ model?: NodeMediaModel; disabled?: boolean; ratios: string[]; retake?: boolean }>();
 const settingsVisible = ref(false);
 const duration = defineModel<number | undefined>("duration", { required: true });
 const resolution = defineModel<string>("resolution", { required: true });
 const ratio = defineModel<string>("ratio", { required: true });
-const mode = defineModel<string>("mode", { required: true });
 const generateAudio = defineModel<boolean>("generateAudio", { required: true });
 const other = defineModel<Record<string, unknown>>("other", { required: true });
-const modeLabels: Record<string, string> = {
-  text: "Văn bản thành video", singleImage: "Một ảnh tham chiếu", startEndRequired: "Bắt buộc khung đầu và cuối", endFrameOptional: "Tùy chọn khung cuối", startFrameOptional: "Tùy chọn khung đầu",
-};
-const modes = computed(() => (props.model?.mode ?? []).map(item => ({
-  value: JSON.stringify(item),
-  label: Array.isArray(item) ? "Tham chiếu kết hợp" : modeLabels[item] ?? item,
-})));
 const mappings = computed(() => props.model?.durationResolutionMap ?? []);
-const durations = computed(() => [...new Set(mappings.value.flatMap(item => item.duration))].sort((a, b) => a - b));
+const durations = computed(() => props.retake ? [] : [...new Set(mappings.value.flatMap(item => item.duration))].sort((a, b) => a - b));
 const resolutions = computed(() => resolutionsFor(duration.value));
 
 function resolutionsFor(value: number | undefined) {
@@ -75,8 +64,10 @@ function resolutionsFor(value: number | undefined) {
 }
 
 function ratioStyle(value: string) {
-  const [width = 1, height = 1] = value.split(":").map(Number);
-  return { width: `${16 * Math.min(width / height, 1)}px`, height: `${16 * Math.min(height / width, 1)}px` };
+  const [width, height] = value.split(":").map(Number);
+  const aspect = width / height;
+  if (!Number.isFinite(aspect) || aspect <= 0) return { display: "none" };
+  return { width: `${16 * Math.min(aspect, 1)}px`, height: `${16 * Math.min(1 / aspect, 1)}px` };
 }
 </script>
 
@@ -103,8 +94,6 @@ function ratioStyle(value: string) {
     font-size: 12px;
     font-weight: 500;
   }
-
-  > .el-select { margin-bottom: 14px; }
 
   .outputOptions {
     display: flex;

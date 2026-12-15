@@ -1,181 +1,97 @@
 <template>
-  <div class="home" :class="{ sidebarCollapsed }" :inert="creating || opening || workspaceStore.projectLoadingVisible">
+  <div class="home" :class="{ sidebarCollapsed, pluginActive: activeSection.startsWith('plugin:') || activeSection === 'characterLibrary' }" :inert="creating || opening || workspaceStore.projectLoadingVisible">
     <bg class="pageBackground" :scrollTop="backgroundScrollTop" />
-    <aside id="homeSidebar" class="homeSidebar" aria-label="Thanh bên trang chủ">
+    <aside id="homeSidebar" class="homeSidebar" aria-label="首页侧栏">
       <div class="sidebarHeader">
         <div class="sidebarBrand">
-          <el-image class="sidebarLogo" :src="logoUrl" fit="contain" alt="MacFlow" />
-          <span class="brandName">MacFlow</span>
+          <el-image class="sidebarLogo" :src="logoUrl" fit="contain" alt="Toonflow" />
+          <span class="brandName">Toonflow</span>
         </div>
-        <button class="sidebarToggle" type="button" :aria-label="sidebarCollapsed ? 'Mở rộng thanh bên' : 'Thu gọn thanh bên'" :title="sidebarCollapsed ? 'Mở rộng thanh bên' : 'Thu gọn thanh bên'" :aria-expanded="!sidebarCollapsed" aria-controls="homeSidebar" @click="sidebarCollapsed = !sidebarCollapsed">
+        <button class="sidebarToggle" type="button" :aria-label="sidebarCollapsed ? '展开侧栏' : '收起侧栏'" :title="sidebarCollapsed ? '展开侧栏' : '收起侧栏'" :aria-expanded="!sidebarCollapsed" aria-controls="homeSidebar" @click="sidebarCollapsed = !sidebarCollapsed">
           <icon-layout-sidebar-left-expand v-if="sidebarCollapsed" :size="18" aria-hidden="true" />
           <icon-layout-sidebar-left-collapse v-else :size="18" aria-hidden="true" />
         </button>
       </div>
-      <nav class="sidebarNav" aria-label="Điều hướng trang chủ">
-        <button v-for="section in homeSections" :key="section.id" class="sidebarItem" :class="{ active: activeSection === section.id }" type="button" :aria-current="activeSection === section.id ? 'location' : undefined" :aria-label="translate(section.label)" :title="translate(section.label)" @click="scrollToSection(section.id)">
+      <nav class="sidebarNav" aria-label="首页导航">
+        <button v-for="section in homeSections" :key="section.id" class="sidebarItem" :class="{ active: activeSection === section.id }" type="button" :aria-current="activeSection === section.id ? 'page' : undefined" :aria-label="translate(section.label)" :title="translate(section.label)" @click="showSection(section.id)">
           <component :is="section.icon" :size="18" aria-hidden="true" />
           <span class="sidebarText">{{ translate(section.label) }}</span>
         </button>
-        <router-link v-for="item in creationLinks.filter(item => !item.localOnly || !publicWeb)" :key="item.path" class="sidebarItem"
-          :to="item.path" :aria-label="item.label" :title="item.label">
-          <component :is="item.icon" :size="18" aria-hidden="true" />
-          <span class="sidebarText">{{ item.label }}</span>
-        </router-link>
-        <hr v-if="currentUser?.role !== 'user'" class="sidebarDivider" />
-        <button v-if="currentUser?.role !== 'user'" class="sidebarItem" :class="{ active: assetsVisible }" type="button" aria-label="Thư viện tài nguyên" title="Thư viện tài nguyên" aria-haspopup="dialog" :aria-expanded="assetsVisible" @click="assetsVisible = true">
+        <button v-if="currentUser?.role !== 'user'" class="sidebarItem" :class="{ active: activeSection === 'assets' }" type="button" :aria-current="activeSection === 'assets' ? 'page' : undefined" aria-label="素材库" title="素材库" @click="showSection('assets')">
           <icon-library-photo :size="18" aria-hidden="true" />
-          <span class="sidebarText">Thư viện tài nguyên</span>
+          <span class="sidebarText">素材库</span>
         </button>
-        <button v-if="!publicWeb && currentUser?.role !== 'user'" class="sidebarItem" type="button" aria-label="Kho nhân vật tham chiếu" title="Kho nhân vật tham chiếu" aria-haspopup="dialog" @click="charactersVisible = true">
-          <icon-users :size="18" aria-hidden="true" />
-          <span class="sidebarText">Kho nhân vật</span>
+        <button v-if="!publicWeb" class="sidebarItem" :class="{ active: activeSection === 'pluginMarket' }" type="button" :aria-current="activeSection === 'pluginMarket' ? 'page' : undefined" aria-label="插件市场" title="插件市场" @click="showSection('pluginMarket')">
+          <icon-building-store :size="18" aria-hidden="true" />
+          <span class="sidebarText">插件市场</span>
+        </button>
+        <button class="sidebarItem" :class="{ active: activeSection === 'characterLibrary' }" type="button"
+          :aria-current="activeSection === 'characterLibrary' ? 'page' : undefined" aria-label="Kho nhân vật" title="Kho nhân vật" @click="showSection('characterLibrary')">
+          <component :is="IconUsersGroup" :size="18" aria-hidden="true" /><span class="sidebarText">Kho nhân vật</span>
+        </button>
+        <button v-for="plugin in pluginPages" :key="plugin.name" class="sidebarItem" :class="{ active: activeSection === `plugin:${plugin.name}` }" type="button" :title="plugin.displayName" :aria-label="plugin.displayName" @click="showSection(`plugin:${plugin.name}`)">
+          <icon-puzzle :size="18" aria-hidden="true" /><span class="sidebarText">{{ plugin.displayName }}</span>
+        </button>
+        <hr v-if="currentUser?.role !== 'user'" class="sidebarDivider" />
+        <button class="sidebarItem" :class="{ active: activeSection === 'trumanMap' }" type="button" :aria-current="activeSection === 'trumanMap' ? 'page' : undefined" aria-label="白模预演 TrumanMap" title="白模预演 TrumanMap" @click="showSection('trumanMap')">
+          <icon-cube :size="18" aria-hidden="true" />
+          <span class="sidebarText">白模预演</span>
         </button>
       </nav>
       <div class="sidebarFooter">
-        <button v-if="!publicWeb" class="sidebarItem deviceButton" :class="{ connected: deviceHubEnabled || mobileConnection.online === true }" type="button" :aria-label="mobileConnectionLabel" :title="mobileConnectionLabel" @click="mobileConnectVisible = true">
-          <span class="sidebarIcon">
-            <component :is="deviceHubEnabled || mobileConnection.mode === 'remote' ? IconDeviceDesktop : IconQrcode" :size="18" aria-hidden="true" />
-            <span v-if="deviceHubEnabled || mobileConnection.online === true" class="connectionDot" />
-          </span>
-          <span class="sidebarText">{{ mobileConnectionLabel }}</span>
-        </button>
-        <button class="sidebarItem" type="button" :aria-label="hasDesktopUpdate ? 'Cài đặt, có phiên bản mới' : 'Cài đặt'" :title="hasDesktopUpdate ? 'Cài đặt, có phiên bản mới' : 'Cài đặt'" @click="settingsVisible = true">
-          <span class="sidebarIcon">
-            <icon-settings :size="18" aria-hidden="true" />
-            <span v-if="hasDesktopUpdate" class="updateDot" />
-          </span>
-          <span class="sidebarText">Cài đặt</span>
-        </button>
-        <a class="sidebarItem githubLink" href="https://github.com/HBAI-Ltd/Toonflow-app" target="_blank" rel="noopener noreferrer" aria-label="GitHub" title="GitHub">
-          <icon-brand-github :size="18" aria-hidden="true" />
-          <span class="sidebarText">GitHub</span>
-        </a>
+        <homeAccount :collapsed="sidebarCollapsed" @openSettings="openSettingsPanel()" @openAccount="openSettingsPanel('account')" @openUpdate="openSettingsPanel('about')" @openDeviceLink="mobileConnectVisible = true" />
       </div>
     </aside>
-    <el-scrollbar ref="pageScroll" class="pageScroll" @scroll="updateActiveSection">
+    <el-scrollbar v-show="activeSection !== 'assets'" ref="pageScroll" class="pageScroll" @scroll="backgroundScrollTop = $event.scrollTop">
       <div class="pageBody">
         <el-main class="pageContent">
-          <section class="creationPanel" data-home-section="home" aria-label="Tạo dự án">
-            <div class="brand">
-              <el-image class="brandLogo" :src="logoUrl" fit="contain" alt="MacFlow" />
-              <h1>Hôm nay bạn muốn sáng tạo gì?</h1>
-            </div>
-            <div class="promptArea">
-              <el-card class="promptCard" :class="{ draggingAttachments }" shadow="never" @dragenter.capture="dragEnterAttachments" @dragover.capture="dragOverAttachments" @dragleave.capture="dragLeaveAttachments" @drop.capture="dropAttachments">
-                <div v-if="draggingAttachments" class="attachmentDropOverlay" role="status" aria-live="polite">
-                  <icon-paperclip :size="20" aria-hidden="true" />
-                  <strong>Thả để thêm tệp đính kèm</strong>
-                  <span>Ảnh, video, tài liệu hoặc tệp mã nguồn</span>
-                </div>
-                <input ref="attachmentInput" type="file" :accept="attachmentAccept" multiple hidden :disabled="creating || opening" @change="selectAttachments" />
-                <attachmentList v-if="promptAttachments.length" class="promptAttachments" :attachments="promptAttachments" removable restorable :disabled="creating || opening" @remove="promptAttachments.splice($event, 1)" @restore="restoreAttachment" />
-                <el-input ref="promptInput" v-model="prompt" type="textarea" :autosize="{ minRows: 3, maxRows: 8 }" resize="none" :disabled="creating || opening" :placeholder="promptPlaceholder" aria-label="Mô tả ý tưởng sáng tạo" @paste.capture="pasteAttachments" />
-                <template #footer>
-                  <div class="composerFooter">
-                    <div class="composerTools">
-                      <el-button class="attachmentButton" text circle :icon="IconPaperclip" :disabled="creating || opening" aria-label="Thêm tệp đính kèm" title="Thêm tệp đính kèm" @click="attachmentInput?.click()" />
-                      <workspacePicker ref="promptWorkspacePicker" v-model="workspaceDirectory" :disabled="creating || opening" />
-                    </div>
-                    <div class="sendActions">
-                      <modelPopover v-model="selectedModel" v-model:reasoningEffort="reasoningEffort" class="modelSelect" :disabled="creating || opening" />
-                <el-button class="sendButton" type="primary" :circle="!!workspaceDirectory" :icon="workspaceDirectory ? IconArrowUp : IconFolder" :loading="creating" :disabled="creating || opening" :aria-label="workspaceDirectory ? 'Gửi' : 'Chọn thư mục làm việc'" @click="workspaceDirectory ? createProject() : promptWorkspacePicker?.chooseDirectory()">
-                        <template v-if="!workspaceDirectory" #default>Chọn thư mục làm việc</template>
-                      </el-button>
-                    </div>
-                  </div>
-                </template>
-              </el-card>
-              <p v-if="!workspaceDirectory" class="workspaceHint" role="status">Hãy chọn thư mục trống để làm thư mục làm việc. Canvas và tài nguyên sẽ được lưu tại đây.</p>
-              <videoFlowReminder v-if="project?.directory" :directory="project.directory" />
-            </div>
+          <homePage v-show="activeSection === 'home'" :disabled="creating || opening" :loading="creating" @create="createProject" @open="openProject" @showSection="showSection" />
+          <projectsPage v-show="activeSection === 'projects'" :disabled="creating || opening" :loading="creating || !!relocationPicker?.selecting" @create="createProject()" @open="openProject" />
+          <explorePage v-show="activeSection === 'explore'" :scrollElement="pageScroll?.wrapRef" />
+          <section v-if="!publicWeb && activeSection === 'pluginMarket'" class="marketPage" aria-labelledby="marketTitle">
+            <h2 id="marketTitle">插件市场</h2>
+            <pluginMarket />
           </section>
-          <section class="projectList" data-home-section="projects" aria-labelledby="projectListTitle">
-            <h2 id="projectListTitle" class="projectTabs">
-              <button type="button" :class="{ active: projectType === 'local' }" :aria-pressed="projectType === 'local'" aria-controls="projectListContent" @click="projectType = 'local'">Dự án</button>
-              <button type="button" :class="{ active: projectType === 'team' }" :aria-pressed="projectType === 'team'" aria-controls="projectListContent" @click="projectType = 'team'">Dự án nhóm</button>
-            </h2>
-            <div v-if="projectType === 'local'" id="projectListContent" class="projectItems">
-              <el-card class="projectLaunchCard" shadow="never" :bodyStyle="{ padding: '0', height: '100%' }">
-                <button class="projectLaunch" type="button" :disabled="creating || opening || relocationPicker?.selecting" :aria-busy="creating || relocationPicker?.selecting" title="Chọn thư mục trống để tạo mới hoặc mở dự án có sẵn" @click="createProject(false)">
-                  <span class="launchIcon">
-                    <icon-loader-2 v-if="creating || relocationPicker?.selecting" class="isLoading" :size="24" aria-hidden="true" />
-                    <icon-plus v-else :size="24" aria-hidden="true" />
-                  </span>
-                  <span class="launchText">
-                    <span class="launchTitle">Tạo dự án mới</span>
-                    <span class="launchDescription">Hoặc mở dự án có sẵn</span>
-                  </span>
-                </button>
-              </el-card>
-              <projectCard v-for="project in sortedProjects" :key="project.directory" :project="project" :disabled="creating || opening" :actionsLoading="exportingDirectory === project.directory" @select="openProject(project)">
-                <template #actions>
-                  <el-dropdown-item :icon="IconEdit" :disabled="creating || opening || exportingDirectory === project.directory" @click="renameProject(project)">Đổi tên</el-dropdown-item>
-                  <el-dropdown-item :icon="IconFileZip" :disabled="creating || opening || !!exportingDirectory" @click="exportProject(project)">Xuất tệp ZIP</el-dropdown-item>
-                  <el-dropdown-item class="removeAction" :icon="IconTrash" divided :disabled="creating || opening || exportingDirectory === project.directory" title="Xóa khỏi danh sách, không xóa tệp" @click="workspaceStore.removeProject(project.directory)">Xóa khỏi danh sách</el-dropdown-item>
-                </template>
-              </projectCard>
-            </div>
-            <div v-else id="projectListContent" class="teamProjects" />
-          </section>
-          <div data-home-section="prompts"><promptDiscovery /></div>
-          <div data-home-section="explore"><explore :scrollElement="pageScroll?.wrapRef" /></div>
+          <trumanMapPage v-show="activeSection === 'trumanMap'" />
+          <pluginPage v-if="activeSection === 'characterLibrary'" key="characterLibrary" name="characterLibrary" builtIn="characterLibrary" />
+          <pluginPage v-else-if="activeSection.startsWith('plugin:')" :key="activeSection" :name="activeSection.slice(7)" />
         </el-main>
       </div>
     </el-scrollbar>
-    <assetLibraryDialog v-if="assetsOpened && currentUser?.role !== 'user'" v-model="assetsVisible" :directory="project?.directory" />
-    <characterLibrary v-if="charactersVisible" v-model="charactersVisible" />
-    <settings v-if="settingsOpened" v-model="settingsVisible" />
+    <!-- 素材库自带内部滚动，需要确定高度，所以与滚动区占同一格，而不放进滚动区。 -->
+    <assetsPage v-if="assetsOpened && currentUser?.role !== 'user'" v-show="activeSection === 'assets'" :active="activeSection === 'assets'" />
+    <settings v-if="settingsOpened" ref="settingsDialog" v-model="settingsVisible" />
     <mobileConnect v-if="mobileConnectOpened && !publicWeb" v-model="mobileConnectVisible" />
     <workspacePicker ref="relocationPicker" hideTrigger />
   </div>
 </template>
 
 <script setup lang="ts">
-import { locale, translate } from "@toonflow/i18n/vue";
+import { t, translate } from "@toonflow/i18n/vue";
 import axios from "axios";
-import { storeToRefs } from "pinia";
-import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
-import { useRoute, useRouter } from "vue-router";
-import { creationLinks, homeSections } from "@/lib/mainNavigation";
-import { ElMessage, ElMessageBox, type InputInstance, type ScrollbarInstance } from "element-plus";
-import { getReadableFileMimeType, readableFileAccept } from "@toonflow/server/documentFormats";
-import {
-  IconQrcode, IconDeviceDesktop,
-  IconArrowUp, IconPlus, IconLoader2,
-  IconFolder, IconEdit, IconFileZip,
-  IconTrash, IconPaperclip,
-} from "@tabler/icons-vue";
-import modelPopover from "@/components/modelPopover.vue";
-import attachmentList from "@/components/agent/attachmentList.vue";
-import { createPastedTextFile, readTextAttachment } from "@/components/agent/textAttachments";
-import type { AgentAttachment } from "@/components/agent/types";
+import { defineAsyncComponent, onMounted, onUnmounted, provide, ref, watch } from "vue";
+import { useRouter } from "vue-router";
+import { ElMessage, ElMessageBox, type ScrollbarInstance } from "element-plus";
+import { IconHome, IconCompass, IconFolder, IconUsersGroup } from "@tabler/icons-vue";
 import logoUrl from "@toonflow/assets/logo.svg";
 import { useWorkspaceStore, type Project } from "@/stores/workspace";
 import { currentUser, publicWeb } from "@/stores/multiTenant";
-import { hasDesktopUpdate } from "@/stores/desktopUpdate";
-import { deviceHubEnabled, mobileConnection, mobileConnectionLabel } from "@/lib/mobile";
 import useWorkspaceFiles from "@/lib/workspaceFiles";
-import { exportWorkspace } from "@/lib/exportWorkspace";
 import http from "@/lib/http";
 import { waitForControlValue } from "@/lib/mcpControl";
-import videoFlowReminder from "./videoFlowReminder.vue";
+import { settings, useSettingsDialog } from "@/components/settings/useSettingsDialog";
 import bg from "./bg.vue";
-import explore from "./explore.vue";
-import projectCard from "./projectCard.vue";
 import workspacePicker from "./workspacePicker.vue";
-import promptDiscovery from "./promptDiscovery.vue";
+import homeAccount from "./homeAccount.vue";
+import homePage from "./pages/home/index.vue";
+import pluginPage from "./pluginPage.vue";
+import { IconPuzzle } from "@tabler/icons-vue";
+import projectsPage from "./pages/projects/index.vue";
+import explorePage from "./pages/explore/index.vue";
+import trumanMapPage from "./pages/trumanMap/index.vue";
 
-const settingsVisible = ref(false);
-const assetsVisible = ref(false);
-const settingsOpened = ref(false);
-const assetsOpened = ref(false);
-const settings = defineAsyncComponent(() => import("@/components/settings/index.vue"));
-const assetLibraryDialog = defineAsyncComponent(() => import("./assetLibraryDialog.vue"));
-watch(settingsVisible, () => { settingsOpened.value = true; }, { once: true });
-watch(assetsVisible, () => { assetsOpened.value = true; }, { once: true });
-const charactersVisible = ref(false);
-const characterLibrary = defineAsyncComponent(() => import("@/components/characterLibrary.vue"));
+const { settingsVisible, settingsOpened, settingsDialog, openSettingsPanel } = useSettingsDialog();
+provide("openSettingsPanel", openSettingsPanel);
 const mobileConnectVisible = ref(false);
 const mobileConnectOpened = ref(false);
 watch(mobileConnectVisible, () => { mobileConnectOpened.value = true; }, { once: true });
@@ -183,234 +99,71 @@ const sidebarCollapsed = ref(false);
 const pageScroll = ref<ScrollbarInstance>();
 const backgroundScrollTop = ref(0);
 const activeSection = ref("home");
-const projectType = ref<"local" | "team">("local");
+const assetsPage = defineAsyncComponent(() => import("./pages/assets/index.vue"));
+const assetsOpened = ref(false);
+watch(activeSection, section => { if (section === "assets") assetsOpened.value = true; });
+const pluginPages = ref<{ name: string; displayName: string }[]>([]);
+const pluginPagesLoaded = ref(false);
+async function refreshPluginPages() {
+  if (publicWeb.value) return;
+  try {
+    const data = await http<{ name: string; displayName: string; page?: boolean; enabled: boolean; loadError?: string }[]>({ method: "GET", url: "/api/nodes/get" });
+    pluginPages.value = data.filter(item => item.page && item.enabled && !item.loadError);
+    pluginPagesLoaded.value = true;
+    if (activeSection.value.startsWith("plugin:") && !pluginPages.value.some(item => `plugin:${item.name}` === activeSection.value)) showSection("home");
+    const section = router.currentRoute.value.query.section;
+    if (typeof section === "string" && pluginPages.value.some(item => `plugin:${item.name}` === section)) showSection(section);
+    else if (typeof section === "string" && section.startsWith("plugin:")) showSection("home");
+  } catch (cause) { ElMessage.error(cause instanceof Error ? cause.message : "Không tải được menu plugin."); }
+}
+const homeSections = [
+  { id: "home", label: "首页", icon: IconHome },
+  { id: "projects", label: "项目", icon: IconFolder },
+  { id: "explore", label: "探索", icon: IconCompass },
+];
 const mobileConnect = defineAsyncComponent(() => import("@/components/mobileConnect.vue"));
+const pluginMarket = defineAsyncComponent(() => import("@/components/settings/panels/pluginMarket/index.vue"));
 const router = useRouter();
-const route = useRoute();
+watch(() => router.currentRoute.value.query.section, section => {
+  if (typeof section === "string" && (!section.startsWith("plugin:") || pluginPagesLoaded.value)) showSection(section);
+}, { immediate: true });
 const pageLifetime = new AbortController();
 const creating = ref(false);
 const opening = ref(false);
-const exportingDirectory = ref("");
-const promptWorkspacePicker = ref<InstanceType<typeof workspacePicker>>();
 const relocationPicker = ref<InstanceType<typeof workspacePicker>>();
-const prompt = ref("");
-const promptInput = ref<InputInstance>();
-const promptAttachments = ref<AgentAttachment[]>([]);
-const attachmentInput = ref<HTMLInputElement>();
-const attachmentAccept = `image/*,video/*,${readableFileAccept}`;
-const draggingAttachments = ref(false);
-let attachmentDragDepth = 0;
 const workspaceStore = useWorkspaceStore();
-const { project, projectList } = storeToRefs(workspaceStore);
-const workspaceDirectory = ref(project.value?.directory ?? "");
-const placeholderPhrases = [
-  "Mô tả điều bạn muốn tạo để bắt đầu biến ý tưởng thành tác phẩm…",
-  "Biến ý tưởng câu chuyện thành một đoạn phim ngắn cuốn hút…",
-  "Thiết kế ngoại hình và tính cách riêng cho nhân vật chính…",
-  "Tạo cảnh quay đậm chất điện ảnh trên phố vào đêm mưa…",
-  "Chia đoạn văn này thành các khung hình phân cảnh liền mạch…",
-  "Tạo bối cảnh và nhân vật cho một cuộc phiêu lưu kỳ ảo…",
-  "Thêm bản nhạc phù hợp cho hình ảnh của bạn…",
-  "Viết lời thuyết minh ấm áp để kể câu chuyện này…",
-  "Thiết kế video quảng bá sản phẩm giàu trí tưởng tượng…",
-  "Bắt đầu từ một câu để xây dựng quy trình sáng tạo…",
-];
-const promptPlaceholder = ref(translate(placeholderPhrases[0]!));
 
 onMounted(() => {
-  window.addEventListener("dragend", clearAttachmentDrag, true);
-  window.addEventListener("drop", clearAttachmentDrag, true);
-  window.addEventListener("blur", clearAttachmentDrag);
-  const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  let phraseIndex = 0;
-  watch([() => !!prompt.value, locale], ([hasInput], _previous, onCleanup) => {
-    if (reduceMotion) {
-      promptPlaceholder.value = translate(placeholderPhrases[0]!);
-      return;
-    }
-    if (hasInput) return;
-    const segmenter = new Intl.Segmenter(locale.value, { granularity: "grapheme" });
-    const phrases = placeholderPhrases.map(phrase => [...segmenter.segment(translate(phrase))].map(part => part.segment));
-    let characterCount = 0;
-    let deleting = false;
-    let timer: ReturnType<typeof setTimeout>;
-    promptPlaceholder.value = "";
-
-    function typePlaceholder() {
-      const phrase = phrases[phraseIndex]!;
-      characterCount += deleting ? -1 : 1;
-      promptPlaceholder.value = phrase.slice(0, characterCount).join("");
-      let delay = deleting ? 35 : 85;
-      if (characterCount === phrase.length) {
-        deleting = true;
-        delay = 1800;
-      } else if (characterCount === 0) {
-        deleting = false;
-        phraseIndex = (phraseIndex + 1) % placeholderPhrases.length;
-        delay = 300;
-      }
-      timer = setTimeout(typePlaceholder, delay);
-    }
-
-    timer = setTimeout(typePlaceholder, 300);
-    onCleanup(() => clearTimeout(timer));
-  }, { immediate: true });
+  void refreshPluginPages();
+  window.addEventListener("toonflow:plugin-installed", refreshPluginPages);
+  window.addEventListener("toonflow:plugins-updated", refreshPluginPages);
 });
 
 onUnmounted(() => {
   pageLifetime.abort();
+  window.removeEventListener("toonflow:plugin-installed", refreshPluginPages);
+  window.removeEventListener("toonflow:plugins-updated", refreshPluginPages);
   if (router.currentRoute.value.path !== "/workspace") workspaceStore.projectLoading = false;
-  window.removeEventListener("dragend", clearAttachmentDrag, true);
-  window.removeEventListener("drop", clearAttachmentDrag, true);
-  window.removeEventListener("blur", clearAttachmentDrag);
 });
 watch([creating, opening], ([creating, opening]) => {
   if (creating || opening) {
-    clearAttachmentDrag();
     workspaceStore.projectLoadingDrawn = false;
     workspaceStore.projectLoading = true;
   } else if (router.currentRoute.value.path !== "/workspace") {
     workspaceStore.projectLoading = false;
   }
 }, { flush: "sync" });
+// 在设置里切换为子账号后素材库入口会隐藏，停留在素材库会让右侧空白。
+watch(() => currentUser.value?.role, role => {
+  if (role === "user" && activeSection.value === "assets") showSection("home");
+});
 
-const selectedModel = ref("");
-const reasoningEffort = ref("");
-const sortedProjects = computed(() => [...projectList.value].sort((left, right) => right.lastOpenedAt - left.lastOpenedAt));
-
-function scrollToSection(section: string) {
-  const wrap = pageScroll.value?.wrapRef;
-  const target = wrap?.querySelector<HTMLElement>(`[data-home-section="${section}"]`);
-  if (!wrap || !target) return;
+function showSection(section: string) {
+  const available = ["home", "projects", "explore", "trumanMap", "characterLibrary", ...(!publicWeb.value ? ["pluginMarket", ...pluginPages.value.map(item => `plugin:${item.name}`)] : []), ...(currentUser.value?.role !== "user" ? ["assets"] : [])];
+  if (!available.includes(section)) section = "home";
   activeSection.value = section;
-  pageScroll.value?.scrollTo({
-    top: section === "home" ? 0 : wrap.scrollTop + target.getBoundingClientRect().top - wrap.getBoundingClientRect().top - 32,
-    behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
-  });
-}
-
-watch([pageScroll, () => route.query.section], ([scrollbar, section]) => {
-  if (scrollbar && homeSections.some(item => item.id === section)) scrollToSection(String(section));
-}, { flush: "post" });
-
-function updateActiveSection() {
-  const wrap = pageScroll.value?.wrapRef;
-  if (!wrap) return;
-  backgroundScrollTop.value = wrap.scrollTop;
-  if (wrap.scrollTop > 0 && wrap.scrollTop + wrap.clientHeight >= wrap.scrollHeight - 2) {
-    activeSection.value = "explore";
-    return;
-  }
-  const top = wrap.getBoundingClientRect().top + 120;
-  for (const section of wrap.querySelectorAll<HTMLElement>("[data-home-section]")) {
-    if (section.getBoundingClientRect().top <= top) activeSection.value = section.dataset.homeSection!;
-  }
-}
-
-function pasteAttachments(event: ClipboardEvent) {
-  if (creating.value || opening.value) return;
-  try {
-    const files = Array.from(event.clipboardData?.files ?? []);
-    if (!files.length) {
-      const file = createPastedTextFile(event.clipboardData?.getData("text/plain") ?? "");
-      if (file) files.push(file);
-    }
-    if (!files.length) return;
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    addAttachments(files);
-  } catch (error) {
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    ElMessage.error(error instanceof Error ? error.message : "Thêm tệp đính kèm thất bại, vui lòng thử lại");
-  }
-}
-
-function selectAttachments(event: Event) {
-  const input = event.target as HTMLInputElement;
-  addAttachments(Array.from(input.files ?? []));
-  input.value = "";
-}
-
-function clearAttachmentDrag() {
-  attachmentDragDepth = 0;
-  draggingAttachments.value = false;
-}
-
-function dragEnterAttachments(event: DragEvent) {
-  if (!event.dataTransfer?.types.includes("Files")) return;
-  event.preventDefault();
-  event.stopPropagation();
-  if (creating.value || opening.value) return clearAttachmentDrag();
-  attachmentDragDepth++;
-  draggingAttachments.value = true;
-}
-
-function dragOverAttachments(event: DragEvent) {
-  if (!event.dataTransfer?.types.includes("Files")) return;
-  event.preventDefault();
-  event.stopPropagation();
-  event.dataTransfer.dropEffect = creating.value || opening.value ? "none" : "copy";
-  if (creating.value || opening.value) return clearAttachmentDrag();
-  attachmentDragDepth = Math.max(1, attachmentDragDepth);
-  draggingAttachments.value = true;
-}
-
-function dragLeaveAttachments(event: DragEvent) {
-  if (!draggingAttachments.value) return;
-  attachmentDragDepth = Math.max(0, attachmentDragDepth - 1);
-  const target = event.currentTarget;
-  if (!attachmentDragDepth || (target instanceof Node && event.relatedTarget instanceof Node && !target.contains(event.relatedTarget))) clearAttachmentDrag();
-}
-
-function dropAttachments(event: DragEvent) {
-  if (!event.dataTransfer?.types.includes("Files")) return;
-  event.preventDefault();
-  event.stopPropagation();
-  clearAttachmentDrag();
-  addAttachments(Array.from(event.dataTransfer.files));
-}
-
-function addAttachments(files: File[]) {
-  if (creating.value || opening.value) return;
-  for (const file of files) {
-    const readableMimeType = getReadableFileMimeType(file.name, file.type);
-    const mimeType = readableMimeType ?? file.type.split(";")[0]!.trim().toLowerCase();
-    if (!readableMimeType && !/^(image|video)\//.test(mimeType)) {
-      ElMessage.warning("Chỉ hỗ trợ ảnh, video và các định dạng văn bản hoặc tài liệu tương thích");
-      continue;
-    }
-    if (!file.size || file.size > 100 * 1024 * 1024) {
-      ElMessage.warning("Tệp đính kèm không được rỗng hoặc vượt quá 100 MB");
-      continue;
-    }
-    if (mimeType === "text/plain" && file.size > 400000) {
-      ElMessage.warning("Tệp văn bản không được vượt quá 400 KB (400000 byte). Hãy giảm dung lượng rồi thử lại.");
-      continue;
-    }
-    if (promptAttachments.value.length >= 20) {
-      ElMessage.warning("Mỗi tin nhắn chỉ được đính kèm tối đa 20 tệp");
-      break;
-    }
-    promptAttachments.value.push({ name: file.name, path: "", mimeType, file });
-  }
-}
-
-async function restoreAttachment(index: number) {
-  const attachment = promptAttachments.value[index];
-  if (attachment?.mimeType !== "text/plain" || creating.value || opening.value) return;
-  try {
-    const text = await readTextAttachment(attachment);
-    const currentIndex = promptAttachments.value.indexOf(attachment);
-    if (currentIndex < 0 || creating.value || opening.value) return;
-    prompt.value += `${prompt.value ? "\n" : ""}${text}`;
-    promptAttachments.value.splice(currentIndex, 1);
-    await nextTick();
-    promptInput.value?.focus();
-    promptInput.value?.textarea?.setSelectionRange(prompt.value.length, prompt.value.length);
-  } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : "Không lấy lại được văn bản, vui lòng thử lại");
-  }
+  pageScroll.value?.setScrollTop(0);
+  if (router.currentRoute.value.query.section !== section) void router.replace({ path: "/home", query: { ...router.currentRoute.value.query, section } });
 }
 
 async function enterWorkspace() {
@@ -431,8 +184,8 @@ async function openProject(project: Project) {
     try { await workspaceStore.openProject(directory); }
     catch (err) {
       if (!axios.isAxiosError(err) || err.response?.status !== 404) throw err;
-      const reselect = await ElMessageBox.confirm(`Dự án “${project.name}” không còn thư mục tương ứng. Bạn muốn chọn lại thư mục?`, "Thư mục làm việc không tồn tại", {
-        confirmButtonText: "Chọn lại", cancelButtonText: "Hủy", type: "warning",
+      const reselect = await ElMessageBox.confirm(`项目“${project.name}”的文件夹不存在，是否重新选择文件夹？`, "工作目录不存在", {
+        confirmButtonText: "重新选择", cancelButtonText: "取消", type: "warning",
       }).then(() => true, () => false);
       if (!reselect) return;
       const directory = await relocationPicker.value?.chooseDirectory();
@@ -442,49 +195,30 @@ async function openProject(project: Project) {
     await enterWorkspace();
   } catch (err) {
     ElMessage.error(axios.isAxiosError<{ message?: string }>(err)
-      ? err.response?.data.message || "Không mở được dự án, vui lòng thử lại"
-      : err instanceof Error ? err.message : "Không mở được dự án, vui lòng thử lại");
+      ? err.response?.data.message || "无法打开项目，请重试"
+      : err instanceof Error ? err.message : "无法打开项目，请重试");
   } finally { opening.value = false; }
 }
 
-async function exportProject(project: Project) {
-  if (creating.value || opening.value || exportingDirectory.value) return;
-  const directory = project.directory;
-  exportingDirectory.value = directory;
-  try {
-    if (await exportWorkspace(project, pageLifetime.signal)) ElMessage.success("Đã xuất bản sao dự án.");
-  } catch (error) {
-    if (pageLifetime.signal.aborted) return;
-    ElMessage.error(error instanceof Error ? error.message : "Không xuất được dự án. Vui lòng thử lại.");
-  } finally { exportingDirectory.value = ""; }
-}
-
-async function renameProject(project: Project) {
-  const result = await ElMessageBox.prompt("Nhập tên dự án", "Đổi tên dự án", {
-    inputValue: project.name, confirmButtonText: "Lưu", cancelButtonText: "Hủy",
-    inputValidator: value => !!value?.trim() || "Tên dự án không được để trống",
-  }).catch(() => null);
-  if (result) workspaceStore.renameProject(project.directory, result.value);
-}
-
-async function createProject(fromPrompt = true) {
-  if (creating.value || opening.value || (fromPrompt && !workspaceDirectory.value)) return;
-  const path = fromPrompt ? workspaceDirectory.value : await relocationPicker.value?.chooseDirectory();
+// 首页面板传入创作请求；项目面板不传，改为选择文件夹新建或打开。
+async function createProject(request?: NonNullable<typeof workspaceStore.pendingAgentMessage>) {
+  if (creating.value || opening.value) return;
+  const path = request ? request.directory : await relocationPicker.value?.chooseDirectory();
   if (!path || creating.value || opening.value || pageLifetime.signal.aborted) return;
   creating.value = true;
   try {
     const { directory, empty } = await useWorkspaceFiles(path).list();
-    if (fromPrompt && !empty) return ElMessage.warning("Thư mục này không trống. Hãy chọn thư mục trống; để mở dự án có sẵn, dùng mục Tạo dự án mới hoặc chọn từ danh sách dự án.");
-    if (empty) await useWorkspaceFiles(directory).writeJson("Bản vẽ 1.json", { toonflowCanvas: true, nodes: [], edges: [], viewport: { x: 0, y: 0, zoom: 1 } }, true);
+    if (request && !empty) return ElMessage.warning("该文件夹不为空，请重新选择空文件夹；已有项目请使用“新建项目”入口或点击项目列表打开。");
+    if (empty) await useWorkspaceFiles(directory).writeJson(`${t`画布${1}`}.json`, { toonflowCanvas: true, nodes: [], edges: [], viewport: { x: 0, y: 0, zoom: 1 } }, true);
     await workspaceStore.openProject(directory);
-    if (fromPrompt && (prompt.value.trim() || promptAttachments.value.length)) {
-      workspaceStore.pendingAgentMessage = { directory: workspaceStore.project!.directory, prompt: prompt.value, attachments: [...promptAttachments.value], model: selectedModel.value, reasoningEffort: reasoningEffort.value };
+    if (request && (request.prompt.trim() || request.attachments?.length)) {
+      workspaceStore.pendingAgentMessage = { ...request, directory: workspaceStore.project!.directory };
     }
     await enterWorkspace();
   } catch (err) {
     ElMessage.error(axios.isAxiosError<{ message?: string }>(err)
-      ? err.response?.data.message || "Không thể mở hoặc tạo dự án, vui lòng thử lại"
-      : err instanceof Error ? err.message : "Không thể mở hoặc tạo dự án, vui lòng thử lại");
+      ? err.response?.data.message || "无法打开或创建项目，请重试"
+      : err instanceof Error ? err.message : "无法打开或创建项目，请重试");
   } finally {
     creating.value = false;
   }
@@ -499,7 +233,7 @@ async function createProject(fromPrompt = true) {
   position: relative;
   display: grid;
   grid-template-columns: var(--sidebarWidth) minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr);
+  grid-template-rows: 0 minmax(0, 1fr);
   height: 100dvh;
   overflow: hidden;
   color: var(--el-text-color-primary);
@@ -507,6 +241,7 @@ async function createProject(fromPrompt = true) {
   transition: grid-template-columns var(--sidebarMotion) ease;
 
   @media (prefers-reduced-motion: reduce) { transition: none; }
+
 
   .pageBackground {
     position: absolute;
@@ -522,6 +257,7 @@ async function createProject(fromPrompt = true) {
     --sidebarWidth: 72px;
 
     .homeSidebar {
+      .sidebarPromotion { display: none; }
       .sidebarHeader {
         .sidebarBrand {
           gap: 0;
@@ -537,6 +273,12 @@ async function createProject(fromPrompt = true) {
             .sidebarToggle { opacity: 1; }
           }
         }
+
+        // 触屏没有悬停，收起后直接显示展开按钮。
+        @media (min-width: 901px) and (any-pointer: coarse) {
+          .sidebarLogo { opacity: 0; }
+          .sidebarToggle { opacity: 1; }
+        }
       }
 
       .sidebarItem {
@@ -551,7 +293,7 @@ async function createProject(fromPrompt = true) {
   .homeSidebar {
     position: relative;
     grid-column: 1;
-    grid-row: 1;
+    grid-row: 2;
     min-height: 0;
     display: flex;
     flex: 0 0 var(--sidebarWidth);
@@ -655,30 +397,10 @@ async function createProject(fromPrompt = true) {
         transition: max-width var(--sidebarMotion) ease, opacity var(--sidebarFade) ease;
       }
 
-      .sidebarIcon {
-        position: relative;
-        display: inline-flex;
-        flex-shrink: 0;
-
-        .connectionDot, .updateDot {
-          position: absolute;
-          top: -2px;
-          inset-inline-end: -3px;
-          width: 6px;
-          height: 6px;
-          border-radius: 50%;
-          background: var(--el-color-success);
-          box-shadow: 0 0 0 2px var(--el-bg-color);
-        }
-
-        .updateDot { background: var(--el-color-danger); }
-      }
-
       &:hover:not(:disabled) { background: var(--el-fill-color); color: var(--el-text-color-primary); }
       &:focus-visible { outline: 2px solid var(--el-color-primary); outline-offset: 2px; }
       &:disabled { cursor: wait; opacity: 0.6; }
       &.active { background: var(--el-fill-color-darker); color: var(--el-text-color-primary); font-weight: 500; }
-      &.connected { color: var(--el-color-success); }
     }
 
     .sidebarNav, .sidebarFooter { display: flex; flex-direction: column; gap: 4px; }
@@ -695,7 +417,7 @@ async function createProject(fromPrompt = true) {
 
   .pageScroll {
     grid-column: 2;
-    grid-row: 1;
+    grid-row: 2;
     position: relative;
     flex: 1;
     min-width: 0;
@@ -710,290 +432,40 @@ async function createProject(fromPrompt = true) {
       .pageContent {
         padding: 24px clamp(20px, 4vw, 56px) 56px;
 
-        .creationPanel {
-          max-width: 800px;
-          margin: clamp(32px, 6vh, 64px) auto 56px;
-
-          .brand {
-            display: flex;
-            align-items: center;
-            gap: clamp(8px, 1vw, 12px);
-            margin-bottom: 28px;
-
-            .brandLogo {
-              flex-shrink: 0;
-              width: clamp(28px, 3.4vw, 44px);
-              height: clamp(28px, 3.4vw, 44px);
-
-              .dark & {
-                filter: invert(1);
-              }
-            }
-
-            h1 {
-              margin: 0;
-              font-size: clamp(22px, 3vw, 34px);
-              font-weight: 500;
-              line-height: 1.3;
-              letter-spacing: -0.5px;
-            }
-          }
-
-          .promptArea {
-            position: relative;
-
-            .promptCard {
-              position: relative;
-              border-radius: calc(var(--ui-radius) * 3);
-              border-color: var(--el-border-color-light);
-              background: color-mix(in srgb, var(--el-bg-color-overlay) 70%, transparent);
-              box-shadow: 0 12px 36px rgb(0 0 0 / 6%), inset 0 1px 0 color-mix(in srgb, var(--el-text-color-primary) 4%, transparent);
-              transition: border-color 0.2s, box-shadow 0.2s;
-
-              &:focus-within, &.draggingAttachments {
-                border-color: var(--el-color-primary-light-5);
-                box-shadow: 0 12px 36px rgb(0 0 0 / 6%), 0 0 0 3px color-mix(in srgb, var(--el-color-primary) 8%, transparent);
-              }
-
-              :deep(.el-card__body) {
-                padding: 20px 22px 8px;
-              }
-
-              .attachmentDropOverlay {
-                position: absolute;
-                inset: 0;
-                z-index: 2;
-                display: flex;
-                flex-direction: column;
-                align-items: center;
-                justify-content: center;
-                gap: 4px;
-                border-radius: inherit;
-                background: var(--el-bg-color);
-                color: var(--el-text-color-primary);
-                pointer-events: none;
-
-                > svg { color: var(--el-text-color-secondary); }
-                strong { font-size: 14px; font-weight: 500; }
-                span { color: var(--el-text-color-secondary); font-size: 12px; }
-              }
-
-              .promptAttachments {
-                margin-bottom: 12px;
-              }
-
-              :deep(.el-textarea__inner) {
-                padding: 4px 0;
-                box-shadow: none;
-                background: transparent;
-                font-size: 15px;
-                line-height: 1.9;
-              }
-
-              :deep(.el-card__footer) {
-                padding: 8px 14px 14px;
-                border-top: 0;
-                background: transparent;
-              }
-
-              .composerFooter {
-                display: flex;
-                align-items: center;
-                justify-content: space-between;
-                flex-wrap: wrap;
-                gap: 10px;
-
-                .composerTools {
-                  display: flex;
-                  align-items: center;
-                  flex: 1 1 160px;
-                  min-width: 0;
-                  gap: 6px;
-
-                  .attachmentButton {
-                    flex-shrink: 0;
-                    width: 36px;
-                    height: 36px;
-                    margin: 0;
-                    background: var(--el-fill-color-light);
-                    color: var(--el-text-color-regular);
-
-                    &:hover:not(:disabled) {
-                      background: var(--el-color-primary-light-9);
-                      color: var(--el-color-primary);
-                    }
-                  }
-
-                  :deep(.workspaceButton) {
-                    max-width: calc(100% - 42px);
-                    height: 36px;
-                    margin: 0;
-                    padding: 0 10px;
-                    border-radius: calc(var(--ui-radius) * 2);
-                    color: var(--el-text-color-secondary);
-                  }
-                }
-
-                .sendActions {
-                  display: flex;
-                  align-items: center;
-                  justify-content: flex-end;
-                  min-width: 0;
-                  max-width: 100%;
-                  margin-inline-start: auto;
-                  gap: 8px;
-
-                  .modelSelect {
-                    min-width: 0;
-                    max-width: 280px;
-
-                    :deep(.modelButton) {
-                      height: 36px;
-                      border-radius: calc(var(--ui-radius) * 2);
-                    }
-                  }
-
-                  .sendButton {
-                    flex-shrink: 0;
-                    height: 38px;
-                    margin: 0;
-                    border-radius: calc(var(--ui-radius) * 2);
-
-                    &.is-circle { width: 38px; border-radius: 50%; }
-                  }
-                }
-
-                @media (max-width: 560px) {
-                  .composerTools { flex-basis: 100%; }
-
-                  .sendActions {
-                    width: 100%;
-                    justify-content: space-between;
-
-                    .modelSelect { flex: 1; }
-                  }
-                }
-              }
-
-              @media (prefers-reduced-motion: reduce) {
-                transition: none;
-              }
-            }
-
-            .workspaceHint {
-              margin: 12px 16px 0;
-              color: var(--el-text-color-secondary);
-              font-size: 12px;
-              line-height: 1.7;
-            }
-          }
-        }
-
-        .projectList {
+        .marketPage {
           max-width: 1280px;
-          margin: 0 auto;
+          margin-inline: auto;
 
-          .projectTabs {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 28px;
-            margin: 0 0 20px;
-            font-size: 22px;
-            font-weight: 600;
-            line-height: 1.5;
-
-            button {
-              min-height: 44px;
-              padding: 0;
-              border: 0;
-              border-radius: var(--ui-radius);
-              background: transparent;
-              color: var(--el-text-color-secondary);
-              font: inherit;
-              text-align: start;
-              cursor: pointer;
-
-              &.active { color: var(--el-text-color-primary); }
-              &:hover { color: var(--el-color-primary); }
-              &:focus-visible { outline: 2px solid var(--el-color-primary); outline-offset: 4px; }
-            }
-          }
-
-          .teamProjects { min-height: 240px; }
-
-          .projectItems {
-            display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
-            grid-auto-rows: 1fr;
-            gap: 20px;
-
-            .projectLaunchCard {
-              position: relative;
-              border-radius: calc(var(--ui-radius) * 2.5);
-              border-color: var(--el-border-color-lighter);
-              background: color-mix(in srgb, var(--el-bg-color-overlay) 70%, transparent);
-              box-shadow: var(--el-box-shadow-lighter);
-
-              &:focus-within {
-                border-color: var(--el-color-primary-light-5);
-              }
-
-              .projectLaunch {
-                display: flex;
-                flex-direction: column;
-                align-items: center;
-                justify-content: center;
-                gap: 12px;
-                width: 100%;
-                height: 100%;
-                min-height: 240px;
-                padding: 20px;
-                border: 0;
-                border-radius: calc(var(--ui-radius) * 2.5);
-                background: transparent;
-                color: inherit;
-                font: inherit;
-                text-align: center;
-                cursor: pointer;
-
-                &:focus-visible { outline: 2px solid var(--el-color-primary); outline-offset: -2px; }
-                &:disabled { cursor: wait; opacity: 0.6; }
-                .launchIcon {
-                  display: grid;
-                  place-items: center;
-                  width: 36px;
-                  height: 36px;
-                  border-radius: 50%;
-                  background: var(--el-color-primary);
-                  color: var(--el-color-white);
-
-                  .isLoading { animation: launchSpin 1.5s linear infinite; }
-
-                  @media (prefers-reduced-motion: reduce) {
-                    .isLoading { animation: none; }
-                  }
-                }
-
-                .launchText {
-                  display: flex;
-                  flex-direction: column;
-                  gap: 6px;
-
-                  .launchTitle { font-size: 15px; font-weight: 500; line-height: 1.8; }
-                  .launchDescription { color: var(--el-text-color-regular); font-size: 13px; line-height: 1.6; }
-                }
-              }
-            }
+          h2 { margin: 0 0 16px; font-size: 22px; font-weight: 600; line-height: 1.5; }
+          :deep(.marketToolbar) { position: static; background: transparent; }
+          :deep(.ffmpegPanel .advancedSettings) {
+            --el-collapse-header-bg-color: transparent;
+            --el-collapse-content-bg-color: transparent;
           }
         }
       }
     }
   }
 
+  &.pluginActive .pageScroll .pageBody {
+    height: 100%;
+    min-height: 0;
+    .pageContent { height: 100%; min-height: 0; display: flex; flex-direction: column; box-sizing: border-box; padding: 16px 24px; overflow: hidden; }
+  }
+  &.pluginActive .pageScroll :deep(.el-scrollbar__view) { height: 100%; }
+
+  .assetsPanel {
+    position: relative;
+    grid-column: 2;
+    grid-row: 2;
+    padding: 24px clamp(20px, 4vw, 56px);
+  }
+
   @media (max-width: 900px) {
     --sidebarWidth: 72px;
 
     .homeSidebar {
+      .sidebarPromotion { display: none; }
       .sidebarHeader {
         .sidebarBrand {
           gap: 0;
@@ -1015,10 +487,8 @@ async function createProject(fromPrompt = true) {
 
   @media (max-width: 560px) {
     .pageScroll .pageBody .pageContent { padding: 24px 16px 40px; }
+    .assetsPanel { padding: 16px; }
     .homeSidebar .sidebarItem { min-height: 44px; }
   }
-}
-@keyframes launchSpin {
-  to { transform: rotate(360deg); }
 }
 </style>

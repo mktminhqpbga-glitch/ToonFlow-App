@@ -17,121 +17,83 @@
         <div class="providerFooter">
           <div class="providerMeta">
             <el-tag v-if="getProviderVersion(item)" size="small" type="info" effect="plain">v{{ getProviderVersion(item) }}</el-tag>
-            <el-text size="small" type="info">{{ item.models.length }} mô hình</el-text>
+            <el-tag v-if="upgradeVersion(item)" size="small" type="warning" effect="plain">可升级至 v{{ upgradeVersion(item) }}</el-tag>
+            <el-text size="small" type="info">{{ item.models.length }} 个模型</el-text>
           </div>
           <el-space class="itemActions" wrap>
-            <el-button text :icon="IconEdit" :disabled="!!deletingId || syncingMuse" @click="openCustomProvider(item)">Chỉnh sửa</el-button>
-            <el-popconfirm title="Xóa nhà cung cấp cùng các mô hình đã thêm?" confirmButtonText="Xóa" cancelButtonText="Hủy" @confirm="deleteProvider(item.id)">
-              <template #reference><el-button text type="danger" :icon="IconTrash" :loading="deletingId === item.id" :disabled="!!deletingId || syncingMuse">Xóa</el-button></template>
+            <el-popconfirm v-if="upgradeVersion(item)" title="升级会用新版替换此供应商的地址、请求头和模型列表，API Key 保留。确定升级？" width="280" confirmButtonText="升级" cancelButtonText="取消" @confirm="upgradeProvider(item)">
+              <template #reference><el-button text type="warning" :icon="IconArrowUp" :loading="upgradingId === item.id" :disabled="busy">升级</el-button></template>
+            </el-popconfirm>
+            <el-button text :icon="IconEdit" :disabled="busy" @click="openProvider(item)">编辑</el-button>
+            <el-popconfirm title="确定删除此供应商及其模型？" confirmButtonText="删除" cancelButtonText="取消" @confirm="deleteProvider(item.id)">
+              <template #reference><el-button text type="danger" :icon="IconTrash" :loading="deletingId === item.id" :disabled="busy">删除</el-button></template>
             </el-popconfirm>
           </el-space>
         </div>
       </el-card>
     </div>
-    <el-alert type="info" :closable="false" title="mac2API · Văn bản" showIcon>
-      <p>Muse, ChatGPT và Gemini Web được đồng bộ tự động từ Cài đặt → Kết nối mac2API. Chọn chúng trong node Văn bản; Agent/Huobao cần mô hình hỗ trợ gọi công cụ.</p>
-      <p v-if="mac2ApiTextChoices.length">Đã nhận: {{ mac2ApiTextChoices.map(model => model.label).join(" · ") }}</p>
-      <p v-if="mac2ApiTextChoices.some(model => model.legacyProviderIds?.includes('muse2Api'))">Muse Text trùng kết nối đã được hợp nhất. Node cũ vẫn dùng đúng model và tài khoản; các model riêng của Muse2API vẫn được giữ.</p>
-      <p v-else>Chưa nhận model văn bản sẵn sàng. Hãy kiểm tra kết nối mac2API.</p>
-    </el-alert>
     <div class="providerActions">
-      <el-button class="addButton" :icon="IconPlus" :loading="syncingMuse" :disabled="!!deletingId" @click="addMuseModels">Lấy model Muse2API cũ (tùy chọn)</el-button>
-      <el-button class="addButton" :icon="IconPlus" :disabled="syncingMuse" @click="openProvider">Thêm nhà cung cấp</el-button>
-      <el-button class="addButton" :icon="IconSettings" :disabled="syncingMuse" @click="openCustomProvider()">Thêm nhà cung cấp tùy chỉnh</el-button>
+      <el-button class="addButton" :icon="IconPlus" @click="openProvider()">添加供应商</el-button>
     </div>
-    <el-alert v-if="museError" type="error" :closable="true" :title="museError" @close="museError = ''" />
-    <component :is="addProviderDialog" v-model="providerDialogVisible" />
-    <component :is="addCustomProviderDialog" v-model="customProviderDialogVisible" :provider="editingProvider" />
+    <component :is="addCustomProviderDialog" v-model="providerDialogVisible" :provider="editingProvider" />
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, defineAsyncComponent, ref, shallowRef, type Component } from "vue";
-import axios from "axios";
 import { ElMessage } from "element-plus";
-import { customProviders, saveSettings, settings, mac2ApiTextChoices, type CustomProvider, type CustomProviderModel } from "@/stores/settings";
-import { IconPlus, IconSettings, IconEdit, IconTrash } from "@tabler/icons-vue";
-import { languageProviders } from "@toonflow/providers";
+import { customProviders, saveSettings, type CustomProvider } from "@/stores/settings";
+import { IconPlus, IconEdit, IconTrash, IconArrowUp } from "@tabler/icons-vue";
+import { getBuiltinSource, useBuiltinUpgrades, type BuiltinLanguageProvider } from "@/lib/builtinProviders";
 import toonflowProviderCard from "../../toonflowProviderCard.vue";
-import { museTextModels } from "./museCatalog";
 
 defineProps<{ visible?: boolean }>();
-const addProviderDialog = shallowRef<Component>();
+const upgradeVersion = useBuiltinUpgrades("language");
 const addCustomProviderDialog = shallowRef<Component>();
 const providerDialogVisible = ref(false);
-const customProviderDialogVisible = ref(false);
 const editingProvider = ref<CustomProvider>();
 const deletingId = ref("");
-const syncingMuse = ref(false);
-const museError = ref("");
+const upgradingId = ref("");
+const busy = computed(() => !!deletingId.value || !!upgradingId.value);
 const visibleProviders = computed(() => customProviders.value.filter(item => item.id.toLowerCase() !== "toonflow"));
 
-async function addMuseModels() {
-  if (syncingMuse.value || deletingId.value) return;
-  museError.value = "";
-  const stored = customProviders.value.find(item => item.id.toLowerCase() === "muse2api");
-  const mediaConfig = (settings.value.mediaProviderConfigs as Record<string, Record<string, unknown>> | undefined)?.muse2Api;
-  const apiKey = stored?.apiKey?.trim() || (typeof mediaConfig?.apiKey === "string" ? mediaConfig.apiKey.trim() : "");
-  const apiUrl = stored?.apiUrl?.trim() || (typeof mediaConfig?.baseUrl === "string" ? mediaConfig.baseUrl.trim() : "");
-  if (!apiKey || !apiUrl) {
-    museError.value = "Chưa có API Muse2API. Hãy cấu hình Muse2API trong Mô hình ảnh/video trước, hoặc thêm nhà cung cấp Muse2API bằng API Key.";
-    return;
-  }
-  syncingMuse.value = true;
-  try {
-    // Chỉ yêu cầu GET /v1/models ở phía backend; không gọi chat/completions, không tốn tác vụ AI.
-    const { data } = await axios.post<{ code: number; message?: string; data: CustomProviderModel[] }>(
-      "/api/providers/models", { apiUrl, apiKey, protocol: "openai-completions" },
-      { headers: { "x-toonflow-workspace": "1" }, timeout: 35000 },
-    );
-    if (data.code !== 200 || !Array.isArray(data.data)) throw new Error(data.message || "Muse2API chưa trả về danh sách mô hình.");
-    const incoming = museTextModels(data.data);
-    if (!incoming.length) throw new Error("Muse2API chưa liệt kê mô hình văn bản phù hợp; không thêm mô hình ảnh/video vào danh sách chat.");
-    let added = 0;
-    await saveSettings(snapshot => {
-      const providers = snapshot.customProviders;
-      if (providers !== undefined && !Array.isArray(providers)) throw new Error("Cấu hình nhà cung cấp không hợp lệ.");
-      const existing = (providers ?? []) as CustomProvider[];
-      const previous = existing.find(item => item.id?.toLowerCase() === "muse2api");
-      const known = new Set(previous?.models.map(item => item.id) ?? []);
-      const updates = incoming.filter(item => !known.has(item.id));
-      added = updates.length;
-      const provider: CustomProvider = previous
-        ? { ...previous, models: [...previous.models, ...updates] }
-        : { id: "muse2Api", label: "Muse2API (Python / Go)", apiUrl, apiKey, protocol: "openai-completions", models: incoming };
-      return { customProviders: previous
-        ? existing.map(item => item.id === previous.id ? provider : item)
-        : [...existing, provider] };
-    });
-    ElMessage.success(added ? `Đã thêm ${added} mô hình văn bản từ Muse2API.` : "Các mô hình Muse2API đã có trong danh sách.");
-  } catch (error) {
-    museError.value = axios.isAxiosError<{ message?: string }>(error)
-      ? error.response?.data?.message || "Không tải được mô hình từ Muse2API. Kiểm tra kết nối và API Key."
-      : error instanceof Error ? error.message : "Không thể thêm mô hình Muse2API.";
-  } finally {
-    syncingMuse.value = false;
-  }
-}
-
 function getProviderVersion(provider: CustomProvider) {
-  const version = languageProviders.find(item => item.id.toLowerCase() === provider.id.toLowerCase())?.version ?? provider.version;
+  const version = provider.version;
   return typeof version === "string" ? version.trim() : "";
 }
 
-function openProvider() {
-  addProviderDialog.value ??= defineAsyncComponent(() => import("./addProviderDialog.vue"));
-  providerDialogVisible.value = true;
-}
-
-function openCustomProvider(provider?: CustomProvider) {
+function openProvider(provider?: CustomProvider) {
   if (provider?.id.toLowerCase() === "toonflow") return;
   addCustomProviderDialog.value ??= defineAsyncComponent(() => import("./addCustomProviderDialog.vue"));
   editingProvider.value = provider;
-  customProviderDialogVisible.value = true;
+  providerDialogVisible.value = true;
+}
+
+async function upgradeProvider(provider: CustomProvider) {
+  if (provider.id.toLowerCase() === "toonflow" || busy.value || !upgradeVersion(provider)) return;
+  upgradingId.value = provider.id;
+  try {
+    const { provider: latest } = await getBuiltinSource<BuiltinLanguageProvider>("language", provider.id);
+    // ACT: 在线定义带空 apiKey，只取供应商字段；新版没有内置模型（需按 API Key 获取）时保留当前模型列表。
+    const upgraded = {
+      label: latest.label, icon: latest.icon, version: latest.version, apiUrl: latest.apiUrl, protocol: latest.protocol, headers: latest.headers,
+      maxRequestImageBytes: latest.maxRequestImageBytes, maxRequestBytes: latest.maxRequestBytes,
+      ...(latest.models.length ? { models: latest.models.map(model => ({ ...model })) } : {}),
+    };
+    await saveSettings(settings => {
+      const current = settings.customProviders;
+      if (!Array.isArray(current)) throw new Error("配置格式错误");
+      if (!current.some(item => item?.id === provider.id)) throw new Error("供应商已不存在");
+      return { customProviders: current.map(item => item?.id === provider.id ? { ...item, ...upgraded } : item) };
+    });
+    ElMessage.success(`${latest.label}已更新`);
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : "升级失败，请重试");
+  } finally { upgradingId.value = ""; }
 }
 
 async function deleteProvider(id: string) {
-  if (id.toLowerCase() === "toonflow" || deletingId.value) return;
+  if (id.toLowerCase() === "toonflow" || busy.value) return;
   deletingId.value = id;
   try {
     await saveSettings(settings => {
@@ -139,7 +101,7 @@ async function deleteProvider(id: string) {
       if (!Array.isArray(current)) throw new Error("配置格式错误");
       return { customProviders: current.filter(item => item?.id !== id) };
     });
-  } catch { ElMessage.error("Không thể xóa nhà cung cấp. Hãy thử lại."); }
+  } catch { ElMessage.error("删除失败，请重试"); }
   finally { deletingId.value = ""; }
 }
 </script>

@@ -56,7 +56,7 @@ export async function readNodeModels<T>(type: ModelType, signal?: AbortSignal, f
       cache: "no-store", headers: { "x-toonflow-workspace": "1" }, signal: AbortSignal.timeout(15000),
     }).then(async response => {
       const result = await response.json();
-      if (!response.ok || result.code !== 200 || !Array.isArray(result.data)) throw new Error(result.message || "Không thể tải danh sách mô hình, vui lòng thử lại sau");
+      if (!response.ok || result.code !== 200 || !Array.isArray(result.data)) throw new Error(result.message || "读取模型失败，请稍后重试");
       return result.data as unknown[];
     }).then(models => {
       next.models = models;

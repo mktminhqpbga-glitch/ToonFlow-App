@@ -1,38 +1,39 @@
 <template>
   <section class="nodeMenuSettings" aria-labelledby="nodeMenuTitle" :aria-busy="loading">
     <div class="menuHeader">
-      <h3 id="nodeMenuTitle">Quản lý menu node</h3>
+      <h3 id="nodeMenuTitle">节点菜单管理</h3>
       <div class="menuActions">
-        <el-button text size="small" :icon="IconRestore" :disabled="loading || !!loadError" @click="resetMenu">Khôi phục mặc định</el-button>
+        <el-button text size="small" :icon="IconRestore" :disabled="loading || !!loadError" @click="resetMenu">恢复默认</el-button>
       </div>
     </div>
-    <p class="description">Sắp xếp node như menu chuột phải. Kéo để đổi thứ tự hoặc đưa vào menu con, nhấn biểu tượng mắt để ẩn; thay đổi được tự động lưu.</p>
+    <p class="description">像右键菜单一样整理节点。拖动调整顺序或移入子菜单，点击眼睛隐藏，修改后自动保存。</p>
     <div v-if="loadError" class="loadError" role="alert">
       <span>{{ loadError }}</span>
-        <el-button size="small" :loading="loading" @click="loadNodes">Thử lại</el-button>
+      <el-button size="small" :loading="loading" @click="loadNodes">重试</el-button>
     </div>
-    <p v-else-if="loading" class="description" role="status">Đang đọc danh sách node…</p>
+    <p v-else-if="loading" class="description" role="status">正在读取节点列表…</p>
     <template v-else>
-      <div class="menuBoard" role="region" aria-label="Trình chỉnh sửa menu node" @dragleave="leaveBoard">
+      <div class="menuBoard" role="region" aria-label="节点菜单编辑器" @dragleave="leaveBoard">
         <section
           v-for="column in menuColumns"
           :key="column.id"
           class="menuCard"
           :class="{ dropAtEnd: dropTarget?.parentId === column.id && dropTarget?.mode === 'end' }"
-          :aria-label="`${levelNames[column.depth - 1]}menu`"
+          :aria-label="`${levelNames[column.depth - 1]}菜单`"
           :data-menu-id="column.id || 'root'"
           @dragover="previewDrop($event, column)"
           @drop="dropItem($event, column)">
           <header class="cardHeader">
-            <span class="cardLevel">{{ levelNames[column.depth - 1] }}menu</span>
+            <span class="cardLevel">{{ levelNames[column.depth - 1] }}菜单</span>
             <h4 :title="column.label">{{ column.label }}</h4>
           </header>
           <div class="menuList">
             <div
-              v-for="item in column.items"
+              v-for="(item, index) in column.items"
               :key="item.id"
               class="menuRow"
               :class="{
+                touchRow: touchScreen,
                 selectedItem: selectedId === item.id || openGroups.includes(item.id),
                 editingItem: editingId === item.id,
                 hiddenItem: item.hidden,
@@ -47,12 +48,20 @@
               @dragend="endDrag"
               @dragover.stop="previewDrop($event, column, item)"
               @drop.stop="dropItem($event, column, item)">
-              <button class="itemSelect" type="button" :aria-label="`Chọn ${item.label}`" :aria-pressed="selectedId === item.id" @click="selectItem(item)">
+              <button class="itemSelect" type="button" :aria-label="`选择${item.label}`" :aria-pressed="selectedId === item.id" @click="selectItem(item)">
                 <component :is="item.children ? openGroups.includes(item.id) ? IconFolderOpen : IconFolder : nodeIcons[item.type ?? ''] ?? IconBox" class="itemIcon" :size="18" aria-hidden="true" />
                 <span class="itemLabel" :title="item.label">{{ item.label }}</span>
-                <span v-if="item.type && disabledTypes.has(item.type)" class="itemStatus" title="Đã tắt">Đã tắt</span>
+                <span v-if="item.type && disabledTypes.has(item.type)" class="itemStatus" title="已停用">停用</span>
               </button>
               <div class="rowActions" @dragstart.stop.prevent>
+                <template v-if="touchScreen">
+                  <button class="rowAction" type="button" aria-label="上移" title="上移" :disabled="index === 0" @click.stop="shiftItem(item, -1)">
+                    <icon-arrow-up :size="14" aria-hidden="true" />
+                  </button>
+                  <button class="rowAction" type="button" aria-label="下移" title="下移" :disabled="index === column.items.length - 1" @click.stop="shiftItem(item, 1)">
+                    <icon-arrow-down :size="14" aria-hidden="true" />
+                  </button>
+                </template>
                 <el-popover
                   :visible="editingId === item.id"
                   trigger="click"
@@ -65,21 +74,21 @@
                   @update:visible="visible => setEditingVisible(item.id, visible)"
                   @afterEnter="focusName">
                   <template #reference>
-                    <button class="rowAction" type="button" :aria-label="`Sửa ${item.label}`" title="Sửa" @click.stop>
+                    <button class="rowAction" type="button" :aria-label="`编辑${item.label}`" title="编辑" @click.stop>
                       <icon-edit :size="14" aria-hidden="true" />
                     </button>
                   </template>
                   <div v-if="editing?.item.id === item.id" class="menuItemEditor" @keydown.stop @keydown.esc="setEditingVisible(item.id, false)">
-                    <div class="editorHeader">{{ editing.item.children ? 'Sửa menu' : 'Sửa node' }}</div>
+                    <div class="editorHeader">{{ editing.item.children ? '编辑菜单' : '编辑节点' }}</div>
                     <label class="editorField">
-                      <span>{{ editing.item.children ? 'Tên menu' : 'Bí danh node (để trống để khôi phục tên gốc)' }}</span>
+                      <span>{{ editing.item.children ? '菜单名称' : '节点别名（留空恢复原名）' }}</span>
                       <el-input
                         ref="nameInputs"
                         v-model="itemName"
                         maxlength="40"
                         size="small"
                         :placeholder="originalName"
-                        :aria-label="editing.item.children ? 'Tên nhóm' : 'Bí danh node'"
+                        :aria-label="editing.item.children ? '分组名称' : '节点别名'"
                         @blur="renameItem"
                         @keydown.enter.prevent="renameItem" />
                     </label>
@@ -89,28 +98,28 @@
                   class="rowAction visibilityButton"
                   :class="{ isHidden: item.hidden }"
                   type="button"
-                  :aria-label="`${item.hidden ? 'Hiện' : 'Ẩn'} ${item.label}`"
-                  :title="item.hidden ? 'Hiện' : 'Ẩn'"
+                  :aria-label="`${item.hidden ? '显示' : '隐藏'}${item.label}`"
+                  :title="item.hidden ? '显示' : '隐藏'"
                   :aria-pressed="!item.hidden"
                   @click.stop="setVisible(item, item.hidden)"
                   @keydown.stop>
                   <icon-eye-off v-if="item.hidden" :size="14" aria-hidden="true" />
                   <icon-eye v-else :size="14" aria-hidden="true" />
                 </button>
-                <button v-if="item.children" class="rowAction deleteButton" type="button" :aria-label="`Xóa menu ${item.label}`" title="Xóa menu và giữ các mục con" @click.stop="removeGroup(item.id)">
+                <button v-if="item.children" class="rowAction deleteButton" type="button" :aria-label="`移除${item.label}菜单`" title="移除菜单，保留子项" @click.stop="removeGroup(item.id)">
                   <icon-folder-minus :size="14" aria-hidden="true" />
                 </button>
               </div>
               <icon-chevron-right v-if="item.children" class="submenuArrow" :size="14" aria-hidden="true" />
             </div>
-            <div v-if="!column.items.length" class="emptyDrop" :aria-label="`${levelNames[column.depth - 1]}Vùng trống để thả vào menu`">
+            <div v-if="!column.items.length" class="emptyDrop" :aria-label="`${levelNames[column.depth - 1]}菜单空白投放区`">
               <icon-drag-drop :size="22" aria-hidden="true" />
-              <span>Kéo node vào{{ column.depth < 3 ? "hoặc menu con" : "" }}</span>
+              <span>拖入节点{{ column.depth < 3 ? "或子菜单" : "" }}</span>
             </div>
           </div>
           <button v-if="column.depth < 3" class="newGroupButton" type="button" @click="addGroup(column.id)">
             <icon-plus :size="15" aria-hidden="true" />
-            Tạo{{ levelNames[column.depth] }}menu
+            新建{{ levelNames[column.depth] }}菜单
           </button>
         </section>
       </div>
@@ -123,9 +132,10 @@ import axios from "axios";
 import { translate } from "@toonflow/i18n/vue";
 import { computed, onBeforeUnmount, onMounted, ref, watch, type Component } from "vue";
 import { ElMessage, type InputInstance } from "element-plus";
-import { IconBox, IconFolder, IconFolderOpen, IconFolderMinus, IconRestore, IconChevronRight, IconEdit, IconEye, IconEyeOff, IconPlus, IconDragDrop, IconFileText, IconPhoto, IconVideo, IconMusic, IconMusicBolt, IconCube3dSphere, IconPhotoAi, IconCameraAi } from "@tabler/icons-vue";
+import { IconBox, IconFolder, IconFolderOpen, IconFolderMinus, IconRestore, IconChevronRight, IconEdit, IconEye, IconEyeOff, IconPlus, IconDragDrop, IconFileText, IconPhoto, IconVideo, IconMusic, IconMusicBolt, IconPhotoAi, IconCameraAi, IconArrowUp, IconArrowDown } from "@tabler/icons-vue";
 import { normalizeNodeMenu, resolveNodeMenu, serializeNodeMenu, type NodeMenuItem } from "@toonflow/server/nodeMenu";
 import { generalSettings, updateGeneralSettings } from "@/stores/settings";
+import { touchScreen } from "@/lib/platform";
 
 type MenuEntry = { item: NodeMenuItem; parentId: string; depth: number; siblings: NodeMenuItem[]; index: number; path: string[] };
 type MenuColumn = { id: string; depth: number; label: string; items: NodeMenuItem[] };
@@ -137,7 +147,6 @@ const nodeIcons: Record<string, Component> = {
   "remote-videoNode": IconVideo,
   "remote-audioNode": IconMusic,
   "remote-audioGenerationNode": IconMusicBolt,
-  "remote-director3dNode": IconCube3dSphere,
   "remote-imageGenerationNode": IconPhotoAi,
   "remote-videoGenerationNode": IconCameraAi,
 };
@@ -175,7 +184,7 @@ const menuEntries = computed(() => {
 const editing = computed(() => menuEntries.value.find(entry => entry.item.id === editingId.value));
 const originalName = computed(() => installedNodes.value.find(node => node.type === editing.value?.item.type)?.label ?? "");
 const menuColumns = computed(() => {
-  const columns: MenuColumn[] = [{ id: "", depth: 1, label: "Thêm node", items: menuItems.value }];
+  const columns: MenuColumn[] = [{ id: "", depth: 1, label: "添加节点", items: menuItems.value }];
   for (const id of openGroups.value) {
     const item = columns.at(-1)!.items.find(item => item.id === id);
     if (!item?.children || columns.length === 3) break;
@@ -280,6 +289,13 @@ function moveEntry(entry: MenuEntry, parentId: string, index: number) {
   saveMenu();
 }
 
+// ACT: 触屏不能依赖原生拖放，只补同级上移、下移；移入或移出子菜单仍用拖动，后续可加「移到…」目标选择。
+function shiftItem(item: NodeMenuItem, offset: -1 | 1) {
+  const entry = menuEntries.value.find(entry => entry.item.id === item.id);
+  const index = entry ? entry.index + (offset > 0 ? 2 : -1) : -1;
+  if (entry && index >= 0 && index <= entry.siblings.length) moveEntry(entry, entry.parentId, index);
+}
+
 function saveMenu() {
   updateGeneralSettings({ nodeMenu: serializeNodeMenu(menuItems.value, installedTypes.value) });
 }
@@ -293,8 +309,8 @@ function addGroup(parentId: string) {
   const parent = menuEntries.value.find(entry => entry.item.id === parentId);
   if (parentId && (!parent?.item.children || parent.depth >= 2)) return;
   const labels = new Set(menuEntries.value.filter(entry => entry.item.children).map(entry => entry.item.label));
-  let label = "Nhóm mới";
-  for (let index = 2; labels.has(label); index++) label = `Nhóm mới ${index}`;
+  let label = "新分组";
+  for (let index = 2; labels.has(label); index++) label = `新分组 ${index}`;
   const group = { id: `group:${crypto.randomUUID()}`, label, hidden: false, children: [] };
   (parent?.item.children ?? menuItems.value).push(group);
   selectItem(group);
@@ -307,7 +323,7 @@ function renameItem() {
   if (!item) return;
   const label = itemName.value.trim();
   if (!item.type && !label) {
-    ElMessage.warning("Tên nhóm không được để trống");
+    ElMessage.warning("分组名称不能为空");
     itemName.value = item.label;
     return;
   }
@@ -356,12 +372,12 @@ async function loadNodes() {
     });
     if (request !== loadRequest) return;
     if (data.code !== 200 || !Array.isArray(data.data) || data.data.some(node => !node || typeof node.name !== "string" || !/^[a-z][a-zA-Z0-9]*$/.test(node.name))) {
-      throw new Error("Danh sách node có định dạng không hợp lệ");
+      throw new Error("节点列表格式错误");
     }
     installedNodes.value = data.data.map(node => ({ type: `remote-${node.name}`, label: typeof node.displayName === "string" && node.displayName ? node.displayName : node.name, enabled: node.enabled !== false }));
     loadError.value = "";
   } catch {
-    if (request === loadRequest) loadError.value = "Đọc danh sách node thất bại, vui lòng thử lại. Cấu hình menu đã lưu vẫn được giữ.";
+    if (request === loadRequest) loadError.value = "节点列表读取失败，请重试。已保存的菜单配置仍会保留。";
   } finally {
     if (request === loadRequest) loading.value = false;
   }
@@ -466,6 +482,7 @@ onBeforeUnmount(() => {
           }
           &:hover, &:focus-within, &.editingItem {
             .itemSelect { padding-right: 76px; }
+            &.touchRow .itemSelect { padding-right: 136px; }
             .submenuArrow { opacity: 0; }
             .rowActions { background: var(--el-fill-color); }
             .rowActions .rowAction { opacity: 1; pointer-events: auto; }
@@ -530,6 +547,7 @@ onBeforeUnmount(() => {
               transition: opacity 0.12s, background 0.12s;
 
               &.isHidden { opacity: 1; pointer-events: auto; color: var(--el-text-color-placeholder); }
+              &:disabled, &:disabled:hover { color: var(--el-text-color-disabled); background: transparent; cursor: not-allowed; }
               &:hover, &:focus-visible { color: var(--el-color-primary); background: var(--el-fill-color-dark); }
               &.deleteButton:hover, &.deleteButton:focus-visible { color: var(--el-color-danger); background: var(--el-color-danger-light-9); }
             }

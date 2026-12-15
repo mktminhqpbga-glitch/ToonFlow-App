@@ -1,9 +1,8 @@
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.lazy";
 import { anthropicMessagesApi } from "@earendil-works/pi-ai/api/anthropic-messages.lazy";
-import type { AssistantMessage, Context, Model } from "@earendil-works/pi-ai";
+import type { AssistantMessage, Context, Model, Tool } from "@earendil-works/pi-ai";
 import { z } from "zod";
-import { chromeTextModels } from "@/utils/aiChrome";
 import { readReference } from "@/utils/media/generation";
 import { createFileTransport, getUnsupportedFileText, type FileProvider } from "@/utils/ai/files";
 import { getRequestFiles } from "@/utils/ai/requestFiles";
@@ -14,25 +13,15 @@ import { readDocument } from "@/utils/documents";
 import { getConfiguredProviders, getModelLimits, getModelReasoning, getProviderBaseUrl, providerSchema } from "@/utils/ai/provider";
 import { modelGateway, requireDirectModelAccess } from "@/utils/multiTenant/gateway";
 import { createBillingUsageTracker } from "@/utils/ai/billingUsage";
-import { assertProviderAvailable } from "@/lib/retiredProviders";
-import { getMac2ApiTextProvider, mac2ApiTextProviderId, isMac2ApiChatOnly, assertMac2ApiTextContext, mac2ApiTextPayload, mac2ApiTextHttpError, isDuplicateMuseText } from "@/utils/mac2Api/text";
+import { providerSdkAuth } from "@/utils/ai/providerAuth";
 
 export { fetchProviderModels } from "@/utils/ai/models";
 export { accountProviderSchema, getAccountProvider, getAccountToken, getConfiguredProviders, getModelLimits, getModelReasoning, providerSchema, reasoningEffortsSchema } from "@/utils/ai/provider";
 
 export async function getConfiguredModel(providerId: string, modelId: string) {
-  assertProviderAvailable(providerId);
   const execution = modelGateway.enabled() ? await modelGateway.resolve("text", providerId, modelId) : undefined;
-  if (execution) assertProviderAvailable(execution.route.providerId);
   const resolved = execution?.upstream;
-  if (!execution && providerId === "muse2Api" && getConfiguredProviders().some(item => isDuplicateMuseText(item, modelId))) {
-    providerId = mac2ApiTextProviderId; // Same credential and wire model; never fall back to a different AI.
-  }
-  const shared = !execution && providerId === mac2ApiTextProviderId ? await getMac2ApiTextProvider(true) : undefined;
-  if (!execution && providerId === mac2ApiTextProviderId && !shared?.models.some(model => model.id === modelId)) {
-    throw Object.assign(new Error("Model mac2API chưa sẵn sàng hoặc chưa được cấp quyền. Kiểm tra Cài đặt → Kết nối mac2API; chưa gửi yêu cầu AI."), { status: 503 });
-  }
-  const parsed = providerSchema.safeParse(resolved?.provider ?? shared ?? getConfiguredProviders().find(item => item?.id === providerId));
+  const parsed = providerSchema.safeParse(resolved?.provider ?? getConfiguredProviders().find(item => item?.id === providerId));
   if (!parsed.success) {
     const official = providerId.toLowerCase() === "toonflow";
     throw Object.assign(new Error(official ? "请先登录 Toonflow 账号并刷新供应商" : "请先在设置中配置模型供应商"), { status: official ? 401 : 400 });
@@ -54,25 +43,19 @@ export type ConfiguredModel = Awaited<ReturnType<typeof getConfiguredModel>>;
 
 export async function listAiModels() {
   if (modelGateway.enabled()) return modelGateway.catalog(["text"]);
-  const shared = await getMac2ApiTextProvider();
-  const providers = getConfiguredProviders().filter(item => item?.id !== mac2ApiTextProviderId);
-  const duplicateMuse = providers.some(item => isDuplicateMuseText(item, "muse/text"));
-  const installedModels = [...providers, ...(shared ? [shared] : [])].flatMap(item => {
+  return getConfiguredProviders().flatMap(item => {
     const parsed = providerSchema.extend({ id: z.string().min(1), label: z.string() }).safeParse(item);
     if (!parsed.success) return [];
     const provider = parsed.data;
-    return provider.models.filter(model => model.id.trim() && !isDuplicateMuseText(item, model.id)).map(model => {
+    return provider.models.filter(model => model.id.trim()).map(model => {
       const limits = getModelLimits(provider.id, model);
       return {
         providerId: provider.id, providerLabel: provider.label, protocol: provider.protocol, modelId: model.id, label: model.label,
-        ...(isMac2ApiChatOnly(provider.id) ? { supportsAgent: false } : {}),
-        ...(provider.id === mac2ApiTextProviderId && model.id === "muse/text" && duplicateMuse ? { legacyProviderIds: ["muse2Api"] } : {}),
         contextWindow: limits.contextWindow, maxOutputTokens: limits.maxTokens,
         reasoningLevels: getModelReasoning(provider.id, model, provider.protocol).reasoningLevels,
       };
     });
   });
-  return [...installedModels, ...chromeTextModels()];
 }
 
 export function publicAiMessage(configured: ConfiguredModel, message: AssistantMessage, usageKnown = true) {
@@ -161,6 +144,47 @@ export function referenceContent(protocol: string, prompt: string, references: A
   return content;
 }
 
+const jsonValueSchema = JSON.stringify({ anyOf: [
+  { type: "string" }, { type: "number" }, { type: "boolean" }, { type: "null" },
+  { type: "array", items: {} }, { type: "object", propertyNames: { type: "string" }, additionalProperties: {} },
+] });
+
+function stripRefs(value: unknown, refs: Set<unknown>): unknown {
+  if (Array.isArray(value)) return value.map(item => stripRefs(item, refs));
+  if (typeof value !== "object" || value === null) return value;
+  return Object.fromEntries(Object.entries(value).flatMap(([key, item]) => {
+    if (key === "$ref" && refs.has(item)) return [];
+    const next = stripRefs(item, refs);
+    // draft-07 带说明的引用写成 allOf:[{$ref}]，去掉引用后整项等价于任意值。
+    return key === "allOf" && JSON.stringify(next) === "[{}]" ? [] : [[key, next]];
+  }));
+}
+
+// ACT: z.json() 生成递归 $ref，部分本地引擎（如 LM Studio 的 llama.cpp）按参数拆分 schema 后无法解析根定义。
+// 仅把与 z.json() 输出逐字一致的“任意 JSON 值”定义替换为等价的 {}；其他递归结构保持原样，Zod 输出格式变化时不再匹配并原样发送。
+export function portableTools(tools?: Tool[]) {
+  return tools?.map(tool => {
+    const refs = new Set<string>();
+    for (const key of ["$defs", "definitions"]) {
+      const definitions = (tool.parameters as Record<string, unknown>)[key];
+      if (typeof definitions !== "object" || definitions === null) continue;
+      for (const [name, definition] of Object.entries(definitions)) {
+        const ref = `#/${key}/${name}`;
+        if (JSON.stringify(stripRefs(definition, new Set([ref]))) === jsonValueSchema) refs.add(ref);
+      }
+    }
+    if (!refs.size) return tool;
+    const parameters = stripRefs(tool.parameters, refs) as Record<string, Record<string, unknown> | undefined>;
+    for (const key of ["$defs", "definitions"]) {
+      const definitions = parameters[key];
+      if (!definitions) continue;
+      for (const name of Object.keys(definitions)) if (refs.has(`#/${key}/${name}`)) delete definitions[name];
+      if (!Object.keys(definitions).length) delete parameters[key];
+    }
+    return { ...tool, parameters: parameters as unknown as Tool["parameters"] };
+  });
+}
+
 export function streamAi(
   configured: ConfiguredModel,
   context: Context,
@@ -168,18 +192,9 @@ export function streamAi(
   references: Awaited<ReturnType<typeof readAiReferences>> = [],
 ) {
   const { provider, model: configuredModel, baseUrl } = configured;
-  const actualProviderId = configured.route?.providerId ?? configured.publicProviderId;
-  const isMuse2Api = actualProviderId === "muse2Api";
-  const isMac2ApiText = actualProviderId === mac2ApiTextProviderId;
-  if (isMac2ApiText) {
-    assertMac2ApiTextContext(context);
-    if (references.some(ref => ref.dataType !== "STRING")) throw new Error("Model mac2API chỉ nhận văn bản; chưa gửi yêu cầu AI.");
-  }
-  const isGeminiApi = (configured.route?.providerId ?? configured.publicProviderId) === "gemini";
-  const isGeminiWebToApi = (configured.route?.providerId ?? configured.publicProviderId) === "geminiWebToApi";
   const model: Model<typeof provider.protocol> = {
     id: configuredModel.id, name: configuredModel.label, provider: "toonflow", api: provider.protocol, baseUrl,
-    reasoning: false, input: isMac2ApiText ? ["text"] : ["text", "image"],
+    reasoning: false, input: ["text", "image"],
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     contextWindow: configuredModel.contextWindow,
     maxTokens: configuredModel.maxOutputTokens,
@@ -196,21 +211,17 @@ export function streamAi(
       // ACT: 对外只留逻辑身份；同一路由版本进入 SDK 时恢复内部身份，避免工具循环误判跨模型而丢弃推理签名。
       ? { ...message, provider: model.provider, model: model.id } : message),
   } : context;
-  const stream = aiApis[provider.protocol].streamSimple(model, requestContext, {
-    apiKey: provider.apiKey,
-    headers: provider.headers,
+  let upstreamStatus: number | undefined;
+  const stream = aiApis[provider.protocol].streamSimple(model, { ...requestContext, tools: portableTools(context.tools) }, {
+    ...providerSdkAuth(provider),
     signal,
     ...(configured.route ? { maxTokens: configuredModel.maxOutputTokens } : {}),
     // 此入口没有 AgentSession，仅重试尚未交付响应的请求，已输出的流不能直接拼接重放。
-    maxRetries: configured.route || isMuse2Api || isMac2ApiText || isGeminiApi || isGeminiWebToApi ? 0 : 3,
+    maxRetries: configured.route ? 0 : 3,
     fetch: Object.assign(async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
       if (!configured.execution) requireDirectModelAccess();
-      if (!isMac2ApiText) return files.fetch(input, init);
-      const response = await files.fetch(input, { ...init, redirect: "error" });
-      if (!response.ok) {
-        await response.body?.cancel();
-        return Response.json({ error: { message: mac2ApiTextHttpError(response.status), type: "mac2api_error" } }, { status: response.status });
-      }
+      const response = await files.fetch(input, init);
+      upstreamStatus = response.ok ? undefined : response.status;
       return response;
     }, files.fetch),
     onPayload: async (payload) => {
@@ -228,14 +239,6 @@ export function streamAi(
           ] }
           : message) };
       }
-      if (isMuse2Api && (getRequestFiles(body).length || context.tools?.length)) {
-        throw new Error("Muse2API vip0014 hiện chỉ hỗ trợ chat văn bản, không hỗ trợ ảnh đính kèm hoặc gọi công cụ. Tạo ảnh/video qua model media Muse2API.");
-      }
-      if (isMac2ApiText) {
-        const request = mac2ApiTextPayload(body, configuredModel.id);
-        if (Buffer.byteLength(JSON.stringify(request), "utf8") > 8 * 1024 * 1024) throw new Error("Nội dung văn bản mac2API vượt giới hạn 8 MiB.");
-        return request;
-      }
       await files.prepare(body);
       const imageBytes = getRequestFiles(body).filter(file => file.mimeType.toLowerCase().startsWith("image/")).reduce((sum, file) => sum + file.inlineBytes, 0);
       if (imageBytes > (provider.maxRequestImageBytes ?? 20 * 1024 * 1024)
@@ -249,5 +252,6 @@ export function streamAi(
     billingUsage: usageTracker.usage,
     upstreamSubmitted: usageTracker.submitted,
     upstreamRejected: usageTracker.rejected,
+    upstreamStatus: () => upstreamStatus,
   });
 }

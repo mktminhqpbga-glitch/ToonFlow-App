@@ -2,26 +2,17 @@ import { t, translateMessage } from "@/lib/i18n";
 import { mkdir, readFile, realpath, stat, unlink } from "@toonflow/file";
 import { join, relative } from "node:path";
 import { createHash } from "node:crypto";
-import { mediaProviders, type Provider, type ProviderTaskData } from "@toonflow/providers";
+import { aspectRatioPattern, getQuoteTotal, resolveImageSettings, type Provider, type ProviderTaskData } from "@toonflow/providers";
 import type { GeneratedMedia, MediaGenerationRequest, MediaModel, MediaReference } from "@toonflow/tools-scaffold/runtime";
 import conf from "@/utils/conf";
 import { getAccountProvider } from "@/utils/ai/provider";
-import { createMediaTools, getMediaProvider, isLegacyGeminiPreflightFailure, listMediaProviders, loadMediaProviderSource } from "@/utils/media/provider";
+import { getMediaProvider, listMediaProviders, loadMediaProviderSource } from "@/utils/media/provider";
 import { lockWorkspaceFiles, resolveWorkspacePath, writeWorkspaceFile } from "@/utils/workspace/files";
 import { beginGeneration, getProviderPrice } from "@/utils/media/billing";
 import { detectMimeType, readPriceReference } from "@/utils/media/priceReference";
 import { modelGateway } from "@/utils/multiTenant/gateway";
-import { chromeModels, runTask } from "@/utils/aiChrome";
-import { readReferences } from "@/utils/aiChrome/files";
-import { providerForChromeModel } from "@/utils/aiChrome/protocol";
-import { assertProviderAvailable } from "@/lib/retiredProviders";
-import { isMac2ApiProvider, imageMimeTypes, mac2ApiProviders, maxLegacyReferenceBytes } from "@/utils/mac2Api/contract";
-import { discoverMac2Api, getConnection } from "@/utils/mac2Api/connection";
-import { generateMac2Api, Mac2ApiRejected, resumeMac2Api } from "@/utils/mac2Api/tasks";
 
 const maxMediaSize = 100 * 1024 * 1024;
-const museImageOutputSizes = new Map([["1K", 1024], ["2K", 2048], ["4K", 4096]]);
-const mediaTools = createMediaTools();
 export type MediaGenerationCheckpoint = {
   providerData?: ProviderTaskData;
   assets?: Extract<MediaAsset, { type: "url" }>[];
@@ -69,70 +60,25 @@ function imageOptions(value: unknown, pattern: RegExp) {
   return Array.isArray(value) ? [...new Set(value.filter((item): item is string => typeof item === "string" && item.length <= 64 && item === item.trim() && pattern.test(item)))] : undefined;
 }
 
-function hasMuseImageOutputSizes(providerId: string, modelId: string) {
-  return (providerId === "muse2Api" && modelId === "muse-image") || (providerId === "mac2ApiMuse" && modelId === "muse/image");
-}
-
 export async function listMediaModels(): Promise<MediaModel[]> {
   if (modelGateway.enabled()) return modelGateway.catalog(["image", "video", "audio"]);
   const installedProviders = await listMediaProviders();
-  const configs = record(conf.get("settings", {}).mediaProviderConfigs);
   installedProviders.sort((left, right) => Number(right.id === "toonflow") - Number(left.id === "toonflow"));
-  const installedModels = installedProviders.filter(provider => provider.id !== "toonflow" || !!getAccountProvider()).flatMap(provider => {
-    const config = record(configs[provider.id]);
-    const secrets = provider.rules.filter(rule => typeof rule.field === "string" && (record(rule.props).type === "password" || rule.field === "apiKey"));
-    const configured = !secrets.length || secrets.some(rule => {
-      const value = config[rule.field as string] ?? rule.value;
-      return typeof value === "string" && !!value.trim();
-    });
-    return provider.models.flatMap(model => {
-      if (model.type !== "image" && model.type !== "video" && model.type !== "audio") return [];
-      const builtIn = (mediaProviders as readonly Provider[]).find(item => item.id === provider.id)?.models.find(item => item.id === model.id);
-      const imageSizes = imageOptions(Array.isArray(model.imageSizes) ? model.imageSizes : builtIn?.imageSizes, /^[^\u0000-\u001f\u007f]+$/);
-      const localImageSizing = model.type === "image" && hasMuseImageOutputSizes(provider.id, model.id);
-      return [{
-        providerId: provider.id,
-        providerLabel: provider.id === "geminiWebToApi" ? "Gemini Web To API riêng · cổng 4981 (cũ)" : provider.label,
-        modelId: model.id,
-        label: provider.id === "geminiWebToApi" ? `${model.label} · cổng 4981` : model.label,
-        type: model.type,
-        configured,
-        supportsPrice: "supportsPrice" in provider && provider.supportsPrice === true,
-        rules: model.rules,
-        mode: model.mode, durationResolutionMap: model.durationResolutionMap, audio: model.audio,
-        ...(model.type === "audio" ? { voices: model.voices } : {}),
-        ...(model.type === "image" ? {
-          imageSizes: localImageSizing ? [...new Set(["auto", ...museImageOutputSizes.keys(), ...(imageSizes ?? [])])] : imageSizes,
-          ...(localImageSizing ? { localImageSizing } : {}),
-        } : {}),
-        ...(model.type !== "audio" ? {
-          imageRatios: imageOptions(Array.isArray(model.imageRatios) ? model.imageRatios : builtIn?.imageRatios, /^[1-9]\d{0,3}:[1-9]\d{0,3}$/),
-        } : {}),
-      } as MediaModel];
-    });
-  });
-  const models = await Promise.all(installedModels.map(async model => {
-    const { providerId } = model;
-    if (!isMac2ApiProvider(providerId)) return model;
-    const connection = getConnection(providerId);
-    if (!connection) return undefined;
-    const discovery = await discoverMac2Api(connection);
-    if (!discovery.modelIds.includes(model.modelId)) return undefined;
-    const capability = discovery.capabilities?.models.find(item => item.id === model.modelId && item.type === model.type
-      && item.provider === mac2ApiProviders[providerId].upstream);
-    if (discovery.capabilities && !capability) return undefined;
-    const modes = capability?.modes?.map(mode => mode.startsWith("imageReference:") ? [mode] : mode);
-    // ACT: mac2API Muse Video dùng âm thanh mặc định, không có công tắc tắt âm thanh.
-    // Nhà cung cấp cài riêng có thể khai báo "optional", nên chuẩn hóa ở catalog của host.
-    return { ...model, configured: capability?.ready ?? true, mode: modes ?? model.mode,
-      ...(providerId === "mac2ApiMuse" && model.modelId === "muse/video" ? { audio: true } : {}),
-      referenceLimits: {
-        maxReferences: capability?.maxReferences ?? (model.providerId === "mac2ApiMuse" ? 4 : 1),
-        maxReferenceBytes: capability?.maxReferenceBytes ?? maxLegacyReferenceBytes,
-        allowedMimeTypes: capability?.allowedMimeTypes ?? imageMimeTypes,
-      } };
+  // ACT: 模型能力以已安装源码为准，读取目录不请求在线预设；旧源码需更新后才能获得新增能力。
+  return installedProviders.filter(provider => provider.id !== "toonflow" || !!getAccountProvider()).flatMap(provider => provider.models.flatMap(model => {
+    if (model.type !== "image" && model.type !== "video" && model.type !== "audio") return [];
+    return [{
+      providerId: provider.id, providerLabel: provider.label, modelId: model.id, label: model.label, type: model.type,
+      supportsPrice: "supportsPrice" in provider && provider.supportsPrice === true,
+      rules: model.rules,
+      mode: model.mode, durationResolutionMap: model.durationResolutionMap, audio: model.audio,
+      ...(model.type === "audio" ? { voices: model.voices } : {}),
+      ...(model.type === "image" ? {
+        imageSizes: imageOptions(model.imageSizes, /^[^\u0000-\u001f\u007f]+$/),
+        imageRatios: imageOptions(model.imageRatios, aspectRatioPattern),
+      } : {}),
+    } as MediaModel];
   }));
-  return [...models.filter(model => model !== undefined), ...chromeModels()] as MediaModel[];
 }
 
 export async function readReference(cwd: string, reference: MediaReference, mediaType: string, signal?: AbortSignal): Promise<Extract<MediaInput, { type: "base64" }>> {
@@ -201,20 +147,6 @@ async function assetBytes(asset: MediaAsset, mediaType: "image" | "video" | "aud
   return { bytes, mimeType };
 }
 
-async function resizeImageOutput(content: Awaited<ReturnType<typeof assetBytes>>, edge: number, signal?: AbortSignal) {
-  signal?.throwIfAborted();
-  const input = { ...content, type: "binary" as const, data: content.bytes };
-  const { width, height } = await mediaTools.inspectImage(input);
-  if (Math.max(width, height) === edge) return content;
-  signal?.throwIfAborted();
-  const output = await mediaTools.resizeImage(input, width >= height ? { width: edge } : { height: edge });
-  signal?.throwIfAborted();
-  if (output.type !== "binary" || !output.data.byteLength || output.data.byteLength > maxMediaSize) {
-    invalid("Không thể đổi độ phân giải ảnh hoặc tệp kết quả vượt 100 MB.");
-  }
-  return { bytes: output.data, mimeType: output.mimeType };
-}
-
 function resumableAssets(assets: MediaAsset[], mediaType: "image" | "video" | "audio") {
   for (const asset of assets) {
     if (!asset || asset.mediaType !== mediaType || !["url", "base64", "binary"].includes(asset.type)) invalid("供应商返回的媒体类型不正确");
@@ -226,24 +158,20 @@ function resumableAssets(assets: MediaAsset[], mediaType: "image" | "video" | "a
   }) : undefined;
 }
 
-export function supportsVideoReferenceOrder(providerId: string) {
-  return ["toonflow", "apiMart", "metaso", "compshare", "muse2Api"].includes(providerId) || isMac2ApiProvider(providerId);
-}
-
-async function prepareRequest<T>(directory: string | undefined, mediaType: "image" | "video" | "audio", request: MediaGenerationRequest,
+async function prepareRequest<T>(directory: string | undefined, mediaType: "image" | "video" | "audio", request: MediaGenerationRequest & { quality?: string },
   read: (cwd: string, reference: MediaReference, type: string, signal?: AbortSignal) => Promise<T>, signal?: AbortSignal) {
   // ACT: 仅向已适配引用映射的内置供应商传递，其他第三方适配器仍接收原有公共参数。
-  const referenceOrder = mediaType === "video" && supportsVideoReferenceOrder(request.providerId) ? request.referenceOrder : undefined;
+  const referenceOrder = mediaType === "video" && ["toonflow", "apiMart", "metaso", "compshare"].includes(request.providerId) ? request.referenceOrder : undefined;
   if (referenceOrder) {
     const media = { image: request.images, video: request.videos, audio: request.audios };
     for (const [index, reference] of referenceOrder.entries()) {
       const available = reference.type === "text" || ("index" in reference
         ? Number.isSafeInteger(reference.index) && reference.index >= 0 && !!media[reference.type]?.[reference.index]
         : !!request[reference.type]);
-      if (!available) invalid(t`参考 ${index + 1} 指向的素材不存在，请重新选择引用`);
+      if (!available) invalid(`参考 ${index + 1} 指向的素材不存在，请重新选择引用`);
     }
     for (const match of request.prompt.matchAll(/\{\{ref (\d+)\}\}/g)) {
-      if (!referenceOrder[Number(match[1]) - 1]) invalid(t`引用标记 ${match[0]} 没有对应素材，请重新选择引用`);
+      if (!referenceOrder[Number(match[1]) - 1]) invalid(`引用标记 ${match[0]} 没有对应素材，请重新选择引用`);
     }
   }
   const references = async (items: MediaReference[] | undefined, type: string) => {
@@ -259,7 +187,7 @@ async function prepareRequest<T>(directory: string | undefined, mediaType: "imag
     type: "audio" as const, model: request.modelId, text: request.prompt, images, audios: await references(request.audios, "audio"), other: request.other,
     voice: request.voice, speed: request.speed, volume: request.volume, pitch: request.pitch, language: request.language, format: request.format, sampleRate: request.sampleRate,
   };
-  if (mediaType === "image") return { type: "image" as const, model: request.modelId, prompt: request.prompt, images, ratio: request.ratio, size: request.size, other: request.other };
+  if (mediaType === "image") return { type: "image" as const, model: request.modelId, prompt: request.prompt, images, ratio: request.ratio, size: request.size, quality: request.quality, other: request.other };
   return {
     type: "video" as const, model: request.modelId, prompt: request.prompt, images, other: request.other,
     ...(referenceOrder ? { referenceOrder } : {}),
@@ -273,16 +201,16 @@ async function prepareRequest<T>(directory: string | undefined, mediaType: "imag
 async function configuredProvider(request: MediaGenerationRequest, mediaType: "image" | "video" | "audio", signal?: AbortSignal, directory?: string,
   saveTaskData?: (data: ProviderTaskData) => Promise<void>, resume = false, modelRouteCipher?: string) {
   if (modelGateway.enabled() || modelRouteCipher) {
-    const { upstream, route } = await modelGateway.resolve(mediaType, request.providerId, request.modelId, modelRouteCipher, request);
-    assertProviderAvailable(route.providerId);
+    const { upstream } = await modelGateway.resolve(mediaType, request.providerId, request.modelId, modelRouteCipher, request);
     const provider = await loadMediaProviderSource(upstream.source, upstream.config, signal, undefined, directory, saveTaskData, upstream.cloud);
-    return { provider, request: { ...request, providerId: provider.id, modelId: upstream.upstreamModelId } };
+    const input = { ...request, providerId: provider.id, modelId: upstream.upstreamModelId };
+    return { provider, request: mediaType === "image" && !resume ? resolveImageSettings(provider.models.find(model => model.id === input.modelId), input) : input };
   }
   const info = await getMediaProvider(request.providerId);
   if (!resume && !info.models.some(model => model.id === request.modelId && model.type === mediaType)) invalid("所选媒体模型不存在或类型不匹配，请重新选择");
   const configurations = record(conf.get("settings", {}).mediaProviderConfigs);
   const provider = await loadMediaProviderSource(info.source, record(configurations[info.id]), signal, undefined, directory, saveTaskData);
-  return { provider, request };
+  return { provider, request: mediaType === "image" && !resume ? resolveImageSettings(info.models.find(model => model.id === request.modelId), request) : request };
 }
 
 async function preparePriceRequest(directory: string | undefined, mediaType: "image" | "video" | "audio", request: MediaGenerationRequest, signal?: AbortSignal) {
@@ -300,21 +228,20 @@ async function preparePriceRequest(directory: string | undefined, mediaType: "im
   }
 }
 
-export async function getMediaPrice(directory: string | undefined, mediaType: "image" | "video" | "audio", request: MediaGenerationRequest, signal?: AbortSignal) {
+export async function getMediaPrice(directory: string | undefined, mediaType: "image" | "video" | "audio", request: MediaGenerationRequest, signal?: AbortSignal, fresh = false, videoDurations?: number[]) {
   signal?.throwIfAborted();
-  assertProviderAvailable(request.providerId);
-  if (request.providerId === "aiChrome" && !modelGateway.enabled()) return null;
-  if (isMac2ApiProvider(request.providerId) && !modelGateway.enabled()) return null;
   if (modelGateway.enabled()) {
     const quote = await modelGateway.quoteRequest(mediaType, request.providerId, request.modelId, request);
-    const maximum = `${quote.amount} ${quote.currency}`;
-    return { ...quote, price: maximum, maximum, tips: translateMessage("平台售价，按实际用量结算") };
+    return { ...quote, price: `${quote.amount} ${quote.currency}`, tips: translateMessage("平台售价，按实际用量结算"), totalAmount: getQuoteTotal(quote.amount) };
   }
-  const { provider } = await configuredProvider(request, mediaType, signal, directory);
+  const { provider, request: upstreamRequest } = await configuredProvider(request, mediaType, signal, directory);
   if (!provider.getPrice) return null;
-  const prepared = await preparePriceRequest(directory, mediaType, request, signal);
+  const prepared = await preparePriceRequest(directory, mediaType, upstreamRequest, signal);
   signal?.throwIfAborted();
-  return getProviderPrice(provider, prepared);
+  // 参考视频提交前会被截取时，按截取后的时长估价，不超过文件实际时长。
+  if (prepared.type === "video" && videoDurations) prepared.videos = prepared.videos?.map((video, index) => videoDurations[index] === undefined ? video
+    : { ...video, duration: Math.min(video.duration ?? Infinity, videoDurations[index]) });
+  return getProviderPrice(provider, prepared, fresh);
 }
 
 export async function generateMedia(
@@ -331,9 +258,7 @@ export async function generateMedia(
     return await executeMedia(cwd, mediaType, request, signal, task, () => { submitted = true; });
   } catch (cause) {
     // ACT: 仅宿主确认尚未调用供应商的异常证明未提交；供应商错误码不能伪造此证据。
-    if (submitted && !(request.providerId === "geminiWebToApi" && !task?.resume
-      && !checkpoint?.providerData && checkpoint?.assetCount === undefined
-      && isLegacyGeminiPreflightFailure(cause))) throw cause;
+    if (!task?.modelRouteCipher || submitted) throw cause;
     const failure = cause instanceof Error ? cause : new Error(String(cause));
     notSubmittedFailures.add(failure);
     throw failure;
@@ -351,13 +276,6 @@ async function executeMedia(
   signal?.throwIfAborted();
   if (!request.prompt.trim()) invalid("请输入生成提示词");
   const modelRouteCipher = task?.modelRouteCipher;
-  const museOutput = mediaType === "image" && !modelRouteCipher && hasMuseImageOutputSizes(request.providerId, request.modelId);
-  const outputEdge = museOutput ? museImageOutputSizes.get(request.size ?? "") : undefined;
-  const providerRequest = outputEdge || (museOutput && request.size === "auto") ? {
-    ...request,
-    size: undefined,
-    ...(outputEdge ? { prompt: `${request.prompt}\n\nĐộ phân giải ảnh mong muốn: ${request.size} (cạnh dài ${outputEdge} px).` } : {}),
-  } : request;
   const directory = await realpath(cwd);
   const outputDirectory = request.outputDirectory ?? "assets/generated";
   await resolveWorkspacePath(directory, outputDirectory, true);
@@ -378,7 +296,6 @@ async function executeMedia(
   if (checkpoint?.assetCount && saved.size === checkpoint.assetCount && [...saved.keys()].every(index => index >= 0 && index < checkpoint.assetCount!)) {
     return Array.from({ length: checkpoint.assetCount }, (_, index) => saved.get(index)!);
   }
-  assertProviderAvailable(request.providerId);
   let finish = () => {};
   const resumeAssets = async () => {
     const { provider } = await configuredProvider(request, mediaType, signal, directory, data => task!.save({ providerData: data }), true, modelRouteCipher);
@@ -394,64 +311,10 @@ async function executeMedia(
   try {
     signal?.throwIfAborted();
     let assets: MediaAsset[] | undefined;
-    if (isMac2ApiProvider(request.providerId)) {
-      if (!task || mediaType === "audio" || modelGateway.enabled() || modelRouteCipher) {
-        invalid("mac2API cần tác vụ có lưu tiến độ trong MacFlow độc lập.");
-      }
-      await getMediaProvider(request.providerId);
-      const save = async (data: ProviderTaskData) => {
-        await task.save({ providerData: data });
-        markSubmitted();
-      };
-      if (task.resume) {
-        if (!checkpoint?.providerData) invalid("Chưa có mã yêu cầu mac2API để kiểm tra.");
-        assets = await resumeMac2Api(checkpoint.providerData, task.taskId, save, signal);
-      } else {
-        if (checkpoint?.providerData) invalid("Tác vụ đã có mã yêu cầu. Hãy dùng Khôi phục để tra cứu.");
-        const parameters = await prepareRequest(directory, mediaType, providerRequest, readReference, signal);
-        if (parameters.type === "audio") invalid("mac2API không hỗ trợ tác vụ âm thanh.");
-        try {
-          assets = await generateMac2Api(request.providerId, mediaType, task.taskId, parameters, save, signal);
-        } catch (cause) {
-          if (cause instanceof Mac2ApiRejected) notSubmittedFailures.add(cause);
-          throw cause;
-        }
-      }
-    } else if (request.providerId === "aiChrome") {
-      if (modelGateway.enabled() || modelRouteCipher || !task || !providerForChromeModel(request.modelId)
-        || request.modelId === "museImage" && mediaType !== "image") invalid("AI chrome cần tác vụ bền vững ở chế độ độc lập và mô hình hợp lệ.");
-      if (task.resume || checkpoint?.providerData) invalid("Tác vụ Chrome đã gián đoạn; kiểm tra tab trước khi chủ động tạo yêu cầu mới.");
-      const references = [
-        ...(request.images ?? []).map((ref, index) => ({ ...ref, key: `image:${index}`, label: `Image ${index + 1}` })),
-        ...(request.firstFrame ? [{ ...request.firstFrame, key: "firstFrame", label: "First frame" }] : []),
-        ...(request.lastFrame ? [{ ...request.lastFrame, key: "lastFrame", label: "Last frame" }] : []),
-        ...(request.videos ?? []).map((ref, index) => ({ ...ref, key: `video:${index}`, label: `Video ${index + 1}` })),
-        ...(request.audios ?? []).map((ref, index) => ({ ...ref, key: `audio:${index}`, label: `Audio ${index + 1}` })),
-      ];
-      const excluded = new Set(["providerId", "modelId", "prompt", "outputDirectory", "images", "videos", "audios", "firstFrame", "lastFrame"]);
-      const specification = Object.fromEntries(Object.entries(request).filter(([key]) => !excluded.has(key)));
-      if (request.referenceOrder) specification.referenceBindings = request.referenceOrder.map((ref, index) => {
-        const marker = `{{ref ${index + 1}}}`;
-        if (ref.type === "text") return { marker, source: "Text already included in the prompt" };
-        const key = "index" in ref ? `${ref.type}:${ref.index}` : ref.type;
-        const position = references.findIndex(file => file.key === key);
-        if (position < 0) invalid(`Tham chiếu ${marker} không có tệp tương ứng. Chưa gửi sang Chrome.`);
-        return { marker, attachment: position + 1, source: references[position]!.label };
-      });
-      const files = await readReferences(directory, references, signal);
-      const chromeTabId = record(request.other).chromeTabId;
-      if (chromeTabId !== undefined && (!Number.isSafeInteger(chromeTabId) || (chromeTabId as number) < 0))
-        invalid("ID tab AI Chrome không hợp lệ; hãy chọn lại tab từ menu của node.");
-      const output = await runTask({ id: task.taskId, kind: mediaType, modelId: request.modelId,
-        tabId: typeof chromeTabId === "number" ? chromeTabId : undefined,
-        prompt: request.prompt, specification, files,
-        save: async stage => { markSubmitted(); await task.save({ providerData: { transport: "aiChrome", requestId: task.taskId, kind: mediaType, stage } }); },
-      }, signal);
-      assets = [{ type: "binary", mediaType, data: output.bytes, mimeType: output.mimeType }];
-    } else if (task?.resume) {
+    if (task?.resume) {
       assets = checkpoint?.assets ?? await resumeAssets();
     } else {
-      const { provider, request: upstreamRequest } = await configuredProvider(providerRequest, mediaType, signal, directory,
+      const { provider, request: upstreamRequest } = await configuredProvider(request, mediaType, signal, directory,
         task ? data => task.save({ providerData: data }) : undefined, false, modelRouteCipher);
       const generate = mediaType === "image" ? provider.generateImage : mediaType === "video" ? provider.generateVideo : provider.generateAudio;
       if (typeof generate !== "function") invalid(t`此供应商不支持${translateMessage({ image: "图片", video: "视频", audio: "音频" }[mediaType])}生成`);
@@ -486,14 +349,15 @@ async function executeMedia(
         await task!.save({ assets: resumableAssets(assets, mediaType) });
         content = await assetBytes(assets[index]!, mediaType, signal);
       }
-      const { bytes, mimeType } = outputEdge ? await resizeImageOutput(content, outputEdge, signal) : content;
+      const { bytes, mimeType } = content;
       signal?.throwIfAborted();
       const output = await resolveWorkspacePath(directory, outputDirectory, true);
-      const release = lockWorkspaceFiles([output.path]);
+      const file = join(outputDirectory, `${mediaType}${task ? `${task.taskId.replaceAll("-", "")}${index}` : crypto.randomUUID()}.${mediaExtensions[mimeType]}`);
+      const { path } = await resolveWorkspacePath(directory, file, true);
+      // 只锁本次写入的文件：同一节点的批量任务会同时写入同一输出目录，文件名已按任务区分；目录仍不能在写入期间被删改。
+      const release = lockWorkspaceFiles([path]);
       try {
         await mkdir(output.path, { recursive: true });
-        const file = join(outputDirectory, `${mediaType}${task ? `${task.taskId.replaceAll("-", "")}${index}` : crypto.randomUUID()}.${mediaExtensions[mimeType]}`);
-        const { path } = await resolveWorkspacePath(directory, file);
         const outputFile = { path: relative(directory, path).replace(/\\/g, "/"), mimeType, mediaType };
         if (task) {
           const fileRecord = { ...outputFile, index, hash: createHash("sha256").update(bytes).digest("hex") };

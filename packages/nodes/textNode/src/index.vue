@@ -1,35 +1,24 @@
 <template>
   <nodeSkeleton
     v-bind="nodeProps"
-    v-model:bottomVisible="node.selected"
-    :topVisible="node.selected"
+    :processing="task"
+    :bottomVisible="node.selected && !task"
+    :topVisible="node.selected && !task"
     topWidth="max-content"
     :downloadUrl="downloadUrl"
-    :downloadName="`${(nodeProps.label || 'Văn bản').replace(/\.md$/i, '')}.md`"
+    :downloadName="`${nodeProps.label || '文本'}.${extension}`"
     :bottomWidth="660"
     @fullscreen="fullscreen = true; editing = true">
     <div class="textContent" :class="{ empty: !outputs.text.value.trim(), resized }">
       <el-alert v-if="documentState.error" :title="documentState.error" type="error" :closable="false" showIcon>
-        <el-button text size="small" :disabled="generating || textReloading" @click="editing = true">Xem và sao chép nội dung hiện tại</el-button>
-        <el-button text size="small" :disabled="generating" :loading="textReloading" @click="reloadText">Đọc lại từ đĩa</el-button>
+        <el-button text size="small" :disabled="generating || textReloading" @click="editing = true">查看并复制当前正文</el-button>
+        <el-button text size="small" :disabled="generating" :loading="textReloading" @click="reloadText">重新读取磁盘</el-button>
       </el-alert>
-      <el-alert v-if="generationIssue" :title="generationIssue" type="warning" :closable="false" showIcon />
-      <el-alert v-if="recovery" :title="recoveryLabel" type="info" :closable="false" showIcon>
-        <el-button text size="small" :disabled="generating || recoveryBusy" @click="refreshRecovery">Kiểm tra trạng thái</el-button>
-        <el-button v-if="recovery.state === 'completed'" text size="small" :disabled="generating || recoveryBusy" @click="recoveryDialog = true">Xem kết quả</el-button>
-        <el-button v-if="recovery.state === 'completed'" text size="small" :disabled="generating || recoveryBusy || !textReady" @click="applyRecovery">Lưu kết quả</el-button>
-        <el-button v-if="recovery.state !== 'pending'" text size="small" :disabled="generating || recoveryBusy" @click="dismissRecovery">Đóng biên nhận</el-button>
-      </el-alert>
-      <el-button v-else-if="!recoveryReady && textReady" text size="small" :loading="recoveryBusy" @click="refreshRecovery">Kiểm tra biên nhận văn bản</el-button>
-      <p v-if="generating" role="status">Đang nhận văn bản mới ({{ receivedChars }} ký tự). Nội dung cũ vẫn được giữ.</p>
-      <div v-if="outputs.text.value.trim() && previewReady" class="textPreview nopan nowheel" aria-label="Nội dung văn bản">
-        <markdownPreview :modelValue="outputs.text.value" :files="textReady ? textFiles : undefined" :path="textPath" :active="previewReady" />
+      <div v-if="outputs.text.value.trim() && previewReady" class="textPreview nopan nowheel" aria-label="文本内容">
+        <pre v-if="extension !== 'md'" class="subtitlePreview">{{ outputs.text.value }}</pre>
+        <markdownPreview v-else :modelValue="outputs.text.value" :files="textReady ? textFiles : undefined" :path="textPath" :active="previewReady" />
       </div>
-      <div class="textActions nodrag nopan">
-        <el-button v-if="outputs.text.value.trim()" text @click.stop="reading = true; editing = true">Đọc toàn bộ</el-button>
-        <el-button v-if="recoveryReady" text :disabled="generating || !textReady" @click.stop="openHistory">Lịch sử AI</el-button>
-        <el-button :icon="IconEdit" :disabled="generating || !textReady" text @dblclick.stop @click.stop="editing = true">Chỉnh sửa</el-button>
-      </div>
+      <el-button class="editButton nodrag nopan" :icon="IconEdit" :disabled="generating || !textReady" text @dblclick.stop @click.stop="editing = true">编辑</el-button>
     </div>
     <template #bottom>
       <el-card class="promptCard" shadow="never" :bodyStyle="{ padding: '14px 16px 12px' }">
@@ -41,56 +30,40 @@
         </div>
         <promptInput v-model="promptModel" v-model:text="prompt" :references="referenceMentions" />
         <div class="promptFooter">
-          <chromeModelSelect
-            :modelValue="model"
-            :chromeTabId="data.chromeTabId"
-            :models="models"
-            outputKind="text"
-            :loading="modelsLoading"
-            :disabled="generating"
-            placeholder="Chọn mô hình"
-            ariaLabel="Mô hình tạo nội dung"
-            noDataText="Hãy thêm mô hình trong Cài đặt"
-            @update:modelValue="model = $event; data.chromeTabId = undefined"
-            @update:chromeTabId="data.chromeTabId = $event"
-            @open="loadModels()" />
+          <modelSelect :modelValue="selectedModel ? model : ''" :empty="!models.length" class="modelSelect" filterable :loading="modelsLoading" :disabled="generating" placeholder="选择模型" aria-label="生成模型" noDataText="请先在设置中添加模型" placement="top-start" @update:modelValue="model = $event" @visibleChange="(visible: boolean) => visible && loadModels()">
+            <template v-if="!selectedModel" #prefix><icon-sparkles :size="17" /></template>
+            <template #label="{ label }"><modelLabel :label="label" :providerId="selectedModel?.providerId" :modelId="selectedModel?.modelId" /></template>
+            <el-option-group v-for="provider in modelGroups" :key="provider.id" :label="provider.label">
+              <el-option v-for="item in provider.models" :key="item.modelId" :label="item.label" :value="getNodeModelKey(item)">
+                <modelLabel :label="item.label" :providerId="item.providerId" :modelId="item.modelId" />
+              </el-option>
+            </el-option-group>
+          </modelSelect>
           <div class="promptActions">
-            <el-button class="sendButton" :icon="IconArrowUp" :loading="generating" :disabled="!prompt.trim() || !selectedModel || generating || !textReady || !!recovery || (selectedModel.providerId === 'mac2ApiText' && !recoveryReady)" title="Tạo nội dung" aria-label="Tạo nội dung" @click="generateText" />
+            <el-button class="sendButton" :icon="IconArrowUp" :loading="generating" :disabled="!prompt.trim() || !selectedModel || generating || !textReady" title="生成" aria-label="生成" @click="generateText" />
           </div>
         </div>
       </el-card>
     </template>
   </nodeSkeleton>
-  <el-dialog v-model="editing" :title="reading ? (nodeProps.label || 'Văn bản') : 'Chỉnh sửa văn bản'" width="min(860px, calc(100vw - 32px))"
-    :fullscreen="fullscreen" alignCenter appendToBody @closed="fullscreen = false; reading = false">
-    <div v-if="reading" class="readFull">
-      <markdownPreview :modelValue="outputs.text.value" :files="textReady ? textFiles : undefined" :path="textPath" :active="editing" />
-    </div>
-    <div v-else class="textEditor" :class="{ fullscreen }">
-      <markdownEditor v-model="outputs.text.value" :files="textReady ? textFiles : undefined" :path="textPath" :active="editing" :disabled="generating || textReloading" :readonly="!!documentState.error" ariaLabel="Chỉnh sửa nội dung văn bản" />
-    </div>
-  </el-dialog>
-  <el-dialog v-model="recoveryDialog" title="Kết quả văn bản đã phục hồi" width="min(860px, calc(100vw - 32px))" appendToBody>
-    <pre style="white-space: pre-wrap; overflow-wrap: anywhere; max-height: 65vh; overflow: auto; user-select: text">{{ historyResult ?? recovery?.text }}</pre>
-  </el-dialog>
-  <el-dialog v-model="historyDialog" title="Lịch sử AI văn bản · 20 yêu cầu gần nhất" width="min(680px, calc(100vw - 32px))" appendToBody>
-    <p v-if="historyBusy" role="status">Đang đọc lịch sử…</p>
-    <p v-else-if="!history.length">Chưa có lịch sử mac2API cho node này.</p>
-    <div v-for="item in history" :key="item.requestId" class="historyRow">
-      <div><strong>{{ item.model }}</strong><p>{{ new Date(item.startedAt).toLocaleString('vi-VN') }} · {{ recoveryStateLabel(item.state) }}</p></div>
-      <el-button v-if="item.state === 'completed'" text :disabled="historyBusy" @click="viewHistory(item)">Xem kết quả</el-button>
+  <el-dialog v-model="editing" :title="extension === 'md' ? '编辑文本' : '编辑字幕'" width="min(860px, calc(100vw - 32px))" :fullscreen="fullscreen" alignCenter appendToBody @closed="fullscreen = false">
+    <div class="textEditor" :class="{ fullscreen }">
+      <textarea v-if="extension !== 'md'" v-model="outputs.text.value" class="subtitleEditor" aria-label="编辑字幕原文" :disabled="generating || textReloading" :readonly="!!documentState.error" spellcheck="false" />
+      <markdownEditor v-else v-model="outputs.text.value" :files="textReady ? textFiles : undefined" :path="textPath" :active="editing" :disabled="generating || textReloading" :readonly="!!documentState.error" ariaLabel="编辑文本内容" />
     </div>
   </el-dialog>
 </template>
 
 <script setup lang="ts">
 import { computed, inject, onMounted, ref, watch } from "vue";
-import { ElAlert, ElButton, ElCard, ElDialog, ElMessage, ElMessageBox } from "element-plus";
-import { IconEdit, IconFileText, IconArrowUp } from "@tabler/icons-vue";
-import { createNodeRequestId, getNodeModelIdentity, getNodeModelKey, nodeSkeleton, nodeTools, useNode, useNodeModelSelection, z, type NodeAiModel, type NodeHandle } from "@toonflow/nodes-scaffold/runtime";
-import { requireChromeTab } from "@toonflow/node-shared/chromeTabs";
-import chromeModelSelect from "@toonflow/node-shared/chromeModelSelect";
+import { ElAlert, ElButton, ElCard, ElDialog, ElOption, ElOptionGroup, ElMessage, ElMessageBox } from "element-plus";
+import { IconEdit, IconFileText, IconSparkles, IconArrowUp } from "@tabler/icons-vue";
+import { getNodeModelIdentity, getNodeModelKey, nodeSkeleton, nodeTools, useNode, useNodeModelSelection, z, type NodeAiModel, type NodeHandle } from "@toonflow/nodes-scaffold/runtime";
+import { groupNodeModels } from "@toonflow/node-shared/groupNodeModels";
+import modelLabel from "@toonflow/node-shared/modelLabel";
+import modelSelect from "@toonflow/node-shared/modelSelect";
 import { useNodeReferences } from "@toonflow/node-shared/useNodeReferences";
+import { useMediaToolResult } from "@toonflow/node-shared/mediaTools";
 import markdownEditor from "./markdownEditor.vue";
 import markdownPreview from "./markdownPreview.vue";
 import referenceItem from "@toonflow/node-shared/referenceItem";
@@ -103,18 +76,20 @@ defineOptions({
   inheritAttrs: false,
   icon: IconFileText,
   handles: [
-    { id: "in", type: "target", dataType: ["VIDEO", "IMAGE", "STRING", "FILE"], label: "Đầu vào video, ảnh, văn bản, tệp" },
-    { id: "text", type: "source", dataType: "STRING", label: "Đầu ra văn bản" },
+    { id: "in", type: "target", dataType: ["VIDEO", "IMAGE", "STRING", "FILE"], label: "视频、图片、文本、文件输入" },
+    { id: "text", type: "source", dataType: "STRING", label: "文本输出" },
   ] satisfies NodeHandle[],
 });
 const { node, nodeProps, outputs, ai, files, nodeEvent, previewReady } = useNode({
-  label: "Văn bản",
+  label: "文本",
   onModelsChanged: () => void loadModels(),
   outputs: { text: { dataType: "STRING", value: "" } },
 });
 const { refList, referenceMentions, setReferencePreview, removeReference } = useNodeReferences();
+const { task } = useMediaToolResult(node.id, "text");
+const data = computed(() => node.data as typeof node.data & { prompt?: string; promptModel?: PromptModel; model?: string; textPath?: string; textSnapshot?: string; subtitleFormat?: string });
+const extension = computed(() => data.value.subtitleFormat === "srt" || data.value.subtitleFormat === "vtt" ? data.value.subtitleFormat : "md");
 const editing = ref(false);
-const reading = ref(false);
 const fullscreen = ref(false);
 const downloadUrl = ref("");
 const documentContext = inject<NodeDocumentContext | undefined>("nodeDocument", undefined);
@@ -122,38 +97,17 @@ const resized = computed(() => !documentContext?.targets.has(node.id) && typeof 
 watch([() => outputs.value.text.value, () => node.selected || !!documentContext?.targets.has(node.id)], ([text, visible], _previous, onCleanup) => {
   downloadUrl.value = "";
   if (!visible || !text.trim()) return;
-  const url = URL.createObjectURL(new Blob([text], { type: "text/markdown;charset=utf-8" }));
+  const url = URL.createObjectURL(new Blob([text], { type: extension.value === "md" ? "text/markdown;charset=utf-8" : `text/${extension.value};charset=utf-8` }));
   downloadUrl.value = url;
   onCleanup(() => URL.revokeObjectURL(url));
 }, { immediate: true });
-const data = computed(() => node.data as typeof node.data & { prompt?: string; promptModel?: PromptModel; model?: string; textPath?: string; textSnapshot?: string; chromeTabId?: number });
 const prompt = computed({ get: () => data.value.prompt ?? "", set: (value: string) => { data.value.prompt = value; } });
 const model = computed({ get: () => data.value.model ?? "", set: (value: string) => { data.value.model = value; } });
 const models = ref<NodeAiModel[]>([]);
 const modelsLoading = ref(false);
 const generating = ref(false);
-const generationIssue = ref("");
-const receivedChars = ref(0);
-type Recovery = { requestId: string; model: string; revision: string; state: "pending" | "unknown" | "notSubmitted" | "completed" | "completedWithoutResult"; text?: string };
-const recovery = ref<Recovery | null>(null);
-const recoveryBusy = ref(false);
-const recoveryReady = ref(false);
-const recoveryDialog = ref(false);
-const historyDialog = ref(false);
-const historyBusy = ref(false);
-const historyResult = ref<string>();
-type HistoryItem = Omit<Recovery, "revision" | "text"> & { startedAt: number; endedAt?: number };
-const history = ref<HistoryItem[]>([]);
-watch(recoveryDialog, opened => { if (!opened) historyResult.value = undefined; });
-function recoveryStateLabel(state: Recovery["state"]) {
-  return { pending: "AI đang xử lý", unknown: "Chưa xác định kết quả — không tự gửi lại", notSubmitted: "Chưa gửi yêu cầu", completed: "Có kết quả đã lưu, có thể phục hồi", completedWithoutResult: "Đã hoàn tất nhưng không có nội dung phục hồi" }[state];
-}
-const recoveryLabel = computed(() => {
-  const item = recovery.value;
-  if (!item) return "";
-  return `${item.model}: ${recoveryStateLabel(item.state)}`;
-});
 const selectedModel = useNodeModelSelection(models, model);
+const modelGroups = computed(() => groupNodeModels(models.value));
 const textReady = ref(false);
 const textReloading = ref(false);
 const textPath = `assets/${node.id}/content.md`;
@@ -167,7 +121,7 @@ function saveText(value: string) {
   const revision = ++textRevision;
   documentState.dirty = true;
   textSaving = textSaving.catch(() => {}).then(async () => {
-    if (!textSnapshot) throw new Error("Văn bản chưa được tải, không thể lưu");
+    if (!textSnapshot) throw new Error("文本尚未加载，无法保存");
     textSnapshot.revision = await textFiles.writeTextSnapshot(textPath, value, textSnapshot);
     textSnapshot.text = value;
     if (revision === textRevision && outputs.value.text.value === value) {
@@ -176,35 +130,37 @@ function saveText(value: string) {
     }
   }).catch(error => {
     documentState.error = (error as { response?: { data?: { message?: string } } })?.response?.data?.message
-      || (error instanceof Error ? error.message : "Lưu văn bản thất bại");
+      || (error instanceof Error ? error.message : "文本保存失败");
     throw error;
   });
   return textSaving;
 }
 nodeEvent.on("save", async (reason) => {
   await textLoading;
-  if (!textReady.value) throw new Error("Văn bản chưa được tải, không thể lưu");
-  if (reason === "reload" && generating.value) throw new Error("Đang tạo văn bản, hãy hoàn tất trước khi làm mới node");
-  // Generation is staged separately; never save an incomplete streamed response.
+  if (!textReady.value) throw new Error("文本尚未加载，无法保存");
+  if (reason === "reload" && generating.value) throw new Error("文本正在生成，请完成后再刷新节点");
+  // 普通编辑已由 watcher 入队；生成中补存当前片段，不因画布保存重复写未改动的文本。
+  if (generating.value) saveText(outputs.value.text.value);
   let pending: Promise<void>;
   do {
     pending = textSaving;
     try { await pending; }
     catch { await saveText(outputs.value.text.value); }
   } while (pending !== textSaving);
-  if (reason === "reload" && generating.value) throw new Error("Đang tạo văn bản, hãy hoàn tất trước khi làm mới node");
+  if (reason === "reload" && generating.value) throw new Error("文本正在生成，请完成后再刷新节点");
 });
-onMounted(() => { textLoading = loadText(); void textLoading.then(() => { if (textReady.value) return refreshRecovery(); }); });
+onMounted(() => { if (!task.value) textLoading = loadText(); });
+watch(task, (current, previous) => { if (!current && previous && data.value.textPath) textLoading = loadText(true); });
 async function loadText(fromDisk = false) {
   textReloading.value = true;
   textReady.value = false;
   try {
-    if (!node.id || /[\\/]/.test(node.id) || node.id === "." || node.id === "..") throw new Error("ID của node không thể dùng làm tên thư mục");
-    if (data.value.textPath !== undefined && data.value.textPath !== textPath) throw new Error("Đường dẫn tệp văn bản không hợp lệ");
+    if (!node.id || /[\\/]/.test(node.id) || node.id === "." || node.id === "..") throw new Error("节点 ID 不能作为文件夹名称");
+    if (data.value.textPath !== undefined && data.value.textPath !== textPath) throw new Error("文本文件路径无效");
     textFiles = files.getWorkspaceFiles();
     if (data.value.textPath || fromDisk) textSnapshot = await textFiles.readTextSnapshot(textPath);
     const value = fromDisk ? textSnapshot!.text : data.value.textSnapshot !== undefined ? data.value.textSnapshot : textSnapshot?.text ?? outputs.value.text.value;
-    if (typeof value !== "string") throw new Error("Nội dung văn bản không hợp lệ");
+    if (typeof value !== "string") throw new Error("文本内容无效");
     if (!data.value.textPath && !fromDisk) {
       for (const directory of ["assets", `assets/${node.id}`]) {
         await textFiles.mkdir(directory).catch((error: { response?: { data?: { data?: { code?: string } } } }) => {
@@ -215,7 +171,7 @@ async function loadText(fromDisk = false) {
         if (error.response?.data?.data?.code !== "EEXIST") throw error;
       });
       textSnapshot = await textFiles.readTextSnapshot(textPath);
-      if (textSnapshot.text !== value) throw new Error("Tệp văn bản đã bị trình chỉnh sửa khác thay đổi, hãy tải lại node");
+      if (textSnapshot.text !== value) throw new Error("文本文件已被其他编辑器修改，请重新加载节点");
     } else if (textSnapshot && textSnapshot.text !== value) {
       textSnapshot.revision = await textFiles.writeTextSnapshot(textPath, value, textSnapshot);
       textSnapshot.text = value;
@@ -231,15 +187,15 @@ async function loadText(fromDisk = false) {
     documentState.error = "";
   } catch (error) {
     documentState.error = (error as { response?: { data?: { message?: string } } })?.response?.data?.message
-      || (error instanceof Error ? error.message : "Không tải được văn bản");
+      || (error instanceof Error ? error.message : "文本加载失败");
     ElMessage.error(documentState.error);
   } finally { textReloading.value = false; }
 }
 
 async function reloadText() {
   if (generating.value || textReloading.value) return;
-  const confirmed = await ElMessageBox.confirm("Đọc lại từ đĩa sẽ thay nội dung hiện tại. Mọi thay đổi chưa lưu sẽ bị mất; hãy sao chép nội dung cần giữ trước.", "Đọc lại văn bản", {
-    confirmButtonText: "Đọc lại", cancelButtonText: "Hủy", type: "warning", closeOnClickModal: false,
+  const confirmed = await ElMessageBox.confirm("重新读取将用磁盘内容替换当前正文。未保存的修改会被放弃，请先复制需要保留的内容。", "重新读取文本", {
+    confirmButtonText: "重新读取", cancelButtonText: "取消", type: "warning", closeOnClickModal: false,
   }).then(() => true, () => false);
   if (!confirmed || generating.value || textReloading.value) return;
   const fromDisk = textReady.value || !!textSnapshot || !!data.value.textPath;
@@ -255,22 +211,24 @@ watch(() => outputs.value.text.value, async (value) => {
   documentState.dirty = true;
   if (generating.value) return;
   try { await saveText(value); }
-  catch (error) { ElMessage.error(error instanceof Error ? error.message : "Lưu văn bản thất bại"); }
+  catch (error) { ElMessage.error(error instanceof Error ? error.message : "文本保存失败"); }
 }, { flush: "sync" });
 nodeEvent.on("copy", () => {
-  if (!textReady.value) throw new Error("Văn bản chưa được tải");
+  if (!textReady.value) throw new Error("文本尚未加载");
   return { textPath: undefined, textSnapshot: outputs.value.text.value };
 });
 
-onMounted(loadModels);
+onMounted(() => { if (!task.value) void loadModels(); });
 
 async function loadModels() {
   if (modelsLoading.value) return;
   modelsLoading.value = true;
   try {
     models.value = await ai.getModels();
-    // A new node requires explicit model selection when several models exist.
-    if (!model.value && models.value.length === 1) model.value = getNodeModelKey(models.value[0]!);
+    if (!model.value) {
+      const first = modelGroups.value[0]?.models[0];
+      model.value = first ? getNodeModelKey(first) : "";
+    }
   } catch (error) {
     if (error instanceof Error && error.name !== "AbortError") ElMessage.error(error.message);
   } finally {
@@ -278,138 +236,32 @@ async function loadModels() {
   }
 }
 
-async function recoveryScope() {
-  return { directory: (await textFiles.list()).directory, nodeId: node.id };
-}
-async function historyRequest(path: string, extra: Record<string, string> = {}) {
-  const query = new URLSearchParams({ ...await recoveryScope(), ...extra });
-  const response = await fetch(`/api/ai/generate/${path}?${query}`, { headers: { "x-toonflow-workspace": "1" }, cache: "no-store", signal: AbortSignal.timeout(10000) });
-  const result = await response.json();
-  if (!response.ok || result.code !== 200) throw new Error(result.message || "Không đọc được lịch sử AI.");
-  return result.data;
-}
-async function openHistory() {
-  if (historyBusy.value || !textReady.value) return;
-  historyBusy.value = true;
-  historyDialog.value = true;
-  history.value = [];
-  try { history.value = await historyRequest("history"); }
-  catch (error) { ElMessage.error(error instanceof Error ? error.message : "Không đọc được lịch sử AI."); }
-  finally { historyBusy.value = false; }
-}
-async function viewHistory(item: HistoryItem) {
-  if (historyBusy.value) return;
-  historyBusy.value = true;
-  try {
-    const result = await historyRequest("history/result", { requestId: item.requestId });
-    if (result.state !== "completed" || typeof result.text !== "string") throw new Error("Yêu cầu chưa có kết quả hoàn chỉnh.");
-    historyResult.value = result.text;
-    recoveryDialog.value = true;
-  } catch (error) { ElMessage.error(error instanceof Error ? error.message : "Không đọc được kết quả AI."); }
-  finally { historyBusy.value = false; }
-}
-async function readRecovery() {
-  const scope = await recoveryScope();
-  const query = new URLSearchParams(scope);
-  const response = await fetch(`/api/ai/generate/recovery?${query}`, { headers: { "x-toonflow-workspace": "1" }, cache: "no-store", signal: AbortSignal.timeout(10000) });
-  const result = await response.json();
-  if (!response.ok || result.code !== 200) throw new Error(result.message || "Không kiểm tra được biên nhận.");
-  recovery.value = result.data;
-  recoveryReady.value = true;
-  return recovery.value;
-}
-async function refreshRecovery() {
-  if (recoveryBusy.value || !textReady.value) return;
-  recoveryBusy.value = true;
-  try { await readRecovery(); }
-  catch { recoveryReady.value = false; }
-  finally { recoveryBusy.value = false; }
-}
-async function acknowledgeRecovery(item: Recovery) {
-  const scope = await recoveryScope();
-  const response = await fetch("/api/ai/generate/recovery/ack", { method: "POST", headers: { "Content-Type": "application/json", "x-toonflow-workspace": "1" },
-    body: JSON.stringify({ ...scope, requestId: item.requestId }), signal: AbortSignal.timeout(10000) });
-  const result = await response.json();
-  if (!response.ok || result.code !== 200) throw new Error(result.message || "Không đóng được biên nhận.");
-  recovery.value = null;
-  recoveryDialog.value = false;
-}
-async function applyRecovery() {
-  const item = recovery.value;
-  if (!item || item.state !== "completed" || !item.text?.trim() || generating.value || recoveryBusy.value) return;
-  generating.value = true;
-  try {
-    await textSaving;
-    if (!textSnapshot || documentState.error) throw new Error("Hãy xử lý lỗi lưu văn bản trước.");
-    if (outputs.value.text.value !== item.text) {
-      if (textSnapshot.revision !== item.revision) throw new Error("Văn bản đã được chỉnh sửa sau khi gửi. Hãy xem và sao chép kết quả, không tự ghi đè.");
-      await saveText(item.text);
-      outputs.value.text.value = item.text;
-      documentState.dirty = false; documentState.error = "";
-    }
-    await acknowledgeRecovery(item);
-    generationIssue.value = "";
-  } catch (error) { ElMessage.error(error instanceof Error ? error.message : "Không thể phục hồi văn bản."); }
-  finally { generating.value = false; }
-}
-async function dismissRecovery() {
-  const item = recovery.value;
-  if (!item || item.state === "pending" || generating.value || recoveryBusy.value) return;
-  const confirmed = await ElMessageBox.confirm("Chỉ đóng biên nhận sau khi đã kiểm tra kết quả cũ. Nếu trạng thái chưa xác định, AI có thể đã xử lý yêu cầu. Đóng không gửi lại và không xóa lịch sử.", "Đóng biên nhận", { confirmButtonText: "Đóng biên nhận", cancelButtonText: "Hủy", type: "warning" }).then(() => true, () => false);
-  if (!confirmed || recovery.value?.requestId !== item.requestId || generating.value || recoveryBusy.value) return;
-  recoveryBusy.value = true;
-  try { await acknowledgeRecovery(item); }
-  catch (error) { ElMessage.error(error instanceof Error ? error.message : "Không đóng được biên nhận."); }
-  finally { recoveryBusy.value = false; }
-}
-
 async function generateText() {
   const choice = selectedModel.value;
-  if (!textReady.value || generating.value || recoveryBusy.value || recovery.value || !choice || !prompt.value.trim()) return;
-  const recoverable = choice.providerId === "mac2ApiText";
-  const chromeTabId = data.value.chromeTabId;
+  if (!textReady.value || generating.value || !choice || !prompt.value.trim()) return;
   generating.value = true;
-  generationIssue.value = "";
-  receivedChars.value = 0;
+  let text = "";
   try {
-    if (refList.value.some(item => item.value === undefined)) throw new Error("Node tham chiếu chưa có nội dung, hãy bổ sung nội dung");
-    await textSaving;
-    if (documentState.error) throw new Error("Hãy xử lý lỗi lưu văn bản trước khi tạo mới.");
-    if (["mac2ApiText", "muse2Api"].includes(choice.providerId) && refList.value.some(item => item.dataType === "IMAGE" || item.dataType === "VIDEO")) throw new Error("Model chỉ nhận văn bản. Bỏ ảnh hoặc video tham chiếu trước khi gửi.");
-    await requireChromeTab(choice, chromeTabId, "text");
+    if (refList.value.some(item => item.value === undefined)) throw new Error("引用节点暂无内容，请先补充引用内容");
     const references = refList.value
       .filter(item => item.value !== undefined && (item.dataType === "STRING" || item.dataType === "IMAGE" || item.dataType === "VIDEO" || item.dataType === "FILE"))
       .map(item => item.dataType === "STRING" ? { dataType: item.dataType, value: item.value } : { dataType: item.dataType, value: { ...item.value } });
-    const input = { ...getNodeModelIdentity(choice), prompt: prompt.value.trim(), references, chromeTabId };
-    const directory = recoverable || references.some(item => item.dataType !== "STRING") ? (await textFiles.list()).directory : undefined;
-    if (recoverable) {
-      if (await readRecovery()) throw new Error("Node còn biên nhận cũ, hãy kiểm tra trước khi gửi.");
-      if (!textSnapshot) throw new Error("Chưa có bản lưu văn bản để phục hồi.");
-    }
-    const requestId = recoverable ? createNodeRequestId() : undefined;
+    const input = { ...getNodeModelIdentity(choice), prompt: prompt.value.trim(), references };
+    const directory = references.some(item => item.dataType !== "STRING") ? (await textFiles.list()).directory : undefined;
     const result = await ai.generate({
       ...input,
       directory,
-      requestId, recovery: recoverable ? { nodeId: node.id, revision: textSnapshot!.revision } : undefined,
       onEvent(event) {
-        if (event.type === "text") receivedChars.value += event.delta.length;
+        if (event.type === "text") outputs.value.text.value = text += event.delta;
       },
     });
-    if (!result.text.trim()) throw new Error("AI trả về văn bản rỗng.");
-    // Save with the existing revision check before exposing the new output.
-    await saveText(result.text);
     outputs.value.text.value = result.text;
-    documentState.dirty = false;
-    documentState.error = "";
-    if (recoverable) {
-      const item = await readRecovery();
-      if (item && item.requestId === requestId && item.state === "completed") await acknowledgeRecovery(item);
-    }
   } catch (error) {
-    generationIssue.value = `${error instanceof Error ? error.message : "Tạo văn bản thất bại"} Nội dung cũ được giữ; không tự gửi lại.`;
-    if (error instanceof Error && error.name !== "AbortError") ElMessage.error(generationIssue.value);
-    if (recoverable) { try { await readRecovery(); } catch { recoveryReady.value = false; } }
+    if (error instanceof Error && error.name !== "AbortError") ElMessage.error(error.message);
   } finally {
+    // 卸载会取消请求并停止 watcher，生成收尾必须自行保存已收到的正文。
+    try { await saveText(outputs.value.text.value); }
+    catch (error) { ElMessage.error(error instanceof Error ? error.message : "文本保存失败"); }
     generating.value = false;
   }
 }
@@ -417,11 +269,11 @@ const promptModel = computed({ get: () => data.value.promptModel ?? [], set: (va
 
 nodeTools.register({
   name: "setText",
-  description: "Chỉnh sửa đầu ra văn bản của node này",
+  description: "修改此节点的文本输出",
   parameters: z.strictObject({ text: z.string() }),
   async execute({ text }) {
-    if (!textReady.value) throw new Error("Văn bản chưa được tải");
-    if (generating.value) throw new Error("Đang tạo văn bản, hãy chỉnh sửa sau");
+    if (!textReady.value) throw new Error("文本尚未加载");
+    if (generating.value) throw new Error("文本生成中，请稍后修改");
     if (outputs.value.text.value === text) await saveText(text);
     else { outputs.value.text.value = text; await textSaving; }
     return { text };
@@ -430,11 +282,14 @@ nodeTools.register({
 </script>
 
 <style lang="scss" scoped>
-.historyRow { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--el-border-color-light); }
-.historyRow p { margin: 4px 0 0; font-size: 12px; color: var(--el-text-color-secondary); }
 .textEditor {
   height: min(560px, calc(100dvh - 144px));
   min-height: 0;
+  .subtitleEditor {
+    width: 100%; height: 100%; box-sizing: border-box; padding: 12px; resize: none;
+    color: var(--el-text-color-primary); background: var(--el-bg-color); border: 1px solid var(--el-border-color);
+    font: 14px/1.8 var(--el-font-family); font-variant-numeric: tabular-nums;
+  }
 
   &.fullscreen {
     height: calc(100dvh - 112px);
@@ -456,7 +311,7 @@ nodeTools.register({
       max-height: none;
     }
 
-    .textActions { flex-shrink: 0; }
+    .editButton { flex-shrink: 0; }
   }
 
   &.empty {
@@ -464,6 +319,9 @@ nodeTools.register({
     align-items: center;
     justify-content: center;
 
+    .editButton {
+      margin: 0;
+    }
   }
 
   .textPreview {
@@ -472,17 +330,14 @@ nodeTools.register({
     overflow: auto;
     overflow-wrap: anywhere;
     user-select: none;
+    .subtitlePreview { margin: 0; font: inherit; white-space: pre-wrap; font-variant-numeric: tabular-nums; }
   }
 
-  .textActions {
+  .editButton {
     display: flex;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: 4px;
-    :deep(.el-button) { margin-left: 0; }
+    margin-left: auto;
   }
 }
-.readFull { max-height: 70dvh; overflow: auto; overflow-wrap: anywhere; }
 
 .promptCard {
   .promptHeader {

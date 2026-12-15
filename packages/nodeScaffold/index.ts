@@ -3,10 +3,11 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 import vue from "@vitejs/plugin-vue";
+import { pluginI18n } from "@toonflow/i18n/plugin";
+import { localModelDefinitionsSchema, mergeLocalModelDeclarations, type LocalModelDefinition } from "@toonflow/plugin-server/localModels";
 import type { Rule } from "@form-create/element-ui";
 import { z } from "zod";
 import postcssConfig from "../../postcss.config.ts";
-import { i18nPlugin } from "@toonflow/i18n/vite";
 
 const tiptapGlobals = {
   "@tiptap/core": "toonflowTiptapHost.core",
@@ -29,6 +30,10 @@ const tiptapGlobals = {
 };
 
 export interface NodeConfig {
+  page?: boolean;
+  requiresWorkspace?: boolean;
+  canvas?: boolean;
+  localModels?: LocalModelDefinition[];
   name: string;
   displayName: string;
   author: string;
@@ -40,18 +45,22 @@ export interface NodeConfig {
 export function createNodeConfig(config: NodeConfig, configUrl: string, options: { outDir?: string; syncToData?: boolean } = {}) {
   const { name: nodeName } = config;
   const metadata = {
+    page: config.page === true,
+    requiresWorkspace: config.requiresWorkspace !== false,
+    canvas: config.canvas !== false,
+    localModels: localModelDefinitionsSchema.optional().parse(config.localModels),
     displayName: config.displayName.trim(),
     author: config.author.trim(),
     github: config.github.trim(),
     configRules: z.array(z.record(z.string(), z.json())).max(100).parse(config.configRules ?? []),
   };
-  if (!metadata.displayName) throw new Error("Tên hiển thị plugin không được trống");
+  if (!metadata.displayName) throw new Error("插件显示名不能为空");
   if (metadata.github) {
     const githubUrl = new URL(metadata.github);
-    if (githubUrl.origin !== "https://github.com" || githubUrl.username || githubUrl.password) throw new Error("URL GitHub phải thuộc https://github.com");
+    if (githubUrl.origin !== "https://github.com" || githubUrl.username || githubUrl.password) throw new Error("GitHub 地址必须是 https://github.com 下的地址");
   }
   const root = fileURLToPath(new URL(".", configUrl));
-  if (!/^[a-z][a-zA-Z0-9]*$/.test(nodeName)) throw new Error(`Tên node phải theo camelCase bắt đầu bằng chữ thường: ${nodeName}`);
+  if (!/^[a-z][a-zA-Z0-9]*$/.test(nodeName)) throw new Error(`节点名必须使用小驼峰：${nodeName}`);
   const fileName = `${nodeName}.umd.js`;
   const outDir = options.outDir ? resolve(root, options.outDir) : fileURLToPath(new URL("../../build/nodes", import.meta.url));
   const dataDir = fileURLToPath(new URL("../../data/nodes", import.meta.url));
@@ -61,8 +70,11 @@ export function createNodeConfig(config: NodeConfig, configUrl: string, options:
     root,
     css: { postcss: postcssConfig },
     plugins: [
-      i18nPlugin({ pluginUi: true }),
-      vue(),
+      pluginI18n(root),
+      vue({ features: {
+        // 每个节点都独立构建，同名相对路径的组件在同一张画布上也要隔离样式。
+        componentIdGenerator: (path, source, isProduction, getHash) => getHash(`node:${nodeName}/${path}${isProduction ? source : ""}`),
+      } }),
       {
         name: "syncNodeFile",
         enforce: "post",
@@ -71,13 +83,13 @@ export function createNodeConfig(config: NodeConfig, configUrl: string, options:
         },
         async generateBundle(_options, bundle) {
           const chunk = bundle[fileName];
-          if (!chunk || chunk.type !== "chunk") throw new Error(`Không tạo được tệp node: ${fileName}`);
-          if (Object.keys(bundle).length !== 1) throw new Error(`Node phải build thành một script, không chứa tài nguyên chưa nội tuyến: ${nodeName}`);
+          if (!chunk || chunk.type !== "chunk") throw new Error(`未生成节点文件：${fileName}`);
+          if (Object.keys(bundle).length !== 1) throw new Error(`节点必须构建为单个脚本，不能包含未内联的资源：${nodeName}`);
           const packagePath = resolve(root, "package.json");
           this.addWatchFile(packagePath);
           const packageInfo = JSON.parse(await readFile(packagePath, "utf8"));
           const version = typeof packageInfo.version === "string" ? packageInfo.version.trim() : "";
-          if (!version) throw new Error(`package.json node thiếu version hợp lệ: ${nodeName}`);
+          if (!version) throw new Error(`节点 package.json 缺少有效的 version：${nodeName}`);
           const readmePath = resolve(root, "readme.md");
           this.addWatchFile(readmePath);
           const readme = await readFile(readmePath, "utf8").catch((error: NodeJS.ErrnoException) => {
@@ -85,18 +97,21 @@ export function createNodeConfig(config: NodeConfig, configUrl: string, options:
             throw error;
           });
           let serverTool: string | undefined;
+          let localModels = metadata.localModels;
           if (config.serverTool !== undefined) {
             const toolPath = resolve(root, config.serverTool);
             this.addWatchFile(toolPath);
             serverTool = await readFile(toolPath, "utf8");
             const toolHeader = serverTool.match(/^\/\*! toonflowTool:([^\r\n]*) \*\/(?:\r?\n|$)/)?.[1];
-            if (!toolHeader || JSON.parse(toolHeader).name !== nodeName || Buffer.byteLength(serverTool, "utf8") > 20 * 1024 * 1024) {
-              throw new Error(`Dịch vụ đi kèm node phải là công cụ đã build cùng tên, tối đa 20 MB: ${nodeName}`);
+            const toolMetadata = toolHeader && JSON.parse(toolHeader);
+            if (!toolMetadata || toolMetadata.name !== nodeName || Buffer.byteLength(serverTool, "utf8") > 20 * 1024 * 1024) {
+              throw new Error(`节点配套服务必须是同名且不超过 20 MB 的已构建工具：${nodeName}`);
             }
+            if (toolMetadata.localModels !== undefined) localModels = mergeLocalModelDeclarations(localModels, toolMetadata.localModels);
           }
           // 压缩后再写入，防止元数据注释被移除。
-          chunk.code = `/*! toonflowNode:${JSON.stringify({ ...metadata, version, readme, ...(serverTool ? { serverTool } : {}) }).replaceAll("/", "\\u002f")} */\n${chunk.code}`;
-          if (Buffer.byteLength(chunk.code, "utf8") > 20 * 1024 * 1024) throw new Error(`Node và dịch vụ đi kèm không được vượt tổng 20 MB: ${nodeName}`);
+          chunk.code = `/*! toonflowNode:${JSON.stringify({ ...metadata, localModels, version, readme, ...(serverTool ? { serverTool } : {}) }).replaceAll("/", "\\u002f")} */\n${chunk.code}`;
+          if (Buffer.byteLength(chunk.code, "utf8") > 20 * 1024 * 1024) throw new Error(`节点与配套服务合计不能超过 20 MB：${nodeName}`);
         },
         async writeBundle() {
           if (!syncToData) return;
@@ -126,7 +141,7 @@ export function createNodeConfig(config: NodeConfig, configUrl: string, options:
         fileName: () => fileName,
       },
       rolldownOptions: {
-        external: ["vue", "@vue/runtime-core", "@vue/runtime-dom", "@vue-flow/core", "element-plus", "three", "@toonflow/model-icons", "@earendil-works/pi-agent-core", "@earendil-works/pi-ai", "@toonflow/i18n/vue", ...Object.keys(tiptapGlobals)],
+        external: ["vue", "@vue/runtime-core", "@vue/runtime-dom", "@vue-flow/core", "element-plus", "three", "@toonflow/model-icons", "@earendil-works/pi-agent-core", "@earendil-works/pi-ai", ...Object.keys(tiptapGlobals)],
         output: {
           exports: "default",
           globals: {
@@ -140,7 +155,7 @@ export function createNodeConfig(config: NodeConfig, configUrl: string, options:
             "@toonflow/model-icons": "toonflowNodeHost.modelIcons",
             "@earendil-works/pi-agent-core": "toonflowNodeHost.ai",
             "@earendil-works/pi-ai": "toonflowNodeHost.ai",
-            "@toonflow/i18n/vue": "toonflowNodeHost.i18n",
+            "toonflow:i18n": "toonflowNodeHost.i18n",
           },
         },
       },

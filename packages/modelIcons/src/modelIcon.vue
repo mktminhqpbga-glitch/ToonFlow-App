@@ -1,9 +1,10 @@
 <template>
-  <img class="modelIcon" :class="{ monochrome: icon.monochrome }" :src="icon.src" :width="size" :height="size" :alt="model || '未知模型'" />
+  <img class="modelIcon" :class="{ monochrome: icon.monochrome }" :src="icon.src" :width="size" :height="size" :alt="model || translate('未知模型')" />
 </template>
 
 <script setup lang="ts">
 import { computed } from "vue";
+import { translate } from "@toonflow/i18n/vue";
 import { getModelIcon } from "./getModelIcon";
 
 const props = withDefaults(defineProps<{ model: string; size?: number }>(), { size: 16 });

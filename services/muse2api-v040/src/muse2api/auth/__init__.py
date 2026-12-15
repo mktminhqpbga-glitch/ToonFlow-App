@@ -1,1 +1,0 @@
-"""Authentication: client API keys."""

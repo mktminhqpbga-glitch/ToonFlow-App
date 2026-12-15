@@ -4,8 +4,9 @@ export { escapeMessageText } from "./messageText.ts";
 import { catalogs } from "@toonflow/i18n/catalogs";
 
 export type Locale = "zh-CN" | "zh-TW" | "en" | "ja" | "ru" | "vi" | "th" | "ko" | "hi"
-  | "id" | "ms" | "fil" | "bn" | "ur" | "ta" | "te" | "mr" | "pa" | "ar" | "fa" | "tr";
+  | "id" | "ms" | "fil" | "bn" | "ur" | "ta" | "te" | "mr" | "pa" | "ar" | "fa" | "tr" | "pt";
 export interface MessageDescriptor { id: string; values?: Record<string, unknown> }
+export type Catalogs = Partial<Record<Locale, Record<string, string>>>;
 export const supportedLocales: { code: Locale; name: string }[] = [
   { code: "zh-CN", name: "简体中文" }, { code: "zh-TW", name: "繁體中文" },
   { code: "en", name: "English" }, { code: "ja", name: "日本語" },
@@ -15,6 +16,7 @@ export const supportedLocales: { code: Locale; name: string }[] = [
   { code: "bn", name: "বাংলা" }, { code: "ur", name: "اردو" }, { code: "ta", name: "தமிழ்" },
   { code: "te", name: "తెలుగు" }, { code: "mr", name: "मराठी" }, { code: "pa", name: "ਪੰਜਾਬੀ" },
   { code: "ar", name: "العربية" }, { code: "fa", name: "فارسی" }, { code: "tr", name: "Türkçe" },
+  { code: "pt", name: "Português (Brasil)" },
 ];
 let activeLocale: Locale = "vi";
 const listeners = new Set<(locale: Locale) => void>();
@@ -66,10 +68,10 @@ export function msg(strings: TemplateStringsArray, ...values: unknown[]): Messag
   };
 }
 
-export function translate(message: string | MessageDescriptor, values?: Record<string, unknown>, language: Locale = activeLocale): string {
+export function translate(message: string | MessageDescriptor, values?: Record<string, unknown>, language: Locale = activeLocale, dictionaries: Catalogs = catalogs): string {
   const id = typeof message === "string" ? message : message.id;
   const parameters = values ?? (typeof message === "string" ? undefined : message.values);
-  const catalog = Object.hasOwn(catalogs, language) ? catalogs[language] : undefined;
+  const catalog = Object.hasOwn(dictionaries, language) ? dictionaries[language] : undefined;
   const translated = catalog && Object.hasOwn(catalog, id) && typeof catalog[id] === "string" ? catalog[id] : id;
   if (!parameters || !Object.keys(parameters).length) return translated;
   const format = (text: string) => {
@@ -96,4 +98,21 @@ export function translate(message: string | MessageDescriptor, values?: Record<s
 
 export function t(strings: TemplateStringsArray, ...values: unknown[]): string {
   return translate(msg(strings, ...values));
+}
+
+/**
+ * 原样返回参数，只供文案抽取识别：其中的中文字面量会收进字典，数据本身保持原文。
+ * 用于业务比较或交给 Agent 的数据数组，显示时再在显示边界调用 translate。
+ */
+export function markMessages<T>(value: T): T { return value; }
+
+// 插件使用自带字典翻译，语言由宿主提供：Web 读取响应式语言，Server 读取请求语言。
+export function createTranslator(dictionaries: Catalogs, getLanguage: () => Locale = getLocale) {
+  const translateText = (message: string | MessageDescriptor, values?: Record<string, unknown>) => {
+    const language = getLanguage();
+    const id = typeof message === "string" ? message : message.id;
+    const own = dictionaries[language];
+    return own && Object.hasOwn(own, id) ? translate(message, values, language, dictionaries) : translate(message, values, language);
+  };
+  return { msg, translate: translateText, t: (strings: TemplateStringsArray, ...values: unknown[]) => translateText(msg(strings, ...values)) };
 }

@@ -1,8 +1,9 @@
 import { computed, watch, type Ref } from "vue";
 import formCreate, { type Rule } from "@form-create/element-ui";
 import { findNodeModel, type NodeMediaModel } from "@toonflow/nodes-scaffold/runtime";
+import { imageRatioOptions, imageSizeMatchesRatio, imageSizeOptions } from "@toonflow/providers";
 
-export function useModelForm(data: Ref<{ model: string; other: Record<string, unknown> }>, model: Ref<NodeMediaModel | undefined>) {
+export function useModelForm(data: Ref<{ model: string; other: Record<string, unknown> }>, model: Ref<NodeMediaModel | undefined>, preserve: string[] = []) {
   let previousModel = data.value.model;
 
   watch([() => data.value.model, model], ([modelKey, selectedModel]) => {
@@ -13,7 +14,8 @@ export function useModelForm(data: Ref<{ model: string; other: Record<string, un
       if (values !== data.value.other) data.value.other = values;
       return;
     }
-    data.value.other = getModelFormValues(selectedModel, values);
+    const retained = Object.fromEntries(preserve.filter(field => Object.hasOwn(data.value.other, field)).map(field => [field, data.value.other[field]]));
+    data.value.other = { ...getModelFormValues(selectedModel, values), ...retained };
   }, { immediate: true, flush: "sync" });
 }
 
@@ -21,25 +23,24 @@ export function getModelFormValues(model: NodeMediaModel, values: Record<string,
   const fields = new Map<string, unknown>();
   collectFields(formCreate.copyRules(model.rules ?? []), fields);
   for (const field of Object.keys(updates)) {
-    if (!fields.has(field)) throw new Error(`Mô hình hiện tại không hỗ trợ cấu hình tùy chỉnh ${field}，hãy xem rules mô hình do getConfig trả về`);
+    if (!fields.has(field)) throw new Error(`当前模型不支持自定义配置 ${field}，请查看 getConfig 返回的模型 rules`);
   }
   const nextValues = { ...values, ...updates };
   return Object.fromEntries([...fields].map(([field, value]) => [field, Object.hasOwn(nextValues, field) ? nextValues[field] : value]));
 }
 
-export function useImageModelForm(data: Ref<{ model: string; other: Record<string, unknown>; size: string; ratio: string }>, model: Ref<NodeMediaModel | undefined>) {
-  useModelForm(data, model);
-  const sizeOptions = computed(() => model.value?.imageSizes?.length ? model.value.imageSizes : ["2K"]);
-  const ratioOptions = computed(() => model.value?.imageRatios?.length ? model.value.imageRatios : ["16:9"]);
-  watch(model, choice => {
+export function useImageModelForm(data: Ref<{ model: string; other: Record<string, unknown>; size: string; ratio: string }>, model: Ref<NodeMediaModel | undefined>, useDefaults = true) {
+  useModelForm(data, model, ["quality"]);
+  const sizeOptions = computed(() => imageSizeOptions(model.value, data.value.size));
+  const ratioOptions = computed(() => imageRatioOptions(model.value, data.value.ratio));
+  const selectedSize = computed(() => imageSizeMatchesRatio(data.value.size, data.value.ratio) ? data.value.size : "");
+  if (useDefaults) watch(model, choice => {
     if (!choice) return;
-    // ACT: 现有Độ phân giải使用 K 单位；出现其他单位时再统一换算，未知名称排在数值选项之后。
-    if (!sizeOptions.value.includes(data.value.size)) data.value.size = choice.localImageSizing ? "auto" : sizeOptions.value.toSorted((left, right) =>
-      (Number.parseFloat(left) || Infinity) - (Number.parseFloat(right) || Infinity)
-    )[0]!;
-    if (!ratioOptions.value.includes(data.value.ratio)) data.value.ratio = ratioOptions.value.includes("16:9") ? "16:9" : ratioOptions.value[0]!;
+    // Giữ lựa chọn đã lưu; giá trị chưa được mô hình khai báo sẽ gửi qua prompt.
+    if (!data.value.size) data.value.size = choice.imageSizes?.[0] || "2K";
+    if (!data.value.ratio) data.value.ratio = choice.imageRatios?.[0] || "16:9";
   }, { flush: "sync" });
-  return { sizeOptions, ratioOptions };
+  return { sizeOptions, ratioOptions, selectedSize };
 }
 
 function collectFields(rules: unknown, fields: Map<string, unknown>) {

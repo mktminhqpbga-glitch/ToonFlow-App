@@ -1,5 +1,7 @@
 import type { AnyTagProps } from "x-sender";
 
+export const promptReferencePattern = /(\{\{(?:ref|doc) \d+\}\})/g;
+
 export function getPromptText(value: AnyTagProps[][], resolveReference?: (id: string) => string) {
   return value.map(line => line.map(tag => {
     if (tag.type === "Write") return tag.text;

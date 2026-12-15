@@ -1,6 +1,6 @@
 import { parse as parseScript, parseExpression } from "@babel/parser";
 import type { Node, Expression, ObjectExpression, ObjectProperty } from "@babel/types";
-import { baseParse, NodeTypes, type TemplateChildNode } from "@vue/compiler-dom";
+import { baseParse, NodeTypes, parserOptions, type TemplateChildNode } from "@vue/compiler-dom";
 import { parse as parseSfc } from "@vue/compiler-sfc";
 import MagicString from "magic-string";
 import { escapeMessageText } from "./messageText.ts";
@@ -17,7 +17,8 @@ const displayProperties = new Set([
 ]);
 const displayName = /^(?:labels?|titles?|descriptions?|menus?|tabs?|options?|columns?|steps?|sections?|modes?|types?|colors?|levels?|rules?|fields?|buttons?|handles?|features?|shortcuts?|categories|category|groups?|actions?|formats?|sorts?|contacts?|corners?|toolbar)$/i;
 const excludedName = /(?:prompt|instruction|rawCode|sourceCode|systemMessage)/i;
-const hasChinese = (value: string) => /[\u3400-\u9fff]/.test(value);
+const defaultMessage = (value: string) => /[\u3400-\u9fff]/.test(value);
+export interface TransformOptions { isMessage?: (value: string) => boolean; module?: string }
 const quote = (value: string) => JSON.stringify(value).replaceAll("<", "\\u003c").replaceAll(">", "\\u003e").replaceAll("{", "\\u007b").replaceAll("}", "\\u007d");
 const attributeExpression = (value: string) => value.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;");
 
@@ -43,7 +44,6 @@ function isDisplayProperty(node: ObjectProperty, parent: ObjectExpression, ances
   if (ancestors.some((ancestor) => ancestor.type === "ObjectProperty" && /^(?:data|outputs|inputs|inputValue|payload|body)$/.test(propertyName(ancestor) ?? ""))) return false;
   if (/(?:labels|titles|descriptions|tooltips)$/i.test(bindingName)) return true;
   if (!displayProperties.has(name)) return false;
-  if (name === "label" && ancestors.some(ancestor => ancestor.type === "ObjectProperty" && propertyName(ancestor) === "handles")) return true;
   if (/ButtonText$|^(?:groupLabel|placeholder|emptyText|loadingText|activeText|inactiveText|tooltip|inputErrorMessage|aria-label)$/.test(name)) return true;
   const siblings = parent.properties.flatMap((property) => property.type === "ObjectProperty" ? [propertyName(property)] : []);
   if (name === "message") return siblings.some((key) => key === "trigger" || key === "required" || key === "validator");
@@ -51,7 +51,8 @@ function isDisplayProperty(node: ObjectProperty, parent: ObjectExpression, ances
     || siblings.some((key) => ["icon", "component", "onClick", "dataKey"].includes(key ?? ""));
 }
 
-function analyze(source: string, id: string) {
+function analyze(source: string, id: string, options: TransformOptions = {}) {
+  const hasChinese = options.isMessage ?? defaultMessage;
   const output = new MagicString(source);
   const messages = new Set<string>();
   const replacements: [number, number][] = [];
@@ -146,6 +147,8 @@ function analyze(source: string, id: string) {
       if (node.type === "TaggedTemplateExpression" && node.tag.type === "Identifier" && ["t", "msg"].includes(node.tag.name)) {
         const template = node.quasi.quasis.map((part, index) => `${node.quasi.expressions.length ? escapeMessageText(part.value.cooked ?? part.value.raw) : part.value.cooked ?? part.value.raw}${index < node.quasi.expressions.length ? `{${index}}` : ""}`).join("");
         if (hasChinese(template)) messages.add(template);
+        // 参数里嵌套的 t/msg/translate 只收集词条，不改写代码。
+        for (const expression of node.quasi.expressions) collectExplicit(expression);
         return;
       }
       if (node.type === "CallExpression") {
@@ -167,6 +170,19 @@ function analyze(source: string, id: string) {
         if (callee.type === "Identifier" && ["translate", "t", "msg"].includes(callee.name)) {
           const message = node.arguments[0];
           if (message?.type === "StringLiteral" && hasChinese(message.value)) messages.add(message.value);
+        }
+        // markMessages(value) 原样返回数据，只把其中的中文字面量收进字典，显示时由调用方 translate。
+        if (callee.type === "Identifier" && callee.name === "markMessages") {
+          const collectLiterals = (child: Node) => {
+            if (child.type === "ObjectProperty" && excludedName.test(propertyName(child) ?? "")) return;
+            if (child.type === "StringLiteral" && hasChinese(child.value)) messages.add(child.value);
+            if (child.type === "TemplateLiteral" && !child.expressions.length && hasChinese(child.quasis[0]?.value.cooked ?? "")) messages.add(child.quasis[0]!.value.cooked!);
+            for (const value of Object.values(child)) {
+              if (Array.isArray(value)) { for (const item of value) if (item && typeof item === "object" && "type" in item) collectLiterals(item as Node); }
+              else if (value && typeof value === "object" && "type" in value) collectLiterals(value as Node);
+            }
+          };
+          for (const argument of node.arguments) collectLiterals(argument as Node);
         }
       }
       if (node.type === "NewExpression" && node.callee.type === "Identifier" && /^(?:Error|TypeError|RangeError|DOMException)$/.test(node.callee.name)) {
@@ -213,7 +229,7 @@ function analyze(source: string, id: string) {
   }
 
   function visitTemplate(code: string, offset: number) {
-    const root = baseParse(code, { comments: true });
+    const root = baseParse(code, { ...parserOptions, comments: true });
     function visitChildren(children: TemplateChildNode[]) {
       for (let index = 0; index < children.length; index++) {
         const node = children[index]!;
@@ -276,25 +292,25 @@ function analyze(source: string, id: string) {
     if (descriptor.template && !descriptor.template.lang) visitTemplate(descriptor.template.content, descriptor.template.loc.start.offset);
     for (const script of [descriptor.script, descriptor.scriptSetup]) if (script && !script.src) visitScript(script.content, script.loc.start.offset);
     if (replacements.length) {
-      const importCode = `\nimport { translate as ${translateName} } from "@toonflow/i18n/vue";\n`;
+      const importCode = `\nimport { translate as ${translateName} } from ${JSON.stringify(options.module ?? "@toonflow/i18n/vue")};\n`;
       if (descriptor.scriptSetup) output.appendLeft(descriptor.scriptSetup.loc.start.offset, importCode);
       else output.prepend(`<script setup${descriptor.script?.lang ? ` lang="${descriptor.script.lang}"` : ""}>${importCode}</script>\n`);
     }
   } else {
     visitScript(source, 0);
-    if (replacements.length) output.prepend(`import { translate as ${translateName} } from "@toonflow/i18n/vue";\n`);
+    if (replacements.length) output.prepend(`import { translate as ${translateName} } from ${JSON.stringify(options.module ?? "@toonflow/i18n/vue")};\n`);
   }
   return { output, messages, changed: replacements.length > 0 };
 }
 
-export function collectMessages(source: string, id: string): string[] {
+export function collectMessages(source: string, id: string, options: TransformOptions = {}): string[] {
   if (!/\.(?:vue|[cm]?[jt]sx?)$/.test(id) || /(?:providerPrompt|[?]|\.d\.ts$)/i.test(id)) return [];
-  return [...analyze(source, id).messages];
+  return [...analyze(source, id, options).messages];
 }
 
-export function transformSource(source: string, id: string) {
+export function transformSource(source: string, id: string, options: TransformOptions = {}) {
   if (!/\.(?:vue|[cm]?[jt]sx?)$/.test(id) || /(?:providerPrompt|[?]|\.d\.ts$)/i.test(id)) return;
-  const result = analyze(source, id);
+  const result = analyze(source, id, options);
   if (!result.changed) return;
   return { code: result.output.toString(), map: result.output.generateMap({ source: id, includeContent: true, hires: true }) };
 }

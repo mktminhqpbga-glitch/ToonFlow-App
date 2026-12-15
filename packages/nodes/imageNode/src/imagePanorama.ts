@@ -1,3 +1,5 @@
+import { t } from "@toonflow/i18n/vue";
+
 export type PanoramaMode = "sphere" | "cylinder";
 export type PanoramaCapture = {
   images: { blob: Blob; width: number; height: number; label: string }[];
@@ -12,7 +14,7 @@ export function getPanoramaViews(mode: PanoramaMode, count: 1 | 4 | 12, yaw: num
     const columns = count === 12 && mode === "cylinder" ? 12 : 4;
     const viewYaw = ((startYaw + (count === 1 ? 0 : index % columns * 360 / columns)) % 360 + 360) % 360;
     const viewPitch = count === 1 ? startPitch : count === 12 && mode === "sphere" ? 45 - Math.floor(index / 4) * 45 : 0;
-    return { yaw: viewYaw, pitch: viewPitch, label: `Góc ngang ${Math.round(viewYaw)}°${mode === "sphere" ? ` · Góc dọc ${viewPitch}°` : ""}` };
+    return { yaw: viewYaw, pitch: viewPitch, label: t`水平 ${Math.round(viewYaw)}°${mode === "sphere" ? t` · 俯仰 ${viewPitch}°` : ""}` };
   });
 }
 

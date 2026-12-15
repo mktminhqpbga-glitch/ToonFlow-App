@@ -1,12 +1,12 @@
 <template>
-  <el-button :icon="IconHistory" :disabled="disabled" text title="Lịch sử" aria-label="Lịch sử" @click.stop="visible = true" />
-  <el-dialog v-model="visible" :title="`${mediaType === 'image' ? 'Ảnh' : 'Video'}Lịch sử`" width="min(760px, calc(100vw - 32px))" appendToBody destroyOnClose>
+  <el-button :icon="IconHistory" :disabled="disabled" text :title="iconOnly ? undefined : '历史记录'" aria-label="历史记录" @click.stop="visible = true">历史记录</el-button>
+  <el-dialog v-model="visible" :title="`${mediaType === 'image' ? '图片' : '视频'}历史记录`" width="min(760px, calc(100vw - 32px))" appendToBody destroyOnClose>
     <div v-loading="loading" class="mediaHistory nodrag nopan nowheel" @pointerdown.stop @mousedown.stop @dblclick.stop @keydown.stop>
       <el-alert v-if="loadError" :title="loadError" type="error" :closable="false" />
-      <el-empty v-else-if="!loading && !items.length" description="Chưa có lịch sử" />
+      <el-empty v-else-if="!loading && !items.length" description="暂无历史记录" />
       <template v-else-if="items.length">
         <div class="historyContent">
-          <div class="historyList" aria-label="Tệp lịch sử">
+          <div class="historyList" aria-label="历史文件">
             <button
               v-for="item in pageItems"
               :key="item.url"
@@ -17,21 +17,21 @@
               :title="item.url"
               @click="selected = item">
               <span class="fileName">{{ item.url.split('/').at(-1) }}</span>
-              <span v-if="item.url === current?.url.replaceAll('\\', '/')" class="currentLabel">Kết quả hiện tại</span>
+              <span v-if="item.url === current?.url.replaceAll('\\', '/')" class="currentLabel">当前结果</span>
             </button>
           </div>
           <div class="historyPreview" v-loading="!!selected && !previewReady && !previewError" :aria-busy="preparingPreview">
             <el-alert v-if="previewError" :title="previewError" type="error" :closable="false" />
-            <img v-else-if="mediaSrc && mediaType === 'image'" :src="mediaSrc" alt="Xem trước ảnh lịch sử" @load="readPreview" @error="previewFailed" />
-            <video v-else-if="mediaSrc" :src="mediaSrc" controls playsinline preload="auto" aria-label="Xem trước video lịch sử" @loadeddata="readPreview" @error="previewFailed" />
+            <img v-else-if="mediaSrc && mediaType === 'image'" :src="mediaSrc" alt="历史图片预览" @load="readPreview" @error="previewFailed" />
+            <video v-else-if="mediaSrc" :src="mediaSrc" controls playsinline preload="auto" aria-label="历史视频预览" @loadeddata="readPreview" @error="previewFailed" />
           </div>
         </div>
         <el-pagination v-model:currentPage="page" :pageSize="pageSize" :total="items.length" layout="prev, pager, next" hideOnSinglePage />
       </template>
     </div>
     <template #footer>
-      <el-button @click="visible = false">Đóng</el-button>
-      <el-button type="primary" :disabled="disabled || loading || !selected || !previewUrl || !previewReady || !!previewError" @click="selectOutput">Đặt làm kết quả hiện tại</el-button>
+      <el-button @click="visible = false">关闭</el-button>
+      <el-button type="primary" :disabled="disabled || loading || !selected || !previewUrl || !previewReady || !!previewError" @click="selectOutput">设为当前结果</el-button>
     </template>
   </el-dialog>
 </template>
@@ -46,7 +46,7 @@ import type { NodeMediaValue } from "@toonflow/nodes-scaffold/values";
 import { useMediaPreview } from "../mediaPreview";
 import { getMediaMimeType } from "../mediaTypes";
 
-const props = defineProps<{ mediaType: "image" | "video"; current?: NodeMediaValue; disabled?: boolean }>();
+const props = defineProps<{ mediaType: "image" | "video"; current?: NodeMediaValue; disabled?: boolean; iconOnly?: boolean }>();
 const emit = defineEmits<{ select: [value: NodeMediaValue] }>();
 const vLoading = ElLoading.directive;
 const { id } = useNode();
@@ -63,8 +63,8 @@ const pageSize = 20;
 const pageItems = computed(() => items.value.slice((page.value - 1) * pageSize, page.value * pageSize));
 const previewFile = computed(() => visible.value ? selected.value : undefined);
 watch(previewFile, () => { previewReadError.value = ""; }, { flush: "sync" });
-// ACT: 目录列表仅保存路径，每页显示 20 条，只读取选中Tệp；海量目录需服务端分页时再扩展 list。
-const previewUrl = files.useFileUrl(previewFile, () => { previewReadError.value = "Không đọc được tệp lịch sử; tệp có thể đã được di chuyển hoặc xóa"; });
+// ACT: 目录列表仅保存路径，每页显示 20 条，只读取选中文件；海量目录需服务端分页时再扩展 list。
+const previewUrl = files.useFileUrl(previewFile, () => { previewReadError.value = "历史文件读取失败，文件可能已被移动或删除"; });
 const { src: mediaSrc, preparing: preparingPreview, error: mediaError, handleError, handleLoaded } = useMediaPreview(previewUrl, () => props.mediaType);
 const previewError = computed(() => previewReadError.value || mediaError.value);
 watch([previewFile, mediaSrc], () => { previewReady.value = false; }, { flush: "sync" });
@@ -93,7 +93,7 @@ watch(visible, async (open, _previous, onCleanup) => {
         results.set(url, { url, mimeType });
       }
     }
-    // ACT: 副本使用新 ID，但Kết quả hiện tại仍可能Tham chiếu原节点Tệp；只补Kết quả hiện tại，不继承原目录的全部历史。
+    // ACT: 副本使用新 ID，但当前结果仍可能引用原节点文件；只补当前结果，不继承原目录的全部历史。
     const current = props.current && { ...props.current, url: props.current.url.replaceAll("\\", "/") };
     if (current) results.set(current.url, current);
     items.value = [...results.values()].sort((left, right) => left.url.localeCompare(right.url, "zh-CN", { numeric: true }));
@@ -102,7 +102,7 @@ watch(visible, async (open, _previous, onCleanup) => {
   } catch (error) {
     if (!cancelled) {
       const message = (error as { response?: { data?: { message?: string } } })?.response?.data?.message;
-      loadError.value = message || (error instanceof Error ? error.message : "Không đọc được lịch sử");
+      loadError.value = message || (error instanceof Error ? error.message : "历史记录读取失败");
     }
   } finally {
     if (!cancelled) loading.value = false;

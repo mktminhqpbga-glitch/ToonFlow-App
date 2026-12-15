@@ -1,24 +1,21 @@
 <template>
   <el-dropdown ref="menu" trigger="contextmenu" virtualTriggering :virtualRef="menuAnchor" placement="bottom-start" :showArrow="false" :hideOnClick="false" popperClass="assetActionMenu" @command="handleCommand" @visibleChange="(opened: boolean) => { if (!opened) moveVisible = false; }">
     <template #dropdown>
-      <el-dropdown-menu v-if="activeEntry">
-        <el-dropdown-item command="move" :disabled="busy">
+      <assetMenuItems v-if="activeEntry" :canInsert="!!insert && activeEntry.type === 'file'" :isFile="activeEntry.type === 'file'" :busy="busy">
+        <template #move>
           <el-popover v-model:visible="moveVisible" trigger="hover" placement="right-start" :width="220" :offset="0" :showArrow="false" :showAfter="0" :hideAfter="150" appendTo=".assetActionMenu">
             <template #reference>
-              <span class="moveTrigger"><span class="moveLabel">Di chuyển đến</span><icon-chevron-right :size="14" /></span>
+              <span class="moveTrigger"><span class="moveLabel">移动到</span><icon-chevron-right :size="14" /></span>
             </template>
-            <div class="moveDestinations" role="menu" aria-label="Di chuyển đến thư mục" @click.stop @keydown.stop>
-              <el-button text :icon="IconFolderPlus" :disabled="busy" role="menuitem" @click="createMoveFolder">Thư mục mới</el-button>
+            <div class="moveDestinations" role="menu" aria-label="移动到目录" @click.stop @keydown.stop>
+              <el-button text :icon="IconFolderPlus" :disabled="busy" role="menuitem" @click="createMoveFolder">新建文件夹</el-button>
               <el-scrollbar maxHeight="260px">
                 <el-button v-for="item in moveFolders" :key="item.path" text :icon="IconFolder" :disabled="busy || destinationDisabled(item.path)" role="menuitem" :title="item.label" @click="moveTo(item.path)">{{ item.label }}</el-button>
               </el-scrollbar>
             </div>
           </el-popover>
-        </el-dropdown-item>
-        <el-dropdown-item v-if="activeEntry.type === 'file'" command="download" divided>Tải xuống</el-dropdown-item>
-        <el-dropdown-item command="rename" :disabled="busy">Đổi tên</el-dropdown-item>
-        <el-dropdown-item class="deleteAction" command="delete" :disabled="busy || !!activeEntry.children?.length" :title="activeEntry.children?.length ? 'Hãy xóa các tài nguyên trong thư mục trước' : undefined">Xóa</el-dropdown-item>
-      </el-dropdown-menu>
+        </template>
+      </assetMenuItems>
     </template>
   </el-dropdown>
 </template>
@@ -30,9 +27,11 @@ import axios from "axios";
 import saveFile from "@/lib/saveFile";
 import { ElMessage, ElMessageBox, type DropdownInstance } from "element-plus";
 import { IconChevronRight, IconFolder, IconFolderPlus } from "@tabler/icons-vue";
+import assetMenuItems from "./assetMenuItems.vue";
 
 type AssetEntry = { name: string; path: string; type: "file" | "directory"; children?: AssetEntry[] };
-const props = defineProps<{ entries: AssetEntry[] }>();
+// insert：拖放到画布的替代入口，供触屏等无法原生拖放的场景把素材放到视口中心。
+const props = defineProps<{ entries: AssetEntry[]; insert?: (path: string) => Promise<void> }>();
 const emit = defineEmits<{ changed: [path?: string, target?: string] }>();
 const menu = ref<DropdownInstance>();
 const menuAnchor = shallowRef({ getBoundingClientRect: () => new DOMRect() });
@@ -100,13 +99,13 @@ async function createMoveFolder() {
   const entry = activeEntry.value!;
   closeMenu();
   try {
-    const { value } = await ElMessageBox.prompt("Thư mục mới sẽ được tạo tại gốc thư viện tài nguyên", "Thư mục mới", {
-      inputValue: "Thư mục mới",
+    const { value } = await ElMessageBox.prompt("新文件夹将创建在素材库根目录", "新建文件夹", {
+      inputValue: "新建文件夹",
       inputPattern: /^[^\\/]+$/,
-      inputValidator: value => !!value?.trim() || "Hãy nhập tên thư mục",
-      inputErrorMessage: "Tên không được chứa dấu gạch chéo",
-      confirmButtonText: "Tạo và di chuyển",
-      cancelButtonText: "Hủy",
+      inputValidator: value => !!value?.trim() || "请输入文件夹名称",
+      inputErrorMessage: "名称不能包含斜杠",
+      confirmButtonText: "创建并移动",
+      cancelButtonText: "取消",
     });
     const name = value.trim();
     await axios.post("/api/assets/mkdir", { path: name });
@@ -126,22 +125,25 @@ async function handleCommand(command: string) {
   const parent = parentPath.value;
   closeMenu();
   try {
+    if (command === "insert") await props.insert?.(entry.path);
     if (command === "download") {
       await saveFile(() => axios.get<Blob>("/api/assets/read", { params: { path: entry.path, download: true }, responseType: "blob" }).then(({ data }) => data), entry.name);
     }
     if (command === "rename") {
-      const { value } = await ElMessageBox.prompt("Tên", "Đổi tên", {
+      const { value } = await ElMessageBox.prompt("名称", "重命名", {
         inputValue: entry.name,
         inputPattern: /^[^\\/]+$/,
-        inputValidator: value => !!value?.trim() || "Hãy nhập tên",
-        inputErrorMessage: "Tên không được chứa dấu gạch chéo",
-        confirmButtonText: "Lưu",
-        cancelButtonText: "Hủy",
+        inputValidator: value => !!value?.trim() || "请输入名称",
+        inputErrorMessage: "名称不能包含斜杠",
+        confirmButtonText: "保存",
+        cancelButtonText: "取消",
       });
       await relocate(entry, parent === "." ? value.trim() : parent + "/" + value.trim());
     }
     if (command === "delete") {
-  await ElMessageBox.confirm("Bạn có chắc muốn xóa “" + entry.name + "”?", "Xóa tài nguyên", { type: "warning", confirmButtonText: "Xóa", cancelButtonText: "Hủy" });
+      await ElMessageBox.confirm(entry.type === "directory"
+        ? `确定删除文件夹“${entry.name}”及其全部内容？此操作无法撤销。`
+        : "确定删除“" + entry.name + "”？", "删除素材", { type: "warning", confirmButtonText: "删除", cancelButtonText: "取消" });
       busy.value = true;
       try {
         await axios.delete("/api/assets/remove", { data: { path: entry.path } });
@@ -168,10 +170,6 @@ defineExpose({ openMenu });
 .moveLabel {
   flex: 1;
   min-width: 132px;
-}
-
-:global(.assetActionMenu .deleteAction:not(.is-disabled)) {
-  color: var(--el-color-danger);
 }
 
 .moveDestinations {

@@ -78,13 +78,13 @@ function getRegistry(flow: ReturnType<typeof useVueFlow>) {
 
 export const nodeTools = {
   register<Schema extends z.ZodType>(definition: NodeToolDefinition<Schema>) {
-    if (!getCurrentScope()) throw new Error("Hãy đăng ký nodeTools trong phần setup của node");
+    if (!getCurrentScope()) throw new Error("请在节点 setup 中注册 nodeTools");
     const nodeId = useNodeId();
-    if (!nodeId) throw new Error("Component hiện tại không thuộc node trên Canvas");
-    if (!/^[a-z][a-zA-Z0-9]{0,63}$/.test(definition.name)) throw new Error("Tên hàm node phải theo camelCase, tối đa 64 ký tự");
+    if (!nodeId) throw new Error("当前组件不属于画布节点");
+    if (!/^[a-z][a-zA-Z0-9]{0,63}$/.test(definition.name)) throw new Error("节点函数名必须使用小驼峰，最多 64 个字符");
     const parameters = z.toJSONSchema(definition.parameters, { io: "input", target: "draft-07" });
     if (!definition.description.trim() || parameters.type !== "object" || typeof definition.execute !== "function") {
-      throw new Error("Hàm node cần mô tả, tham số đối tượng Zod và phương thức execute");
+      throw new Error("节点函数需要描述、Zod 对象参数和 execute 方法");
     }
     const { registry } = getRegistry(useVueFlow());
     const name = `node:${definition.name}` as const;
@@ -95,7 +95,7 @@ export const nodeTools = {
       async execute(args, context) {
         const parsed = await definition.parameters.safeParseAsync(args);
         if (!parsed.success) {
-          throw new Error(`Hàm node ${name} không vượt qua kiểm tra tham số nên chưa thực thi. Hãy chỉnh args theo parameters bên dưới; nếu muốn thao tác khác, tra cứu hàm node bằng getNodeTools rồi gọi riêng, không gửi lại nguyên yêu cầu.${JSON.stringify({
+          throw new Error(`节点函数 ${name} 参数校验失败，未执行。请按以下 parameters 修正 args；需要其他操作时，用 getNodeTools 查询此节点的函数后分别调用，不要原样重试。${JSON.stringify({
             nodeId, name, description: entry.description, parameters, issues: parsed.error.issues,
           })}`);
         }
@@ -110,9 +110,8 @@ export const nodeTools = {
   },
 };
 
-// 在画布 setup 中创建，按需读取当前节点函数，不复制全量注册表。
-export function useNodeToolsContext() {
-  const flow = useVueFlow();
+// 在画布 setup 中创建，按需读取当前节点函数，不复制全量注册表；不在画布组件内时传入对应的 Vue Flow 实例。
+export function useNodeToolsContext(flow = useVueFlow()) {
   const { registry, index } = getRegistry(flow);
   function* list(nodeIds: string[], names?: string[]): IterableIterator<NodeToolInfo> {
     const nameSet = names ? new Set(names) : undefined;
@@ -136,14 +135,14 @@ export function useNodeToolsContext() {
       callSignal.throwIfAborted();
       const key = `${nodeId}:${name}`;
       const entry = registry.get(key);
-      if (!entry) throw new Error(`Node chưa đăng ký hàm ${name}，hãy dùng getNodeTools để tra cứu các hàm node hiện có trước`);
-      if (!flow.findNode(nodeId)) throw new Error("Hàm node đã được gỡ hoặc không thuộc Canvas hiện tại");
+      if (!entry) throw new Error(`节点未注册函数 ${name}，请先通过 getNodeTools 查询可用节点函数`);
+      if (!flow.findNode(nodeId)) throw new Error("节点函数已卸载或不属于本轮画布");
       let cancel: () => void = () => {};
       try {
         const result = await Promise.race([
           Promise.resolve().then(() => {
             callSignal.throwIfAborted();
-            if (registry.get(key) !== entry || !flow.findNode(nodeId)) throw new Error("Hàm node đã được gỡ hoặc không thuộc Canvas hiện tại");
+            if (registry.get(key) !== entry || !flow.findNode(nodeId)) throw new Error("节点函数已卸载或不属于本轮画布");
             return entry.execute(args, { signal: callSignal });
           }),
           new Promise<never>((_resolve, reject) => {

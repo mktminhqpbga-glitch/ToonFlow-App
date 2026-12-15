@@ -5,9 +5,6 @@ import type { ModelFinalization, ModelOutcome, ModelRunFailure } from "@toonflow
 import { validateFields } from "@/lib/middleware";
 import u from "@/utils";
 import { translateError, translateMessage, validationOptions } from "@/lib/i18n";
-import { success } from "@/lib/responseFormat";
-import { beginMac2ApiTextRequest, mac2ApiTextProviderId, getMac2ApiTextRecovery, acknowledgeMac2ApiTextRecovery, listMac2ApiTextHistory, readMac2ApiTextHistoryResult } from "@/utils/mac2Api/text";
-import { generateChromeText } from "@/utils/aiChrome/text";
 
 const textPart = z.object({ type: z.literal("text"), text: z.string(), textSignature: z.string().optional() });
 const imagePart = z.object({ type: z.literal("image"), data: z.string(), mimeType: z.string().startsWith("image/") });
@@ -44,7 +41,7 @@ const contextSchema: z.ZodType<Context> = z.object({
   systemPrompt: z.string().max(100000).optional(),
   messages: z.array(messageSchema).min(1).max(2000),
   tools: z.array(z.object({
-    name: z.string().regex(/^[a-z][a-zA-Z0-9]{0,63}$/),
+    name: z.string().regex(/^[a-z][a-zA-Z0-9_]{0,63}$/),
     description: z.string().min(1).max(10000),
     parameters: z.record(z.string(), z.json()).refine(value => value.type === "object" && JSON.stringify(value).length <= 100000, "工具参数必须是 JSON 对象结构，且不超过 100 KB"),
     constrainedSampling: z.union([
@@ -57,71 +54,15 @@ const contextSchema: z.ZodType<Context> = z.object({
 
 const inputSchema = z.object({
   providerId: z.string().min(1), modelId: z.string().min(1),
-  chromeTabId: z.number().int().nonnegative().optional(),
   requestId: z.uuid().optional(),
-  recovery: z.object({ nodeId: z.string().min(1).max(256), revision: z.string().min(1).max(256) }).optional(),
   context: contextSchema,
   directory: z.string().min(1).max(4096).optional(),
   references: z.array(u.ai.aiReferenceSchema).max(32).optional(),
 });
 
-const recoveryQuery = z.object({ directory: z.string().min(1).max(4096), nodeId: z.string().min(1).max(256) });
-const router = Router();
-router.get("/recovery", async (req, res) => {
-  u.mcpControl.assertAppRequest(req); u.multiTenant.requireDirectModelAccess();
-  const input = recoveryQuery.parse(req.query);
-  const workspace = await u.workspace.resolveWorkspace(req, input.directory);
-  res.set("Cache-Control", "no-store").json(success(await getMac2ApiTextRecovery({ workspace, nodeId: input.nodeId })));
-});
-router.get("/history", async (req, res) => {
-  u.mcpControl.assertAppRequest(req); u.multiTenant.requireDirectModelAccess();
-  const input = recoveryQuery.parse(req.query);
-  const workspace = await u.workspace.resolveWorkspace(req, input.directory);
-  res.set("Cache-Control", "no-store").json(success(await listMac2ApiTextHistory({ workspace, nodeId: input.nodeId })));
-});
-router.get("/history/result", async (req, res) => {
-  u.mcpControl.assertAppRequest(req); u.multiTenant.requireDirectModelAccess();
-  const input = recoveryQuery.extend({ requestId: z.uuid() }).parse(req.query);
-  const workspace = await u.workspace.resolveWorkspace(req, input.directory);
-  const result = await readMac2ApiTextHistoryResult({ workspace, nodeId: input.nodeId }, input.requestId);
-  if (!result) throw Object.assign(new Error("Không tìm thấy kết quả trong lịch sử node này."), { status: 404 });
-  res.set("Cache-Control", "no-store").json(success(result));
-});
-router.post("/recovery/ack", async (req, res) => {
-  u.mcpControl.assertAppRequest(req); u.multiTenant.requireDirectModelAccess();
-  const input = recoveryQuery.extend({ requestId: z.uuid() }).parse(req.body);
-  const workspace = await u.workspace.resolveWorkspace(req, input.directory);
-  await acknowledgeMac2ApiTextRecovery({ workspace, nodeId: input.nodeId }, input.requestId);
-  res.set("Cache-Control", "no-store").json(success(null));
-});
-export default router.post("/", validateFields(inputSchema.shape), async (req, res) => {
+export default Router().post("/", validateFields(inputSchema.shape), async (req, res) => {
   const input = inputSchema.parse(req.body, validationOptions());
-  if (input.providerId === "aiChrome") {
-    u.aiChrome.authorize(req);
-    const controller = new AbortController();
-    const close = () => controller.abort();
-    res.once("close", close); req.once("aborted", close);
-    let heartbeat: ReturnType<typeof setInterval> | undefined;
-    const send = (event: object) => { if (!res.destroyed && !res.writableEnded) res.write(`data: ${JSON.stringify(event)}\n\n`); };
-    try {
-      const directory = input.references?.some(ref => ref.dataType !== "STRING") ? await u.workspace.resolveWorkspace(req, input.directory ?? "") : undefined;
-      res.set({ "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no" }); res.flushHeaders();
-      heartbeat = setInterval(() => { if (!res.destroyed && !res.writableEnded && !res.writableNeedDrain) res.write(": keepalive\n\n"); }, 20000);
-      const message = await generateChromeText({ ...input, directory }, controller.signal);
-      for (const part of message.content) if (part.type === "text") send({ type: "text", delta: part.text });
-      send({ type: "done", message });
-    } catch (error) {
-      if (!res.headersSent) throw error;
-      send({ type: "error", message: error instanceof Error ? error.message : "AI chrome không trả về kết quả." });
-    } finally { clearInterval(heartbeat); res.off("close", close); req.off("aborted", close); if (res.headersSent && !res.destroyed && !res.writableEnded) res.end(); }
-    return;
-  }
   const configured = await u.ai.getConfiguredModel(input.providerId, input.modelId);
-  const sharedText = !configured.route && configured.publicProviderId === mac2ApiTextProviderId;
-  const scope = sharedText && input.recovery ? { ...input.recovery, workspace: await u.workspace.resolveWorkspace(req, input.directory ?? "") } : undefined;
-  if (scope) { u.mcpControl.assertAppRequest(req); u.multiTenant.requireDirectModelAccess(); }
-  const finishReceipt = sharedText ? await beginMac2ApiTextRequest(input.requestId ?? crypto.randomUUID(), input.modelId, undefined, scope) : undefined;
-  let receiptState: "completed" | "unknown" | "notSubmitted" = "notSubmitted";
   const controller = new AbortController();
   const identity = u.multiTenant.requestIdentity(req);
   let chargeId: string | undefined;
@@ -135,7 +76,7 @@ export default router.post("/", validateFields(inputSchema.shape), async (req, r
     clientClosed = true;
     clearInterval(heartbeat);
     // ACT: 付费调用提交后，断开只能停止输出；后端继续获取终态用量，防止已交付内容因断连免费。
-    if (!(scope && stream) && (!chargeId || !stream?.upstreamSubmitted())) controller.abort();
+    if (!chargeId || !stream?.upstreamSubmitted()) controller.abort();
   };
   const write = (chunk: string) => {
     if (clientClosed || res.destroyed || res.writableEnded) return;
@@ -149,7 +90,6 @@ export default router.post("/", validateFields(inputSchema.shape), async (req, r
   async function execute(reservedId?: string) {
     chargeId = reservedId;
     controller.signal.throwIfAborted();
-    if (sharedText) deadline = setTimeout(() => controller.abort(new Error("Hết thời gian chờ mac2API; kết quả chưa xác định.")), 10 * 60 * 1000);
     if (configured.route) deadline = setTimeout(() => controller.abort(new Error("模型请求失败，请稍后重试")), 5 * 60 * 1000);
     const directory = input.references?.some(item => item.dataType !== "STRING")
       ? await u.workspace.resolveWorkspace(req, input.directory ?? "") : undefined;
@@ -159,7 +99,6 @@ export default router.post("/", validateFields(inputSchema.shape), async (req, r
     res.flushHeaders();
     controller.signal.throwIfAborted();
     stream = u.ai.streamAi(configured, input.context, controller.signal, references);
-    receiptState = "unknown";
     heartbeat = setInterval(() => {
       if (!res.writableNeedDrain) write(": keepalive\n\n");
     }, 20000);
@@ -191,22 +130,26 @@ export default router.post("/", validateFields(inputSchema.shape), async (req, r
     if (message.stopReason === "error" || message.stopReason === "aborted" || billing?.status === "released") {
       throw new Error(message.errorMessage || "模型请求失败");
     }
-    if (sharedText && (message.stopReason !== "stop" || !message.content.some(part => part.type === "text" && part.text.trim()))) throw new Error("mac2API chưa trả văn bản hoàn chỉnh; kết quả cũ được giữ.");
-    if (finishReceipt) await finishReceipt("completed", message.content.flatMap(part => part.type === "text" ? [part.text] : []).join(""));
-    receiptState = "completed";
     const publicMessage = usage ? { ...message, usage: { ...message.usage, ...usage,
       totalTokens: usage.input + usage.output + usage.cacheRead + usage.cacheWrite } } : message;
     send({ type: "done", message: { ...u.ai.publicAiMessage(configured, publicMessage, Boolean(usage)), ...(billing ? { billing } : {}) } });
   } catch (cause) {
     if (!res.headersSent) throw cause;
     const receipt = (cause as ModelRunFailure | null)?.billing ?? billing;
-    send({ type: "error", message: configured.route ? translateMessage("模型请求失败，请稍后重试") : cause instanceof Error ? translateError(cause) : translateMessage("模型请求失败"),
+    const status = stream?.upstreamStatus();
+    const providerError = ({
+      401: "Nhà cung cấp từ chối xác thực mô hình. Hãy kiểm tra khóa và header trong Cài đặt AI văn bản.",
+      403: "Nhà cung cấp từ chối quyền sử dụng mô hình này. Hãy kiểm tra quyền của tài khoản kết nối.",
+      404: "Nhà cung cấp không tìm thấy mô hình hoặc đường dẫn tạo nội dung. Hãy kiểm tra địa chỉ và giao thức đã chọn.",
+      429: "Dịch vụ đang giới hạn lượt dùng. Hãy chờ một chút hoặc kiểm tra hạn mức tài khoản.",
+    } as Record<number, string | undefined>)[status ?? 0];
+    send({ type: "error", message: configured.route ? translateMessage("模型请求失败，请稍后重试") : providerError ?? (cause instanceof Error ? translateError(cause) : translateMessage("模型请求失败")),
+      ...(!configured.route && providerError ? { status } : {}),
       ...(receipt ? { billing: receipt } : {}) });
   } finally {
     clearInterval(heartbeat);
     clearTimeout(deadline);
     controller.abort();
-    if (finishReceipt) await finishReceipt(receiptState).catch(() => console.error("Không lưu được trạng thái yêu cầu văn bản mac2API."));
     res.off("close", close);
     req.off("aborted", close);
     req.socket.off("close", close);

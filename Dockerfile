@@ -1,9 +1,9 @@
-FROM oven/bun:1.4.3
+FROM oven/bun:1.4.5
 
 WORKDIR /app
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates ffmpeg fonts-dejavu-core python3 \
+    && apt-get install -y --no-install-recommends ca-certificates ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 
 COPY . .

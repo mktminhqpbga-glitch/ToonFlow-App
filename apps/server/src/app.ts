@@ -1,9 +1,8 @@
 import logger from "morgan";
 import express from "express";
 import cors from "cors";
-import { createHash } from "node:crypto";
 import { dirname, resolve } from "node:path";
-import { lstat, readFile, readdir, unlink } from "@toonflow/file";
+import { lstat, readdir, unlink } from "@toonflow/file";
 import type { Request, Response, NextFunction } from "express";
 import buildRoute from "@/core";
 import { errorFromCause } from "@/lib/responseFormat";
@@ -11,13 +10,8 @@ import desktopRequest from "@/lib/desktop";
 import { getRuntimePlatform } from "@/lib/platform";
 import initializePlugins from "@/utils/plugins/initialize";
 import { languageRequest, setLocaleFallback, translateError, translateMessage } from "@/lib/i18n";
-import { mac2ApiProviders } from "@/utils/mac2Api/contract";
-import { detectLocale, normalizeLocale } from "@toonflow/i18n";
-
-const autoInstallProviders = ["apiMart.ts", "metaso.ts", "compshare.ts", "muse2Api.ts", ...Object.keys(mac2ApiProviders).map(id => `${id}.ts`)];
-const modelPickerNodes = ["audioGenerationNode", "director3dNode", "frameAnalysisNode", "imageGenerationNode", "textNode", "videoGenerationNode"]
-  .map(name => `${name}.umd.js`);
-const canvasPortNodes = [...modelPickerNodes, ...["audioNode", "imageNode", "videoNode"].map(name => `${name}.umd.js`)];
+import type { ResolveModelRunner } from "@/types/localModels";
+import { configureModelRunners } from "@/utils/localModel/runners";
 
 export async function createApp({
   webRoot,
@@ -26,10 +20,10 @@ export async function createApp({
   toolsRoot,
   nodesRoot,
   extRoot,
-  providersRoot,
   skillsRoot,
   agentsRoot,
   pluginRevision,
+  resolveModelRunner,
 }: {
   webRoot: string;
   appVersion?: string;
@@ -37,10 +31,10 @@ export async function createApp({
   toolsRoot?: string;
   nodesRoot?: string;
   extRoot?: string;
-  providersRoot?: string;
   skillsRoot?: string;
   agentsRoot?: string;
   pluginRevision?: string;
+  resolveModelRunner?: ResolveModelRunner;
 }) {
   // conf 由下方的路由动态加载，必须先确定整个进程共用的数据目录。
   if (dataDirectory) process.env.TOONFLOW_DATA_DIR = resolve(dataDirectory);
@@ -60,45 +54,13 @@ export async function createApp({
       });
     }
   }
-  const { initializeNetwork } = await import("@/utils/network");
-  await initializeNetwork();
-  setLocaleFallback(() => normalizeLocale((conf.get("settings", {}).ui as { language?: unknown } | undefined)?.language)
-    ?? detectLocale([Intl.DateTimeFormat().resolvedOptions().locale]));
+  setLocaleFallback(() => "vi");
   if (dataDirectory && toolsRoot)
     await initializePlugins(resolve(dataDirectory, "tools"), toolsRoot, /^[a-z][a-zA-Z0-9]*\.tool\.js$/, pluginRevision);
-  if (dataDirectory && nodesRoot) {
-    const nodeDirectory = resolve(dataDirectory, "nodes");
-    await initializePlugins(nodeDirectory, nodesRoot, /^[a-z][a-zA-Z0-9]*\.umd\.js$/, pluginRevision);
-    // ACT: 更新旧版安装中的内置模型选择器，保留自定义节点和节点配置。
-    if (pluginRevision === undefined) {
-      await initializePlugins(nodeDirectory, nodesRoot, modelPickerNodes, "1", "modelPickerRevision");
-      await initializePlugins(nodeDirectory, nodesRoot, ["videoMergeNode.umd.js"], "2", "videoMergeNodeRevision");
-      await initializePlugins(nodeDirectory, nodesRoot, canvasPortNodes, "1", "canvasPortNodeRevision");
-      await initializePlugins(nodeDirectory, nodesRoot, ["imageGenerationNode.umd.js", "videoGenerationNode.umd.js"], "2", "generationTimerRevision");
-      await initializePlugins(nodeDirectory, nodesRoot, ["frameAnalysisNode.umd.js"], "1", "frameAnalysisScriptRevision");
-      await initializePlugins(nodeDirectory, nodesRoot, ["textNode.umd.js", "frameAnalysisNode.umd.js", "director3dNode.umd.js"], "3", "textGenerationSafetyRevision");
-    }
-  }
+  if (dataDirectory && nodesRoot) await initializePlugins(resolve(dataDirectory, "nodes"), nodesRoot, /^[a-z][a-zA-Z0-9]*\.umd\.js$/, pluginRevision);
   if (dataDirectory && extRoot) {
     const { default: initializeExt } = await import("@/utils/plugins/initializeExt");
     await initializeExt(resolve(dataDirectory, "ext"), extRoot, pluginRevision);
-  }
-  // ACT: 内置媒体供应商随构建同步，其他供应商文件和独立保存的配置保留。
-  if (dataDirectory && providersRoot) {
-    const sourceDirectory = resolve(providersRoot, "media");
-    let providerRevision = pluginRevision;
-    if (providerRevision === undefined) {
-      const hash = createHash("sha256");
-      for (const name of autoInstallProviders) {
-        const source = await readFile(resolve(sourceDirectory, name)).catch((error: NodeJS.ErrnoException) => {
-          if (error.code === "ENOENT") return Buffer.alloc(0);
-          throw error;
-        });
-        hash.update(name).update("\0").update(source).update("\0");
-      }
-      providerRevision = hash.digest("hex");
-    }
-    await initializePlugins(resolve(dataDirectory, "providers"), sourceDirectory, autoInstallProviders, providerRevision);
   }
   // ACT: 技能和团队只补首次安装，保留用户修改。
   if (dataDirectory && skillsRoot) await initializePlugins(resolve(dataDirectory, "skills"), skillsRoot);
@@ -112,9 +74,10 @@ export async function createApp({
         if (error.code === "ENOENT") return [];
         throw error;
       }) : [];
-      const pattern = type === "tool" ? /^[a-z][a-zA-Z0-9]*\.tool\.js$/ : type === "ext" ? /^ext-[a-z][a-zA-Z0-9]*\.umd\.js$/ : /^[a-z][a-zA-Z0-9]*\.umd\.js$/;
-      const names = entries.filter(entry => type === "skill" || type === "agent" ? entry.isDirectory() : entry.isFile() && pattern.test(entry.name))
-        .map(entry => entry.isDirectory() ? entry.name : entry.name.replace(/\.(?:tool|umd)\.js$/, ""));
+      const extNameFromFile = type === "ext" ? (await import("@/utils/plugins/ext")).extNameFromFile : undefined;
+      const pattern = type === "tool" ? /^[a-z][a-zA-Z0-9]*\.tool\.js$/ : /^[a-z][a-zA-Z0-9]*\.umd\.js$/;
+      const names = entries.filter(entry => type === "skill" || type === "agent" ? entry.isDirectory() : entry.isFile() && (extNameFromFile ? !!extNameFromFile(entry.name) : pattern.test(entry.name)))
+        .map(entry => entry.isDirectory() ? entry.name : extNameFromFile ? extNameFromFile(entry.name)! : entry.name.replace(/\.(?:tool|umd)\.js$/, ""));
       return [type, new Set(names)];
     }),
   ));
@@ -123,38 +86,47 @@ export async function createApp({
     await buildRoute();
     app.use(logger("dev"));
   }
-  // Proxy Huobao trước các bộ đọc JSON/body để chuyển được cả video và tệp tải lên.
-  const { default: huobaoProxy } = await import("@/utils/huobao/proxy");
-  app.use("/huobao", (req, res, next) => {
-    if (req.originalUrl === "/huobao") return res.redirect(307, "/huobao/");
-    next();
-  });
-  app.use(["/huobao/", "/static/", "/huobao/api/v1/"], huobaoProxy);
   app.use(cors());
   app.use(languageRequest);
+  if (process.env.TOONFLOW_UPDATE_MANAGED === "1" && process.env.TOONFLOW_UPDATE_ROOT) {
+    const { jsonFile } = await import("@/utils/appUpdates/shared");
+    app.use("/api", async (req, res, next) => {
+      if (["/appUpdates/health", "/appUpdates/status", "/appUpdates/log"].includes(req.path)) return next();
+      // Passive GET streams stay open even when no task is running; only mutations need draining.
+      if (["GET", "HEAD", "OPTIONS"].includes(req.method)) return next();
+      app.locals.updateActiveRequests = (app.locals.updateActiveRequests || 0) + 1;
+      let released = false;
+      const release = () => {
+        if (released) return;
+        released = true;
+        app.locals.updateActiveRequests--;
+        res.off("finish", release);
+        res.off("close", release);
+      };
+      res.once("finish", release);
+      res.once("close", release);
+      try {
+        // Count before awaiting the barrier so a concurrent switch cannot miss a pending write.
+        const job = await jsonFile<{ running?: boolean; switching?: boolean } | null>(resolve(process.env.TOONFLOW_UPDATE_ROOT!, "job.json"), null);
+        if (job?.running && job.switching) return res.status(503).json({ code: 503, data: null, message: "Đang chuyển phiên bản và bảo vệ dữ liệu. Vui lòng chờ server khởi động lại." });
+        next();
+      } catch (cause) { next(cause); }
+    });
+  }
   const { initializeMultiTenantRuntime, multiTenantAccess } = await import("@/utils/multiTenant/runtime");
   initializeMultiTenantRuntime(app);
   app.use(multiTenantAccess);
-  const { default: macFlowUpdate, trackUpdateWork } = await import("@/utils/macFlowUpdate");
-  app.use(trackUpdateWork);
-  // VideoAFF forwards uploads and media without buffering or rewriting their bodies.
-  const [{ videoAffStudioPath }, { default: videoAffStudio }] = await Promise.all([
-    import("@/utils/videoAff/config"), import("@/utils/videoAff/studio"),
-  ]);
-  app.use(videoAffStudioPath, videoAffStudio);
+  const { initializePluginServerRuntime } = await import("@/utils/pluginServer");
+  initializePluginServerRuntime(app);
+  app.use("/api/pluginServer/message", express.json({ limit: "12mb" }));
   app.use("/a2a", express.json({ limit: "2mb" }));
   app.use(["/api/workspaces/files/write", "/api/assets/save"], express.raw({ type: "application/octet-stream", limit: "100mb" }));
   app.use(express.json({ limit: "100mb" }));
   app.use(express.urlencoded({ extended: true, limit: "100mb" }));
   app.use("/api/desktop", desktopRequest);
-  app.use("/api/macFlowUpdate", macFlowUpdate);
 
   const router = await import("@/router");
   router.default(app);
-  app.use("/api/mediaStudio/render", (await import("@/utils/mediaStudio/renderRoute")).default);
-  app.use("/api/mediaStudio/publishVideo", (await import("@/utils/mediaStudio/publishRoute")).default);
-  app.use("/api/huobao", (await import("@/utils/huobao")).default);
-  app.use("/api/videoAff", (await import("@/utils/videoAff")).default);
   const [{ createMcpRouter }, { getMcpTools, runInMcpRequest }, { authorizeMcp }, { skillResources }] = await Promise.all([
     import("@toonflow/mcp"),
     import("@/utils/mcp/tools"),
@@ -173,12 +145,14 @@ export async function createApp({
   // 错误处理
   app.use((err: Error & { status?: number }, request: Request, response: Response, next: NextFunction) => {
     if (response.headersSent) return next(err);
-    console.error(err);
     const body = errorFromCause(err);
+    // ACT: 4xx 是已回给调用方的预期失败（如先读后建的 ENOENT、幂等建目录的 EEXIST），只记录 5xx，避免淹没真正的服务端错误。
+    if (body.code >= 500) console.error(err);
     response.status(body.code).json(body);
   });
 
   const { initializeMobileLinkRuntime } = await import("@/utils/mobileLink");
   initializeMobileLinkRuntime(app);
+  configureModelRunners(resolveModelRunner);
   return app;
 }

@@ -1,17 +1,18 @@
 import { z } from "@toonflow/nodes-scaffold/runtime";
+import { markMessages } from "@toonflow/i18n/vue";
 
-export const multiAnglePresets = [
-  { id: "front", label: "Chính diện", settings: { azimuth: 0, elevation: 0 } },
-  { id: "back", label: "Mặt sau", settings: { azimuth: -180, elevation: 0 } },
-  { id: "leftFront", label: "Trước trái", settings: { azimuth: -45, elevation: 0 } },
-  { id: "rightFront", label: "Trước phải", settings: { azimuth: 45, elevation: 0 } },
-  { id: "left", label: "Bên trái", settings: { azimuth: -90, elevation: 0 } },
-  { id: "right", label: "Bên phải", settings: { azimuth: 90, elevation: 0 } },
-  { id: "leftBack", label: "Sau trái", settings: { azimuth: -135, elevation: 0 } },
-  { id: "rightBack", label: "Sau phải", settings: { azimuth: 135, elevation: 0 } },
-  { id: "high", label: "Từ trên", settings: { azimuth: 0, elevation: 60 } },
-  { id: "low", label: "Từ dưới", settings: { azimuth: 0, elevation: -60 } },
-] as const;
+export const multiAnglePresets = markMessages([
+  { id: "front", label: "正面", settings: { azimuth: 0, elevation: 0 } },
+  { id: "back", label: "背面", settings: { azimuth: -180, elevation: 0 } },
+  { id: "leftFront", label: "左前", settings: { azimuth: -45, elevation: 0 } },
+  { id: "rightFront", label: "右前", settings: { azimuth: 45, elevation: 0 } },
+  { id: "left", label: "左侧", settings: { azimuth: -90, elevation: 0 } },
+  { id: "right", label: "右侧", settings: { azimuth: 90, elevation: 0 } },
+  { id: "leftBack", label: "左后", settings: { azimuth: -135, elevation: 0 } },
+  { id: "rightBack", label: "右后", settings: { azimuth: 135, elevation: 0 } },
+  { id: "high", label: "俯拍", settings: { azimuth: 0, elevation: 60 } },
+  { id: "low", label: "仰拍", settings: { azimuth: 0, elevation: -60 } },
+] as const);
 
 export const multiAngleFocalLengths = { standard: 50, wide: 24 } as const;
 
@@ -24,6 +25,7 @@ const multiAngleSchema = z.object({
   model: z.string().catch(""),
   size: z.string().catch(""),
   ratio: z.string().catch(""),
+  other: z.record(z.string(), z.unknown()).catch({}),
 });
 
 export type MultiAngleSettings = z.infer<typeof multiAngleSchema>;
@@ -33,18 +35,10 @@ export function readMultiAngleSettings(value: unknown): MultiAngleSettings {
 }
 
 export function getMultiAngleShot(distance: number) {
-  return distance <= 3.5 ? "Cận cảnh" : distance >= 7 ? "Toàn cảnh" : "Trung cảnh";
+  return distance <= 3.5 ? shotLabels[0] : distance >= 7 ? shotLabels[2] : shotLabels[1];
 }
 
-/** Chỉ dùng prompt riêng của preset khi đúng các thông số mặc định của nút đó. */
-export function getMultiAnglePromptId(value: MultiAngleSettings) {
-  const settings = readMultiAngleSettings(value);
-  const preset = multiAnglePresets.find(item =>
-    item.settings.azimuth === settings.azimuth && item.settings.elevation === settings.elevation);
-  return preset && settings.distance === 4.8 && settings.lens === "standard"
-    ? `camera.${preset.id}`
-    : "camera.custom";
-}
+const shotLabels = markMessages(["近景", "中景", "远景"] as const);
 
 export function getMultiAngleCameraPosition(value: Pick<MultiAngleSettings, "azimuth" | "elevation" | "distance">) {
   const settings = readMultiAngleSettings(value);
@@ -54,22 +48,6 @@ export function getMultiAngleCameraPosition(value: Pick<MultiAngleSettings, "azi
     x: settings.distance * Math.cos(elevation) * Math.sin(azimuth),
     y: settings.distance * Math.sin(elevation),
     z: settings.distance * Math.cos(elevation) * Math.cos(azimuth),
-  };
-}
-
-/** Các biến động dùng được khi sửa prompt của nút trong Cài đặt → Prompt. */
-export function getMultiAnglePromptVariables(value: MultiAngleSettings) {
-  const settings = readMultiAngleSettings(value);
-  const position = getMultiAngleCameraPosition(settings);
-  return {
-    azimuth: settings.azimuth,
-    elevation: settings.elevation,
-    distance: settings.distance.toFixed(1),
-    lensMm: multiAngleFocalLengths[settings.lens],
-    lensType: settings.lens,
-    cameraX: position.x.toFixed(3),
-    cameraY: position.y.toFixed(3),
-    cameraZ: position.z.toFixed(3),
   };
 }
 
@@ -98,17 +76,5 @@ export function buildMultiAnglePrompt(value: MultiAngleSettings) {
     `Use the reference image as the coordinate basis: +X points to its right edge, +Y points up, +Z points toward the original camera. The subject center is (0, 0, 0), the original camera is (0, 0, 4.8), and the new camera is (${Number(position.x.toFixed(3))}, ${Number(position.y.toFixed(3))}, ${Number(position.z.toFixed(3))}), looking at (0, 0, 0).`,
     `Camera distance: ${settings.distance.toFixed(1)} normalized units, where the reference distance is 4.8; use ${(settings.distance / 4.8).toFixed(2)} times the reference camera-to-subject distance. Use a ${multiAngleFocalLengths[settings.lens]}mm equivalent ${lens}.`,
     `Preserve the same subjects, identities, number, clothing, hairstyles, colors, materials and visual style. ${visibility} Update the background perspective for the new camera position. Do not mirror the image, swap anatomical left and right, or use a flat perspective warp instead of a new viewpoint. Output one finished image without added cameras, guides or text labels.`,
-  ].join("\n");
-}
-
-/** Thông số camera phải theo yêu cầu ngay cả khi prompt của nút bị thay toàn bộ. */
-export function buildMultiAngleParameters(value: MultiAngleSettings) {
-  const settings = readMultiAngleSettings(value);
-  const position = getMultiAngleCameraPosition(settings);
-  return [
-    "CAMERA CONTROL VALUES — apply these actual camera controls to reference image {{ref 1}} even if styling text conflicts.",
-    "Original camera position: (0, 0, 4.8), target: (0, 0, 0). +X is original-image right; +Y is up; +Z is toward the original camera.",
-    `Camera orbit: azimuth=${settings.azimuth}°, elevation=${settings.elevation}°, distance=${settings.distance.toFixed(1)} normalized units; new position=(${position.x.toFixed(3)}, ${position.y.toFixed(3)}, ${position.z.toFixed(3)}).`,
-    `Lens: ${multiAngleFocalLengths[settings.lens]}mm equivalent (${settings.lens}); subject stays fixed in world space; move only the camera and reconstruct the newly visible surfaces.`,
   ].join("\n");
 }

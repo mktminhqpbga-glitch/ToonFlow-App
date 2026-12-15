@@ -1,9 +1,9 @@
 <template>
   <div class="about">
     <div class="brand">
-      <div class="brandMark"><img class="brandLogo" :src="logoUrl" alt="MacFlow" /></div>
+      <div class="brandMark"><img class="brandLogo" :src="logoUrl" alt="Toonflow Logo" /></div>
       <div class="brandInfo">
-        <h3>MacFlow</h3>
+        <h3>Toonflow</h3>
         <div class="brandMeta">
           <span v-if="currentVersion">v{{ currentVersion }}</span>
           <el-tag v-if="clientBuild?.channel || snapshot?.channel" type="info" size="small" round>{{ clientBuild?.channel || snapshot?.channel }}</el-tag>
@@ -11,94 +11,59 @@
       </div>
     </div>
 
-    <el-card v-if="!publicWeb && !actualPlatform.isDesktop && !isMobile" class="infoCard updateCard" shadow="never">
-      <div class="cardHeader">
-        <div class="cardLabel">
-          <icon-refresh :size="18" aria-hidden="true" />
-          <span>Cập nhật MacFlow</span>
-        </div>
-        <div v-if="macFlowUpdate" class="updateActions">
-          <el-button size="small" type="primary" :loading="webUpdateBusy" :disabled="webUpdateBusy || macFlowUpdate.phase === 'waiting'"
-            @click="changeMacFlowUpdate({ type: macFlowUpdate.currentVersion ? 'checkInstall' : 'check' })">
-            {{ macFlowUpdate.currentVersion ? "Kiểm tra và cập nhật" : "Kiểm tra cập nhật" }}
-          </el-button>
-          <el-button v-if="!macFlowUpdate.currentVersion && macFlowUpdate.latest && macFlowUpdate.latest !== macFlowUpdate.current"
-            size="small" type="primary" :disabled="webUpdateBusy" @click="changeMacFlowUpdate({ type: 'install' })">Cài bản mới nhất</el-button>
-        </div>
-        <el-button v-else tag="a" size="small" type="primary" plain :href="webUpdateGuide" target="_blank" rel="noopener noreferrer">
-          Hướng dẫn cập nhật
-        </el-button>
-      </div>
-      <template v-if="macFlowUpdate">
-        <div class="buildInfo"><span>Phiên bản hiện tại</span><strong>v{{ macFlowUpdate.currentVersion || currentVersion }}</strong></div>
-        <div v-if="macFlowUpdate.latestVersion" class="buildInfo"><span>Phiên bản mới nhất</span><strong>v{{ macFlowUpdate.latestVersion }}</strong></div>
-        <p v-if="macFlowUpdate.releaseNotes && macFlowUpdate.latest !== macFlowUpdate.current" class="webUpdateHint">{{ macFlowUpdate.releaseNotes }}</p>
-        <p v-if="!macFlowUpdate.currentVersion" class="webUpdateHint">Khởi động lại launcher từ mã nguồn mới một lần để bật cập nhật một nút và kênh phát hành ổn định.</p>
-        <div class="autoUpdateSetting">
-          <span>Tự động cài bản mới</span>
-          <el-switch size="small" :modelValue="macFlowUpdate.automatic" :disabled="macFlowUpdatePending || macFlowUpdate.phase === 'restarting'"
-            aria-label="Tự động cài bản mới" @change="(value) => changeMacFlowUpdate({ type: 'automatic', enabled: value === true })" />
-        </div>
-        <p class="webUpdateHint" role="status">{{ webUpdateMessage }}</p>
-      </template>
-      <p v-else-if="macFlowUpdateLocal" class="webUpdateHint">
-        Chưa kết nối được bộ cập nhật. Với bản cài từ Git trên macOS hoặc Linux, dừng MacFlow rồi mở lại bằng <code>bun run start:managed</code>.
-        Xem hướng dẫn nếu cần cài bộ cập nhật lần đầu.
-      </p>
-      <p v-else class="webUpdateHint">Để dùng nút cập nhật, mở MacFlow qua địa chỉ <code>127.0.0.1</code> trên máy đang chạy ứng dụng. Bản triển khai từ xa cập nhật trên máy chủ.</p>
-      <div v-if="macFlowUpdate?.current || webRevision" class="buildInfo"><span>Mã bản dựng</span><code>{{ macFlowUpdate?.current || webRevision }}</code></div>
-    </el-card>
-    <el-card v-else-if="!publicWeb && (isMobile || !isRemoteConnection)" class="infoCard updateCard" shadow="never">
+    <repositoryUpdates v-if="!publicWeb && !isMobile && !isRemoteConnection" />
+    <el-card v-if="!publicWeb && (isMobile || actualPlatform.isDesktop && !isRemoteConnection)" class="infoCard updateCard" shadow="never">
       <div class="cardHeader">
         <div class="updateCopy">
           <div class="cardLabel">
             <icon-refresh :size="18" aria-hidden="true" />
-            <span>Cập nhật phiên bản</span>
+            <span>版本更新</span>
           </div>
         </div>
         <div class="updateActions">
           <el-button v-if="isMobile" tag="a" size="small" type="primary" plain :href="`${repositoryUrl}/releases/latest`" target="_blank" rel="noopener noreferrer">
-            Xem bản cập nhật trên GitHub
+            前往 GitHub 更新
           </el-button>
           <template v-else>
-            <el-select :modelValue="updateSource" aria-label="Nguồn cập nhật" size="small" :disabled="working || sourceSaving" @change="saveUpdateSource">
+            <el-select :modelValue="updateSource" aria-label="更新源" size="small" :disabled="working || sourceSaving" @change="saveUpdateSource">
               <template #prefix>
                 <icon-brand-github v-if="updateSource === 'github'" :size="14" aria-hidden="true" />
                 <icon-world v-else :size="14" aria-hidden="true" />
               </template>
-              <el-option label="Nguồn chính thức" value="official" />
+              <el-option label="官方源" value="official" />
               <el-option label="GitHub" value="github" />
-              <el-option v-if="customUpdateUrl" label="Nguồn tùy chỉnh" value="custom" />
+              <el-option v-if="customUpdateUrl" label="自定义源" value="custom" />
             </el-select>
             <el-badge isDot :hidden="!hasDesktopUpdate">
               <el-button size="small" type="primary" plain :loading="checking" :disabled="sourceSaving" @click="openUpdate">
-                {{ snapshot?.installFailure ? "Xem nguyên nhân cập nhật thất bại" : snapshot?.updateReady ? "Bản cập nhật đã sẵn sàng" : snapshot?.updating || action === "download" ? "Xem tiến độ cập nhật" : "Kiểm tra cập nhật" }}
+                {{ snapshot?.installFailure ? "查看更新失败原因" : snapshot?.updateReady ? "更新已就绪" : snapshot?.updating || action === "download" ? "查看更新进度" : "检查更新" }}
               </el-button>
             </el-badge>
           </template>
         </div>
       </div>
       <div v-if="isLocalDesktop" class="autoUpdateSetting">
-        <span>Tự động cập nhật</span>
-        <el-switch :modelValue="desktopAutoUpdate" size="small" :loading="autoUpdateSaving" :disabled="!actualPlatform.isLocalDesktop" aria-label="Tự động cập nhật" @change="(value) => saveAutoUpdate(value === true)" />
+        <span>自动更新</span>
+        <el-switch :modelValue="desktopAutoUpdate" size="small" :loading="autoUpdateSaving" :disabled="!actualPlatform.isLocalDesktop" aria-label="自动更新" @change="(value) => saveAutoUpdate(value === true)" />
       </div>
       <div v-if="!isMobile && snapshot?.hash" class="buildInfo">
-        <span>Mã bản dựng</span>
+        <span>构建标识</span>
         <code>{{ snapshot.hash }}</code>
       </div>
       <div v-if="!isMobile && snapshot?.installFailure" class="installFailureNotice" role="alert">
-        <strong>Lần cập nhật trước thất bại</strong>
+        <strong>上次更新未成功</strong>
         <p>{{ snapshot.installFailure.message }}</p>
-        <p>Hãy mở trang phát hành mới nhất trên GitHub, tải bộ cài đầy đủ phù hợp với hệ điều hành, đóng ứng dụng rồi cài lại.</p>
-        <el-button tag="a" type="primary" size="small" :href="snapshot.installFailure.downloadUrl" target="_blank" rel="noopener noreferrer">Đến trang tải xuống</el-button>
+        <p>请前往 GitHub 最新发布页或官网 toonflow.net，选择适合当前系统的完整安装包，关闭客户端后重新安装。</p>
+        <el-button tag="a" type="primary" size="small" :href="snapshot.installFailure.downloadUrl" target="_blank" rel="noopener noreferrer">前往下载页</el-button>
+        <el-button tag="a" size="small" href="https://toonflow.net" target="_blank" rel="noopener noreferrer">前往官网</el-button>
       </div>
     </el-card>
 
     <el-card class="infoCard repositoryCard" shadow="never">
-      <a class="repositoryLink" :href="`${macflowRepository}/tree/${macflowBranch}`" target="_blank" rel="noopener noreferrer" aria-label="Kho mã nguồn MacFlow trên GitHub">
+      <a class="repositoryLink" :href="repositoryUrl" target="_blank" rel="noopener noreferrer" aria-label="GitHub 仓库：HBAI-Ltd/Toonflow-app">
         <icon-brand-github class="repositoryIcon" :size="22" aria-hidden="true" />
         <div class="repositoryInfo">
-          <span class="repositoryTitle">Kho mã nguồn MacFlow</span>
+          <span class="repositoryTitle">GitHub 仓库</span>
         </div>
         <icon-external-link class="externalIcon" :size="16" aria-hidden="true" />
       </a>
@@ -108,11 +73,11 @@
       <div class="cardHeader">
         <div class="cardLabel">
           <icon-brand-wechat :size="20" aria-hidden="true" />
-          <span>Nhóm trao đổi WeChat</span>
+          <span>微信交流群</span>
         </div>
-        <el-popover trigger="click" placement="top" title="Quét mã WeChat để tham gia nhóm trao đổi" :width="196">
+        <el-popover trigger="click" placement="top" title="微信扫码加入交流群" :width="196">
           <template #reference>
-            <el-button size="small" :icon="IconQrcode">Hiển thị mã QR</el-button>
+            <el-button size="small" :icon="IconQrcode">展示二维码</el-button>
           </template>
           <q-r-code
             :value="communityUrl"
@@ -122,9 +87,9 @@
             bgColor="#ffffff"
             borderless
             role="img"
-            aria-label="Mã QR nhóm trao đổi Toonflow" />
+            aria-label="Toonflow 交流群二维码" />
           <div class="tips">
-            Toonflow là dự án mã nguồn mở được phát triển từ niềm đam mê. Rất mong mọi người trao đổi lịch sự và góp ý thiện chí. Phản hồi có thể mất thời gian; cảm ơn bạn đã thông cảm và tôn trọng nhau.
+            Toonflow 是为爱发电的开源项目。欢迎文明交流、友善反馈；回复可能需要一些时间，请避免责问或命令式沟通，感谢你的理解与尊重。
           </div>
         </el-popover>
       </div>
@@ -134,30 +99,30 @@
       <div class="cardHeader">
         <div class="cardLabel">
           <icon-shield-lock :size="20" aria-hidden="true" />
-          <span>Quyền riêng tư</span>
+          <span>隐私</span>
         </div>
-        <el-button size="small" aria-haspopup="dialog" @click="privacyVisible = true">Xem</el-button>
+        <el-button size="small" aria-haspopup="dialog" @click="privacyVisible = true">查看</el-button>
       </div>
     </el-card>
 
-    <section class="sponsorPanel" aria-label="Nhà tài trợ">
+    <section class="sponsorPanel" aria-label="赞助商">
       <h3 class="sponsorTitle">
         <icon-gift :size="20" aria-hidden="true" />
-        Nhà tài trợ
-        <span class="sponsorHint">Không xếp theo thứ tự ưu tiên</span>
-        <el-popover trigger="click" placement="top" title="Quét mã WeChat để trao đổi hợp tác" :width="196">
+        赞助商
+        <span class="sponsorHint">排名不分先后</span>
+        <el-popover trigger="click" placement="top" title="微信扫码洽谈商务合作" :width="196">
           <template #reference>
-            <el-button class="sponsorContact" size="small" type="primary" link>Trở thành nhà tài trợ</el-button>
+            <el-button class="sponsorContact" size="small" type="primary" link>成为赞助商</el-button>
           </template>
           <q-r-code
-            value="https://work.weixin.qq.com/u/vc0f54596c5837d05a?v=5.0.8.70675"
+            value="https://work.weixin.qq.com/u/vc66e4c7f8432af0d8?v=5.0.13.84802&bb=c03c3ad130"
             :size="168"
             type="svg"
             color="#000000"
             bgColor="#ffffff"
             borderless
             role="img"
-            aria-label="Mã QR hợp tác Toonflow" />
+            aria-label="Toonflow 商务合作二维码" />
         </el-popover>
       </h3>
       <div v-if="sponsors.length" class="sponsorGrid" @keydown.esc="closeSponsor">
@@ -173,7 +138,7 @@
           :persistent="false"
           @update:visible="(visible) => setSponsorVisible(sponsor.id, visible)">
           <template #reference>
-            <button class="sponsorEntry" type="button" :aria-label="`Xem ${sponsor.name} - chi tiết`">
+            <button class="sponsorEntry" type="button" :aria-label="`查看 ${sponsor.name} 详情`">
               <span v-if="sponsor.logoUrl" class="sponsorLogo"><img :src="sponsor.logoUrl" :alt="`${sponsor.name} logo`" /></span>
               <span class="sponsorName">{{ sponsor.name }}</span>
             </button>
@@ -183,11 +148,11 @@
       </div>
     </section>
 
-    <el-dialog v-model="privacyVisible" title="Quyền riêng tư" width="min(660px, calc(100vw - 32px))" alignCenter appendToBody destroyOnClose>
+    <el-dialog v-model="privacyVisible" title="隐私" width="min(660px, calc(100vw - 32px))" alignCenter appendToBody destroyOnClose>
       <privacy />
     </el-dialog>
 
-    <el-dialog v-model="resultVisible" title="Cập nhật phiên bản" width="min(480px, 92vw)" alignCenter appendToBody>
+    <el-dialog v-model="resultVisible" title="版本更新" width="min(480px, 92vw)" alignCenter appendToBody>
       <div class="updateResult" aria-live="polite" :aria-busy="working">
         <div class="resultHeader">
           <span class="resultIcon" :class="{ warning: !!updateError, success: !working && !updateError && !snapshot?.updateAvailable }">
@@ -205,7 +170,7 @@
           v-if="!updateError && !snapshot?.installFailure && (action === 'download' || updateProgress || (snapshot?.updateReady && !updateInProgress))"
           class="updateProgress">
           <div v-if="updateInProgress" class="progressHeader">
-            <span>{{ updateProgress?.phase === "preparing" ? "Đang giải nén và xác minh gói cập nhật" : "Tiến độ tải" }}</span>
+            <span>{{ updateProgress?.phase === "preparing" ? (snapshot?.usesSystemInstaller ? "正在校验" : "正在解压并校验更新包") : "下载进度" }}</span>
             <span v-if="updateProgress && (updateProgress.received > 0 || updateProgress.total)">
               {{ formatBytes(updateProgress.received) }}<template v-if="updateProgress.total"> / {{ formatBytes(updateProgress.total) }}</template>
             </span>
@@ -218,15 +183,16 @@
         <div v-if="!checking && !updateError && snapshot?.updateAvailable" class="releaseInfo">
           <div class="versionComparison">
             <div class="versionItem">
-              <span>Phiên bản hiện tại</span>
+              <span>当前版本</span>
               <strong>v{{ currentVersion }}</strong>
             </div>
             <icon-arrow-right class="versionArrow" :size="18" aria-hidden="true" />
             <div class="versionItem latestVersion">
-              <span>Phiên bản mới nhất</span>
+              <span>最新版本</span>
               <strong>v{{ snapshot.latestVersion }}</strong>
             </div>
           </div>
+          <p v-if="isPatchUpdate" class="patchNotice">这是同版本的小补丁更新，版本号保持不变。</p>
           <div v-if="snapshot.channel || snapshot.latestHash" class="releaseMeta">
             <el-tag v-if="snapshot.channel" type="info" size="small" round>{{ snapshot.channel }}</el-tag>
             <code v-if="snapshot.latestHash" :title="snapshot.latestHash">{{ snapshot.latestHash }}</code>
@@ -234,17 +200,17 @@
         </div>
       </div>
       <template #footer>
-          <el-button size="small" @click="resultVisible = false">Đóng</el-button>
-        <el-button v-if="updateError && !snapshot?.installFailure && !updateInProgress" tag="a" size="small" :href="`${repositoryUrl}/releases/latest`" target="_blank" rel="noopener noreferrer">Đến trang tải xuống</el-button>
-        <el-button v-if="snapshot?.installFailure" tag="a" type="primary" size="small" :href="snapshot.installFailure.downloadUrl" target="_blank" rel="noopener noreferrer">Đến trang tải xuống</el-button>
-        <el-button v-else-if="snapshot?.updating && !working" size="small" type="primary" @click="runUpdate('read')">Đọc lại trạng thái</el-button>
+        <el-button size="small" @click="resultVisible = false">关闭</el-button>
+        <el-button v-if="updateError && !snapshot?.installFailure && !updateInProgress" tag="a" size="small" :href="`${repositoryUrl}/releases/latest`" target="_blank" rel="noopener noreferrer">前往下载页</el-button>
+        <el-button v-if="snapshot?.installFailure" tag="a" type="primary" size="small" :href="snapshot.installFailure.downloadUrl" target="_blank" rel="noopener noreferrer">前往下载页</el-button>
+        <el-button v-else-if="snapshot?.updating && !working" size="small" type="primary" @click="runUpdate('read')">重新读取状态</el-button>
         <el-button
           v-else-if="snapshot?.canUpdate && snapshot.updateAvailable"
           size="small"
           :type="snapshot.updateReady ? 'danger' : 'primary'"
           :loading="working"
           @click="runUpdate(snapshot.updateReady ? 'apply' : 'download')">
-          {{ snapshot.updateReady ? "Khởi động lại và cập nhật" : "Tải bản cập nhật" }}
+          {{ snapshot.updateReady ? (snapshot.usesSystemInstaller ? "打开系统安装器" : "重启并更新") : "下载更新" }}
         </el-button>
       </template>
     </el-dialog>
@@ -275,8 +241,8 @@ import {
 import logoUrl from "@toonflow/assets/logo.svg";
 import type { Sponsor } from "@toonflow/server/channel";
 import http from "@/lib/http";
+import repositoryUpdates from "./repositoryUpdates.vue";
 import { saveSettings } from "@/stores/settings";
-import { changeMacFlowUpdate, macFlowUpdate, macFlowUpdateError, macFlowUpdateLocal, macFlowUpdatePending } from "@/stores/macFlowUpdate";
 import {
   desktopAutoUpdate,
   desktopUpdateSource as updateSource,
@@ -293,29 +259,11 @@ import {
 const messageMarkdown = defineAsyncComponent(() => import("@/components/messageMarkdown.vue"));
 const privacy = defineAsyncComponent(() => import("./privacy.vue"));
 const repositoryUrl = "https://github.com/HBAI-Ltd/Toonflow-app";
-const macflowRepository = "https://github.com/mktminhqpbga-glitch/ToonFlow-App";
-const macflowBranch = "feat/macflow-media-studios";
-const webUpdateGuide = `${macflowRepository}/blob/${macflowBranch}/docs/macFlowDevelopment.md#chạy-macflow-từ-repo`;
-const webRevision = import.meta.env.macflowRevision as string;
-const webUpdateBusy = computed(() => macFlowUpdatePending.value || ["checking", "building", "restarting"].includes(macFlowUpdate.value?.phase ?? ""));
-const webUpdateMessage = computed(() => {
-  const state = macFlowUpdate.value;
-  if (!state) return "";
-  if (macFlowUpdateError.value || state.message) return macFlowUpdateError.value || state.message;
-  return {
-    idle: state.latest ? "Bạn đang dùng bản mới nhất." : "MacFlow sẽ kiểm tra bản mới trên GitHub.",
-    checking: "Đang kiểm tra bản mới trên GitHub…",
-    available: `Đã có bản mới ${state.latestVersion ? "v" + state.latestVersion : state.latest?.slice(0, 12) ?? ""}.`,
-    building: "Đang tải và chuẩn bị bản mới. Bạn có thể tiếp tục làm việc.",
-    waiting: "Bản mới đã sẵn sàng. MacFlow đang chờ tác vụ hiện tại hoàn tất.",
-    restarting: "Đang khởi động lại. Trang sẽ tự tải lại khi phiên bản mới sẵn sàng.",
-    error: "Chưa hoàn tất cập nhật. Hãy thử lại.",
-  }[state.phase];
-});
-const communityUrl = "https://work.weixin.qq.com/u/vc36adcc89845edcbe?v=5.0.3.63936&bb=85b8d228e8";
+const communityUrl = "https://work.weixin.qq.com/u/vc66e4c7f8432af0d8?v=5.0.13.84802&bb=c03c3ad130";
 const clientBuild = ref<{ version: string; channel: string }>();
 const currentVersion = computed(() => actualPlatform.isDesktop && actualPlatform.isRemoteConnection
-  ? clientBuild.value?.version || "" : macFlowUpdate.value?.currentVersion || snapshot.value?.version || import.meta.env.appVersion);
+  ? clientBuild.value?.version || "" : snapshot.value?.version || import.meta.env.appVersion);
+const isPatchUpdate = computed(() => !!snapshot.value?.updateAvailable && snapshot.value.latestVersion === snapshot.value.version);
 const sourceSaving = ref(false);
 const autoUpdateSaving = ref(false);
 const checking = computed(() => desktopUpdateChecking.value);
@@ -333,9 +281,10 @@ const resultTitle = computed(() => {
   if (updateError.value) return translate("更新未完成");
   if (checking.value) return translate("正在检查更新");
   if (action.value === "read") return translate("正在读取更新状态");
-  if (action.value === "apply") return translate("正在重启并更新");
+  if (action.value === "apply") return snapshot.value?.usesSystemInstaller ? translate("正在准备更新") : translate("正在重启并更新");
   if (working.value) return translate("正在准备更新");
   if (snapshot.value?.updateReady) return translate("更新已准备完成");
+  if (isPatchUpdate.value) return translate("发现小补丁更新");
   return snapshot.value?.updateAvailable ? translate("发现新版本") : translate("暂无更新");
 });
 const resultMessage = computed(() => {
@@ -343,10 +292,14 @@ const resultMessage = computed(() => {
   if (updateError.value) return updateError.value;
   if (checking.value) return translate("正在获取最新版本信息…");
   if (action.value === "read") return translate("正在确认客户端的更新状态，请稍候…");
+  if (snapshot.value?.usesSystemInstaller && (action.value === "apply" || snapshot.value.updateReady)) {
+    return translate("打开安装器后，请保存工作并退出 Toonflow。安装完成后重新打开应用。");
+  }
   if (action.value === "apply") return translate("客户端即将关闭，更新完成后会自动重新打开。");
   if (working.value) return translate("正在下载并校验更新包，可以关闭此弹窗继续使用。");
   if (snapshot.value?.updateReady) return translate("点击“重启并更新”安装新版本，请先完成正在进行的任务。");
   if (!snapshot.value?.updateAvailable) return t`当前已是最新版本 v${currentVersion.value}`;
+  if (snapshot.value.usesSystemInstaller) return translate("下载完成后，可通过系统安装器更新。");
   return snapshot.value.canUpdate ? translate("有新的版本可用，下载完成后可重启更新。") : translate("当前客户端不支持应用内更新，请下载安装包。");
 });
 
@@ -430,8 +383,11 @@ async function runUpdate(nextAction: "read" | "check" | "download" | "apply") {
   if (working.value || sourceSaving.value) return;
   updateError.value = "";
   try {
-    await runDesktopUpdate(nextAction);
-    if (snapshot.value?.channel === "dev") updateError.value = "Phiên bản dành cho phát triển không hỗ trợ kiểm tra cập nhật; hãy dùng ứng dụng desktop phát hành chính thức.";
+    const result = await runDesktopUpdate(nextAction);
+    if (nextAction === "apply" && result.usesSystemInstaller && !result.error) {
+      ElMessage.success(translate("已打开系统安装器"));
+    }
+    if (snapshot.value?.channel === "dev") updateError.value = "开发版本不提供更新检查，请使用正式桌面客户端。";
   } catch {
     // 错误与交接状态由全局 Store 保留，关闭面板不取消更新观察。
   }
@@ -439,12 +395,6 @@ async function runUpdate(nextAction: "read" | "check" | "download" | "apply") {
 </script>
 
 <style lang="scss" scoped>
-.webUpdateHint {
-  margin: 12px 0 0;
-  color: var(--el-text-color-regular);
-  line-height: 1.5;
-}
-
 .about {
   display: flex;
   flex-direction: column;
@@ -833,6 +783,13 @@ async function runUpdate(nextAction: "read" | "check" | "download" | "apply") {
         flex-shrink: 0;
         color: var(--el-text-color-placeholder);
       }
+    }
+
+    .patchNotice {
+      margin: 12px 0 0;
+      color: var(--el-text-color-secondary);
+      font-size: 13px;
+      line-height: 1.6;
     }
 
     .releaseMeta {

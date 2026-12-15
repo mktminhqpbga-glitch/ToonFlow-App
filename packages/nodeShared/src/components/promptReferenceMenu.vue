@@ -1,17 +1,24 @@
 <template>
-  <div ref="menu" class="referenceMenu nodrag nopan nowheel" :style="menuStyle" role="dialog" aria-label="Tài nguyên tham chiếu" :aria-busy="busy" @pointerdown.stop @mousedown.stop @keydown="handleKeydown">
+  <div ref="menu" class="referenceMenu nodrag nopan nowheel" :style="menuStyle" role="dialog" aria-label="引用素材" :aria-busy="busy" @pointerdown.stop @mousedown.stop @keydown="handleKeydown">
     <label class="searchBox">
       <icon-search :size="16" aria-hidden="true" />
-      <input v-model="search" type="search" placeholder="Tìm kiếm" aria-label="Tìm tham chiếu và tài nguyên" :disabled="busy" @focus="activeKey = ''" />
+      <input v-model="search" type="search" :placeholder="translate('搜索')" :aria-label="translate('搜索')" :disabled="busy" @focus="activeKey = ''" />
     </label>
     <div class="menuBody" @scroll="updatePosition">
-      <section v-if="!search.trim() || matchingReferences.length" class="referenceSection" aria-label="Tham chiếu">
+      <section v-if="!search.trim() || matchingReferences.length" class="referenceSection" aria-label="参考引用">
         <button v-for="item in matchingReferences" :key="item.id" type="button" class="menuItem" :class="{ active: activeKey === `reference:${item.id}` }" :data-key="`reference:${item.id}`" :title="item.label || item.name" :disabled="busy" @mousedown.prevent @mouseenter="activeGroup = undefined; activeKey = `reference:${item.id}`" @focus="activeGroup = undefined; activeKey = `reference:${item.id}`" @click="emit('select', item.id)">
           <promptReferenceThumbnail :dataType="item.dataType" :avatar="item.avatar" />
           <span class="itemName">{{ item.label || item.name }}</span>
         </button>
       </section>
-      <section v-if="!search.trim()" class="materialSection" aria-label="Tham chiếu tài nguyên">
+      <section v-if="matchingCharacters.length" class="materialSection" aria-label="Kho nhân vật">
+        <h2 class="sectionTitle">Kho nhân vật</h2>
+        <button v-for="item in matchingCharacters" :key="item.path" type="button" class="menuItem" :class="{ active: activeKey === characterKey(item) }" :data-key="characterKey(item)" :title="item.label" :disabled="busy" @mousedown.prevent @mouseenter="focusCharacter(item)" @focus="focusCharacter(item)" @click="emit('selectCharacter', item)">
+          <promptReferenceThumbnail dataType="IMAGE" :avatar="library?.previews.get(item.path)" />
+          <span class="itemName">{{ item.label }}</span>
+        </button>
+      </section>
+      <section v-if="!search.trim() && materials.length" class="materialSection" aria-label="素材引用">
         <button v-for="group in groups" :key="group.type" type="button" class="menuItem categoryItem" :class="{ active: activeGroup === group.type || activeKey === `group:${group.type}` }" :data-key="`group:${group.type}`" :disabled="busy || !group.items.length" aria-haspopup="true" :aria-expanded="activeGroup === group.type" @mousedown.prevent @mouseenter="openGroup(group.type)" @focus="openGroup(group.type)" @click="openGroup(group.type)">
           <component :is="group.icon" class="itemIcon" :size="18" aria-hidden="true" />
           <span class="itemName">{{ group.label }}</span>
@@ -30,7 +37,7 @@
     </div>
     <button v-if="hasAssetLibrary" type="button" class="menuItem libraryItem" :class="{ active: activeKey === 'library' }" data-key="library" :disabled="busy" @mousedown.prevent @mouseenter="activeGroup = undefined; activeKey = 'library'" @focus="activeGroup = undefined; activeKey = 'library'" @click="emit('selectAsset')">
       <icon-folder class="itemIcon" :size="18" aria-hidden="true" />
-      <span class="itemName">Thư viện tài nguyên chung</span>
+      <span class="itemName">{{ translate('全局素材库') }}</span>
     </button>
     <div v-if="activeGroup && !search.trim()" ref="submenu" class="materialPopup" :style="submenuStyle" :aria-label="activeCategory?.label">
       <button v-for="item in activeCategory?.items" :key="item.id" type="button" class="menuItem" :class="{ active: activeKey === `material:${item.id}` }" :data-key="`material:${item.id}`" :title="item.name" :disabled="busy || item.disabled" @mousedown.prevent @mouseenter="activeKey = `material:${item.id}`" @focus="activeKey = `material:${item.id}`" @click="emit('selectMaterial', item.id)">
@@ -44,7 +51,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { IconChevronRight, IconFileText, IconFolder, IconMusic, IconPhoto, IconSearch, IconVideo } from "@tabler/icons-vue";
+import { translate } from "@toonflow/i18n/vue";
 import type { MaterialMention, ReferenceMention } from "../useNodeReferences";
+import { useCharacterLibrary } from "../characterReferences";
+import type { StudioReference } from "../studioContext";
 import promptReferenceThumbnail from "./promptReferenceThumbnail.vue";
 
 const props = defineProps<{
@@ -55,8 +65,10 @@ const props = defineProps<{
   zIndex: number;
   busy?: boolean;
   hasAssetLibrary: boolean;
+  showCharacters?: boolean;
 }>();
-const emit = defineEmits<{ select: [id: string]; selectMaterial: [id: string]; selectAsset: []; close: [] }>();
+const emit = defineEmits<{ select: [id: string]; selectMaterial: [id: string]; selectAsset: []; selectCharacter: [image: StudioReference]; close: [] }>();
+const library = useCharacterLibrary();
 const menu = ref<HTMLElement>();
 const submenu = ref<HTMLElement>();
 const search = ref(props.query);
@@ -66,20 +78,29 @@ const menuPosition = ref({ left: "0px", top: "0px" });
 const submenuStyle = ref({ left: "0px", top: "0px" });
 const menuStyle = computed(() => ({ ...menuPosition.value, zIndex: props.zIndex }));
 const categories = [
-  { type: "IMAGE", label: "Ảnh", icon: IconPhoto },
-  { type: "VIDEO", label: "Video", icon: IconVideo },
-  { type: "AUDIO", label: "Âm thanh", icon: IconMusic },
-  { type: "STRING", label: "Văn bản", icon: IconFileText },
+  { type: "IMAGE", label: "图片", icon: IconPhoto },
+  { type: "VIDEO", label: "视频", icon: IconVideo },
+  { type: "AUDIO", label: "音频", icon: IconMusic },
+  { type: "STRING", label: "文本", icon: IconFileText },
 ] as const;
 const groups = computed(() => categories.map(group => ({ ...group, items: props.materials.filter(item => item.dataType === group.type) })));
 const matches = (name: string) => name.toLocaleLowerCase().includes(search.value.trim().toLocaleLowerCase());
-const matchingReferences = computed(() => props.references.filter(item => matches(item.label || item.name)));
+const matchingReferences = computed(() => props.references.filter(item => matches(item.name) || !!item.label && matches(item.label)));
+const matchingCharacters = computed(() => props.showCharacters
+  ? library?.records.value.flatMap(record => record.images.filter(item => matches(item.label))).slice(0, 20) ?? [] : []);
+const characterKey = (item: StudioReference) => `character:${item.path}`;
+function focusCharacter(item: StudioReference) {
+  activeGroup.value = undefined;
+  activeKey.value = characterKey(item);
+}
+watch([() => props.showCharacters, () => library?.directory.value], ([enabled]) => { if (enabled) void library?.load(); }, { immediate: true });
+watch(matchingCharacters, images => { for (const image of images) void library?.preview(image); }, { immediate: true });
 const matchingGroups = computed(() => groups.value.map(group => ({ ...group, items: group.items.filter(item => matches(item.name)) })).filter(group => group.items.length));
 const activeCategory = computed(() => groups.value.find(group => group.type === activeGroup.value));
 
 watch(() => props.query, value => { search.value = value; });
 watch(search, () => { activeGroup.value = undefined; activeKey.value = ""; });
-watch([() => props.anchor, activeGroup, matchingReferences, matchingGroups], () => { void nextTick(updatePosition); }, { deep: true });
+watch([() => props.anchor, activeGroup, matchingReferences, matchingCharacters, matchingGroups], () => { void nextTick(updatePosition); }, { deep: true });
 
 function updatePosition() {
   const element = menu.value;

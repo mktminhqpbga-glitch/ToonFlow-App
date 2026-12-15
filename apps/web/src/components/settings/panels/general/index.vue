@@ -4,107 +4,105 @@
     <section v-if="!publicWeb" class="settingSection" aria-labelledby="extensionAssociationsTitle">
       <div class="settingHeader">
         <div class="settingInfo">
-          <h3 id="extensionAssociationsTitle">Cách mở mặc định</h3>
-          <p class="description">Chọn tiện ích mặc định theo loại tệp.</p>
+          <h3 id="extensionAssociationsTitle">默认打开方式</h3>
+          <p class="description">按文件类型选择默认扩展。</p>
         </div>
-          <el-button size="small" aria-label="Cấu hình cách mở mặc định" @click="associationsVisible = true">Cài đặt</el-button>
+        <el-button size="small" aria-label="设置默认打开方式" @click="associationsVisible = true">设置</el-button>
       </div>
     </section>
     <section class="settingSection" aria-labelledby="startupTitle">
       <div class="settingHeader">
         <div class="settingInfo">
-          <h3 id="startupTitle">Hiệu ứng khởi động</h3>
-          <p class="description">Phát hiệu ứng khi khởi động. Tắt có thể tăng tốc độ mở nhưng đôi khi gây nháy màn hình; có hiệu lực từ lần khởi động sau.</p>
+          <h3 id="startupTitle">启动动画</h3>
+          <p class="description">启动时播放动画。关闭可加快启动速度，可能出现闪屏，下次启动生效。</p>
         </div>
         <el-switch
           :modelValue="uiSettings.startupAnimation"
-          aria-label="Hiệu ứng khởi động"
+          aria-label="启动动画"
           @change="(value) => updateUiSettings({ startupAnimation: value === true })" />
       </div>
     </section>
     <section class="settingSection" aria-labelledby="agentNotificationsTitle">
       <div class="settingHeader">
         <div class="settingInfo">
-          <h3 id="agentNotificationsTitle">Thông báo Agent</h3>
+          <h3 id="agentNotificationsTitle">Agent 通知</h3>
           <p class="description">
-            Khi cửa sổ không hoạt động, Agent sẽ gửi thông báo khi trả lời xong hoặc chờ xác nhận.
+            窗口未激活时，Agent 完成回答或等待确认会发送通知。
             <template v-if="!actualPlatform.isDesktop && generalSettings.agentNotificationsEnabled">
               <template v-if="notificationPermission === 'default'">
-                Trình duyệt cần được cấp quyền, <el-button class="permissionAction" link type="primary" :loading="requestingPermission" @click="authorizeNotifications">Nhấn để cấp quyền</el-button>.
+                浏览器需授权，<el-button class="permissionAction" link type="primary" :loading="requestingPermission" @click="authorizeNotifications">点击授权</el-button>。
               </template>
-              <template v-else-if="notificationPermission === 'granted'">Trình duyệt đã được cấp quyền.</template>
-              <template v-else-if="notificationPermission === 'denied'">Hãy cho phép thông báo trong cài đặt trang web của trình duyệt.</template>
-              <template v-else-if="notificationPermission === 'insecure'">Thông báo trình duyệt yêu cầu HTTPS hoặc localhost.</template>
-              <template v-else>Trình duyệt này không hỗ trợ thông báo hệ thống.</template>
+              <template v-else-if="notificationPermission === 'granted'">浏览器已授权。</template>
+              <template v-else-if="notificationPermission === 'denied'">请在浏览器的网站设置中允许通知。</template>
+              <template v-else-if="notificationPermission === 'insecure'">浏览器通知需要 HTTPS 或 localhost。</template>
+              <template v-else>当前浏览器不支持系统通知。</template>
             </template>
           </p>
         </div>
         <el-switch
           :modelValue="generalSettings.agentNotificationsEnabled"
-          aria-label="Thông báo Agent"
+          aria-label="Agent 通知"
           @change="(value) => updateGeneralSettings({ agentNotificationsEnabled: value === true })" />
+      </div>
+    </section>
+    <section v-if="currentUser?.role !== 'user'" class="settingSection" aria-labelledby="assetFoldersExpandedTitle">
+      <div class="settingHeader">
+        <div class="settingInfo">
+          <h3 id="assetFoldersExpandedTitle">素材库文件夹默认展开</h3>
+          <p class="description">打开素材库时展开全部文件夹。关闭后默认收起，下次打开素材库生效。</p>
+        </div>
+        <el-switch
+          :modelValue="generalSettings.assetFoldersExpanded"
+          aria-label="素材库文件夹默认展开"
+          @change="(value) => updateGeneralSettings({ assetFoldersExpanded: value === true })" />
       </div>
     </section>
     <section class="settingSection" aria-labelledby="canvasCompositingTitle">
       <div class="settingHeader">
         <div class="settingInfo">
-          <h3 id="canvasCompositingTitle">Tối ưu dựng Canvas</h3>
-          <p class="description">Tối ưu thao tác kéo và thu phóng khi có nhiều node. Có thể tăng sử dụng bộ nhớ đồ họa và gây mờ; áp dụng ngay.</p>
+          <h3 id="canvasCompositingTitle">画布合成优化</h3>
+          <p class="description">优化大量节点时的平移和缩放，可能增加显存占用并导致模糊，立即生效。</p>
         </div>
         <el-switch
           :modelValue="generalSettings.canvasCompositingEnabled"
-          aria-label="Tối ưu dựng Canvas"
+          aria-label="画布合成优化"
           @change="(value) => updateGeneralSettings({ canvasCompositingEnabled: value === true })" />
       </div>
     </section>
     <section class="settingSection" aria-labelledby="canvasEdgeAnimationTitle">
       <div class="settingHeader">
         <div class="settingInfo">
-          <h3 id="canvasEdgeAnimationTitle">Hiệu ứng dây nối node</h3>
-          <p class="description">Khi chọn hoặc kéo node, các dây nối trực tiếp sẽ có hiệu ứng chuyển động. Tắt hiệu ứng vẫn giữ nổi bật; áp dụng ngay.</p>
+          <h3 id="canvasEdgeAnimationTitle">节点连线动画</h3>
+          <p class="description">选中或拖动节点时，与它直接相连的线条显示流动动画。关闭仍保留高亮，立即生效。</p>
         </div>
         <el-switch
           :modelValue="generalSettings.canvasEdgeAnimationEnabled"
-          aria-label="Hiệu ứng dây nối node"
+          aria-label="节点连线动画"
           @change="(value) => updateGeneralSettings({ canvasEdgeAnimationEnabled: value === true })" />
       </div>
     </section>
     <section class="settingSection" aria-labelledby="canvasEdgeColorTitle">
       <div class="settingHeader">
         <div class="settingInfo">
-          <h3 id="canvasEdgeColorTitle">Màu nổi bật của dây nối node</h3>
-          <p class="description">Đặt màu nổi bật cho các dây nối trực tiếp của node khi chọn hoặc kéo; áp dụng ngay.</p>
+          <h3 id="canvasEdgeColorTitle">节点连线高亮颜色</h3>
+          <p class="description">设置选中或拖动节点时，与它直接相连的线条的高亮颜色，立即生效。</p>
         </div>
         <div class="edgeColorControls">
           <el-select
             :modelValue="generalSettings.canvasEdgeColorMode"
-            aria-label="Chế độ màu dây nối"
+            aria-label="节点连线颜色模式"
             @change="(value) => updateGeneralSettings({ canvasEdgeColorMode: value })">
-            <el-option label="Không dùng màu nổi bật" value="none" />
-            <el-option label="Theo màu chủ đề" value="theme" />
-            <el-option label="Chọn màu tùy ý" value="custom" />
+            <el-option label="不使用高亮颜色" value="none" />
+            <el-option label="跟随主题色" value="theme" />
+            <el-option label="自选颜色" value="custom" />
           </el-select>
           <el-color-picker
             v-if="generalSettings.canvasEdgeColorMode === 'custom'"
             :modelValue="generalSettings.canvasEdgeColor"
             colorFormat="hex"
-            aria-label="Màu dây nối tùy chỉnh"
+            aria-label="节点连线自选颜色"
             @change="(value) => updateGeneralSettings({ canvasEdgeColor: value || defaultUiSettings.primaryColor })" />
         </div>
-      </div>
-    </section>
-    <section v-if="!publicWeb" class="settingSection" aria-labelledby="projectBackupTitle">
-      <div class="settingHeader">
-        <div class="settingInfo">
-          <h3 id="projectBackupTitle">Sao lưu và khôi phục dự án</h3>
-          <p class="description">{{ project ? `Dự án đang mở · ${project.name}` : "Hãy mở một dự án để sao lưu." }}</p>
-          <p class="description">Tệp ZIP chứa dữ liệu trong thư mục dự án. Khi khôi phục, MacFlow mở một bản dự án mới và giữ nguyên thư mục hiện tại.</p>
-        </div>
-        <div class="backupActions">
-          <el-button size="small" :disabled="!project || restoring" :loading="exporting" @click="backupProject">Sao lưu dữ liệu</el-button>
-          <el-button size="small" :disabled="exporting" :loading="restoring" @click="restoreInput?.click()">Khôi phục dữ liệu</el-button>
-        </div>
-        <input ref="restoreInput" type="file" accept=".zip,application/zip" hidden @change="restoreProject" />
       </div>
     </section>
     <nodeMenuSettings />
@@ -114,16 +112,12 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
-import { ElMessage, ElMessageBox } from "element-plus";
-import axios from "axios";
+import { onBeforeUnmount, onMounted, ref } from "vue";
+import { ElMessage } from "element-plus";
 import { defaultUiSettings, generalSettings, uiSettings, updateGeneralSettings, updateUiSettings } from "@/stores/settings";
-import { publicWeb } from "@/stores/multiTenant";
+import { currentUser, publicWeb } from "@/stores/multiTenant";
 import { getNotificationPermission, requestNotificationPermission } from "@/lib/notification";
 import { actualPlatform } from "@/lib/platform";
-import { useWorkspaceStore } from "@/stores/workspace";
-import { exportWorkspace } from "@/lib/exportWorkspace";
-import { restoreWorkspaceBackup } from "@/lib/workspaceFiles";
 import ui from "./ui.vue";
 import canvasShortcuts from "./canvasShortcuts.vue";
 import nodeMenuSettings from "./nodeMenuSettings.vue";
@@ -132,55 +126,6 @@ import extensionAssociationsDialog from "./extensionAssociationsDialog.vue";
 const associationsVisible = ref(false);
 const notificationPermission = ref(getNotificationPermission());
 const requestingPermission = ref(false);
-const workspace = useWorkspaceStore();
-const project = computed(() => workspace.project);
-const exporting = ref(false);
-const restoring = ref(false);
-const restoreInput = ref<HTMLInputElement>();
-const lifetime = new AbortController();
-
-async function backupProject() {
-  if (!project.value || exporting.value) return;
-  exporting.value = true;
-  try {
-    if (await exportWorkspace(project.value, lifetime.signal)) ElMessage.success("Đã xuất bản sao dự án.");
-  } catch (cause) {
-    if (!lifetime.signal.aborted) ElMessage.error(cause instanceof Error ? cause.message : "Không sao lưu được dự án.");
-  } finally { exporting.value = false; }
-}
-
-async function restoreProject(event: Event) {
-  const input = event.target as HTMLInputElement;
-  const file = input.files?.[0];
-  input.value = "";
-  if (!file || restoring.value || exporting.value) return;
-  if (!/\.zip$/i.test(file.name) || file.size > 1024 ** 3) {
-    ElMessage.warning("Hãy chọn tệp sao lưu ZIP tối đa 1 GB.");
-    return;
-  }
-  const current = project.value?.directory;
-  const accepted = await ElMessageBox.confirm(
-    `MacFlow sẽ mở bản sao từ “${file.name}” làm dự án hiện tại. Dữ liệu đang có vẫn nằm trong thư mục cũ.`,
-    "Khôi phục dữ liệu?", { confirmButtonText: "Khôi phục", cancelButtonText: "Hủy", type: "warning" },
-  ).then(() => true, () => false);
-  if (!accepted || lifetime.signal.aborted || restoring.value || current !== project.value?.directory) return;
-  restoring.value = true;
-  try {
-    const directory = await restoreWorkspaceBackup(file);
-    const name = `${file.name.slice(0, -4)} (khôi phục)`;
-    if (!lifetime.signal.aborted && current === project.value?.directory) {
-      await workspace.openProject(directory);
-      workspace.renameProject(directory, name);
-      ElMessage.success("Đã khôi phục và mở dự án.");
-    } else {
-      await workspace.addProject(directory, name);
-      ElMessage.success("Đã khôi phục dự án. Bạn có thể mở trong danh sách Dự án.");
-    }
-  } catch (cause) {
-    const message = axios.isAxiosError<{ message?: string }>(cause) ? cause.response?.data?.message : cause instanceof Error ? cause.message : undefined;
-    ElMessage.error(message || "Chưa khôi phục được dự án. Hãy kiểm tra tệp ZIP rồi thử lại.");
-  } finally { restoring.value = false; }
-}
 
 function refreshNotificationPermission() {
   notificationPermission.value = getNotificationPermission();
@@ -190,15 +135,12 @@ async function authorizeNotifications() {
   if (requestingPermission.value) return;
   requestingPermission.value = true;
   try { notificationPermission.value = await requestNotificationPermission(); }
-  catch { ElMessage.error("Không xin được quyền thông báo; hãy kiểm tra cài đặt trang web trong trình duyệt"); }
+  catch { ElMessage.error("请求通知授权失败，请检查浏览器的网站设置"); }
   finally { requestingPermission.value = false; }
 }
 
 onMounted(() => window.addEventListener("focus", refreshNotificationPermission));
-onBeforeUnmount(() => {
-  lifetime.abort();
-  window.removeEventListener("focus", refreshNotificationPermission);
-});
+onBeforeUnmount(() => window.removeEventListener("focus", refreshNotificationPermission));
 </script>
 
 <style lang="scss" scoped>
@@ -213,26 +155,21 @@ onBeforeUnmount(() => {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      flex-wrap: wrap;
-      gap: 12px;
+      gap: 24px;
 
       > .el-switch { flex-shrink: 0; }
-      .backupActions { display: flex; flex-wrap: wrap; gap: 8px; }
-      .backupActions :deep(.el-button) { margin-left: 0; }
 
       .edgeColorControls {
         display: flex;
         align-items: center;
         gap: 12px;
-        flex-wrap: wrap;
+        flex-shrink: 0;
 
         .el-select { width: 140px; }
       }
 
       .settingInfo {
-        flex: 1 1 220px;
         min-width: 0;
-        overflow-wrap: anywhere;
 
         h3 {
           margin: 0;
@@ -250,9 +187,6 @@ onBeforeUnmount(() => {
           .permissionAction {
             padding: 0;
             font-size: inherit;
-            height: auto;
-            line-height: inherit;
-            white-space: normal;
             vertical-align: baseline;
           }
         }
